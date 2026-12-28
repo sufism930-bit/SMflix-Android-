@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +68,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun SMflixApp(appVersion: String) {
+    val appContext = LocalContext.current
+    val settingsPrefs = remember(appContext) { appContext.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE) }
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("For You") }
     var homeMode by remember { mutableStateOf("Discover") }
@@ -75,7 +78,7 @@ private fun SMflixApp(appVersion: String) {
     var query by remember { mutableStateOf("") }
     var dark by remember { mutableStateOf(true) }
     var autoplay by remember { mutableStateOf(true) }
-    var hapticIntensity by remember { mutableStateOf("Strong") }
+    var hapticIntensity by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("haptic_intensity", "Strong") ?: "Strong") }
     var refresh by remember { mutableStateOf("Auto") }
     var logo by remember { mutableStateOf("Burgundy") }
     var hero by remember { mutableIntStateOf(0) }
@@ -116,7 +119,7 @@ private fun SMflixApp(appVersion: String) {
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }) { saved.remove(it) }
-                            dest.first == "Settings" -> SettingsScreen(fg, dark, { dark = it }, autoplay, { autoplay = it }, hapticIntensity, { hapticIntensity = it }, refresh, { refresh = it }, logo, { logo = it }, appVersion)
+                            dest.first == "Settings" -> SettingsScreen(fg, dark, { dark = it }, autoplay, { autoplay = it }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { refresh = it }, logo, { logo = it }, appVersion)
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
                                 { selected = it }, { collection = it }, { if (saved.contains(it)) saved.remove(it) else saved.add(it) }, saved.toList())
                         }
