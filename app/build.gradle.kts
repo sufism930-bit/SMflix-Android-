@@ -9,11 +9,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.smflix.android"
+        // Keep the original package ID so this build updates the installed SMflix app.
+        applicationId = "com.myapp.streamingapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 415
+        versionName = "1.0.415"
     }
 
     signingConfigs {
