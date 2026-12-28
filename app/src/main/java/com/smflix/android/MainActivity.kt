@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -99,6 +101,7 @@ private fun SMflixApp() {
                 Box(Modifier.fillMaxWidth().height(280.dp).background(Brush.verticalGradient(listOf(Burgundy.copy(alpha = .2f), bg))))
                 Column(Modifier.fillMaxSize()) {
                     AnimatedContent(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         targetState = Triple(tab, selected, collection),
                         transitionSpec = {
                             (slideInHorizontally(tween(250)) { it / 6 } + fadeIn(tween(200))) togetherWith
@@ -161,8 +164,12 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
             }
         }
         item {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 17.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                categories.forEach { c ->
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.padding(vertical = 17.dp)
+            ) {
+                items(categories, key = { it }) { c ->
                     Box(Modifier.clip(CircleShape).background(if (c == category) Rose else Panel).clickable { setCategory(c) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
                         Text(c, color = if (c == category) Ink else fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -246,8 +253,12 @@ private fun SectionHeader(title: String, action: String, fg: Color) {
 
 @Composable
 private fun FilmRow(list: List<Film>, fg: Color, open: (Film) -> Unit, save: (Film) -> Unit, saved: List<Film>) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        list.forEach { film ->
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        items(list, key = { it.title }) { film ->
             Column(Modifier.width(126.dp)) {
                 Box(Modifier.fillMaxWidth().height(174.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(film.tint, Panel))).clickable { open(film) }) {
                     Text("SM", color = Color.White.copy(.16f), fontSize = 42.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
@@ -441,7 +452,7 @@ private fun BottomNavigation(selected: String, fg: Color, choose: (String) -> Un
         listOf("Home", "Watchlist", "Settings").forEach { item ->
             val active = selected == item
             val icon = when (item) { "Home" -> Icons.Default.Home; "Watchlist" -> Icons.Default.Bookmark; else -> Icons.Default.Settings }
-            Row(Modifier.clip(CircleShape).clickable { choose(item) }.background(if (active) Rose else Color.Transparent)
+            Row(Modifier.animateContentSize(tween(220)).clip(CircleShape).clickable { choose(item) }.background(if (active) Rose else Color.Transparent)
                 .padding(horizontal = if (active) 18.dp else 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, item, tint = if (active) Ink else Muted, modifier = Modifier.size(18.dp))
                 if (active) Text("  $item", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
