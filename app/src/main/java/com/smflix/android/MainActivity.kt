@@ -76,11 +76,11 @@ private fun SMflixApp(appVersion: String) {
     var selected by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    var dark by remember { mutableStateOf(true) }
-    var autoplay by remember { mutableStateOf(true) }
+    var dark by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("dark_appearance", true)) }
+    var autoplay by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("hero_autoplay", true)) }
     var hapticIntensity by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("haptic_intensity", "Strong") ?: "Strong") }
-    var refresh by remember { mutableStateOf("Auto") }
-    var logo by remember { mutableStateOf("Burgundy") }
+    var refresh by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("refresh_rate", "Auto") ?: "Auto") }
+    var logo by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("logo_theme", "Burgundy") ?: "Burgundy") }
     var hero by remember { mutableIntStateOf(0) }
     val saved = remember { mutableStateListOf<Film>().apply { add(films[1]); add(films[2]) } }
     val bg = if (dark) Ink else Color(0xFFF4F1F3)
@@ -119,7 +119,7 @@ private fun SMflixApp(appVersion: String) {
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }) { saved.remove(it) }
-                            dest.first == "Settings" -> SettingsScreen(fg, dark, { dark = it }, autoplay, { autoplay = it }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { refresh = it }, logo, { logo = it }, appVersion)
+                            dest.first == "Settings" -> SettingsScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion)
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
                                 { selected = it }, { collection = it }, { if (saved.contains(it)) saved.remove(it) else saved.add(it) }, saved.toList())
                         }
