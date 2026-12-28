@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'SMflix version to publish (example: 1.0.415)'
+        required: true
+        default: '1.0.415'
+        type: string
 
 permissions:
   contents: write
@@ -29,7 +35,7 @@ jobs:
         run: gradle :app:assembleDebug
 
   signed-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -58,7 +64,11 @@ jobs:
           test -n "$SIGNING_KEY_ALIAS" || (echo "Missing SIGNING_KEY_ALIAS repository secret" && exit 1)
           test -n "$SIGNING_KEY_PASSWORD" || (echo "Missing SIGNING_KEY_PASSWORD repository secret" && exit 1)
           gradle :app:assembleRelease
-          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.release_version }}"
+          fi
           cp app/build/outputs/apk/release/app-release.apk "SMflix-v${VERSION}.apk"
       - name: Publish direct APK release asset
         uses: softprops/action-gh-release@v2
