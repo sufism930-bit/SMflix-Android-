@@ -60,12 +60,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(5, 5, 7)
         window.navigationBarColor = android.graphics.Color.rgb(5, 5, 7)
-        setContent { SMflixApp() }
+        val appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "Unknown"
+        setContent { SMflixApp(appVersion) }
     }
 }
 
 @Composable
-private fun SMflixApp() {
+private fun SMflixApp(appVersion: String) {
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("For You") }
     var homeMode by remember { mutableStateOf("Discover") }
@@ -74,7 +75,7 @@ private fun SMflixApp() {
     var query by remember { mutableStateOf("") }
     var dark by remember { mutableStateOf(true) }
     var autoplay by remember { mutableStateOf(true) }
-    var haptics by remember { mutableStateOf(true) }
+    var hapticIntensity by remember { mutableStateOf("Strong") }
     var refresh by remember { mutableStateOf("Auto") }
     var logo by remember { mutableStateOf("Burgundy") }
     var hero by remember { mutableIntStateOf(0) }
@@ -115,7 +116,7 @@ private fun SMflixApp() {
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }) { saved.remove(it) }
-                            dest.first == "Settings" -> SettingsScreen(fg, dark, { dark = it }, autoplay, { autoplay = it }, haptics, { haptics = it }, refresh, { refresh = it }, logo, { logo = it })
+                            dest.first == "Settings" -> SettingsScreen(fg, dark, { dark = it }, autoplay, { autoplay = it }, hapticIntensity, { hapticIntensity = it }, refresh, { refresh = it }, logo, { logo = it }, appVersion)
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
                                 { selected = it }, { collection = it }, { if (saved.contains(it)) saved.remove(it) else saved.add(it) }, saved.toList())
                         }
@@ -385,8 +386,8 @@ private fun EmptyState(title: String, subtitle: String, fg: Color) {
 
 @Composable
 private fun SettingsScreen(fg: Color, dark: Boolean, setDark: (Boolean) -> Unit, autoplay: Boolean, setAutoplay: (Boolean) -> Unit,
-                           haptics: Boolean, setHaptics: (Boolean) -> Unit, refresh: String, setRefresh: (String) -> Unit,
-                           logo: String, setLogo: (String) -> Unit) {
+                           hapticIntensity: String, setHapticIntensity: (String) -> Unit, refresh: String, setRefresh: (String) -> Unit,
+                           logo: String, setLogo: (String) -> Unit, appVersion: String) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
         item {
             Text("Settings", color = fg, fontSize = 27.sp, fontWeight = FontWeight.Black)
@@ -403,9 +404,9 @@ private fun SettingsScreen(fg: Color, dark: Boolean, setDark: (Boolean) -> Unit,
         }
         item {
             SettingsHeading("FEEDBACK")
-            SettingChoice("Haptic intensity", "Touch feedback preference", listOf("Off", "Light", "Strong"), if (haptics) "Strong" else "Off", { setHaptics(it != "Off") }, fg)
+            SettingChoice("Haptic intensity", "Touch feedback preference", listOf("Off", "Light", "Strong"), hapticIntensity, setHapticIntensity, fg)
         }
-        item { SettingsHeading("ABOUT"); SettingInfo("App version", "1.0.416 • Native Android", fg); SettingInfo("SMflix", "Your cinematic universe", fg) }
+        item { SettingsHeading("ABOUT"); SettingInfo("App version", "$appVersion • Native Android", fg); SettingInfo("SMflix", "Your cinematic universe", fg) }
     }
 }
 @Composable
