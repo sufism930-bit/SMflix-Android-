@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
 private fun SMflixApp() {
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("For You") }
+    var homeMode by remember { mutableStateOf("Discover") }
     var selected by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
@@ -115,7 +116,7 @@ private fun SMflixApp() {
                             dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }) { saved.remove(it) }
                             dest.first == "Settings" -> SettingsScreen(fg, dark, { dark = it }, autoplay, { autoplay = it }, haptics, { haptics = it }, refresh, { refresh = it }, logo, { logo = it })
-                            else -> HomeScreen(fg, category, { category = it }, query, { query = it }, hero, { hero = it },
+                            else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
                                 { selected = it }, { collection = it }, { if (saved.contains(it)) saved.remove(it) else saved.add(it) }, saved.toList())
                         }
                     }
@@ -127,7 +128,7 @@ private fun SMflixApp() {
 }
 
 @Composable
-private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, query: String, setQuery: (String) -> Unit,
+private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeMode: String, setHomeMode: (String) -> Unit, query: String, setQuery: (String) -> Unit,
                        hero: Int, setHero: (Int) -> Unit, openFilm: (Film) -> Unit, openCollection: (String) -> Unit,
                        toggleSave: (Film) -> Unit, saved: List<Film>) {
     val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
@@ -176,8 +177,30 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 }
             }
         }
-        if (query.isBlank() && category == "For You") item { HeroBanner(hero, setHero) { openFilm(films[hero % 3]) } }
-        if (category == "Universes") {
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(CircleShape).background(Panel).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("Discover", "Explore").forEach { mode ->
+                    Box(Modifier.weight(1f).clip(CircleShape).background(if (homeMode == mode) Rose else Color.Transparent)
+                        .clickable { setHomeMode(mode) }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(mode, color = if (homeMode == mode) Ink else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        if (homeMode == "Discover" && query.isBlank() && category == "For You") item { HeroBanner(hero, setHero) { openFilm(films[hero % 3]) } }
+        if (homeMode == "Explore") {
+            item { SectionHeader("Explore by year", "ANIME SERIES", fg) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    items(listOf("2026", "2025", "2024", "2023"), key = { it }) { year -> FolderTile(year, "Anime series", fg) { openCollection("$year Anime") } }
+                }
+            }
+            item { SectionHeader("Explore Universes", "9 COLLECTIONS", fg) }
+            items(universes, key = { it }) { name -> FolderRow(name, "Films • Series • Related titles", fg) { openCollection(name) } }
+            item { SectionHeader("Browse titles", "ALL CATEGORIES", fg) }
+            if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
+            else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
+        } else if (category == "Universes") {
             item { SectionHeader("Explore Universes", "9 COLLECTIONS", fg) }
             items(universes) { name -> FolderRow(name, "Films • Series • Related titles", fg) { openCollection(name) } }
             item { SectionHeader("Explore by year", "ANIME SERIES", fg) }
