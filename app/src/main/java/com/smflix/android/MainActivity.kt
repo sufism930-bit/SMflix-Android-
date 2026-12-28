@@ -487,3 +487,5 @@ private fun BottomNavigation(selected: String, fg: Color, choose: (String) -> Un
         }
     }
 }
+
+// SMflix v1.0.422: persisted settings validation build
