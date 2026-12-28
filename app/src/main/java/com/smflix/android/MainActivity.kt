@@ -82,7 +82,24 @@ private fun SMflixApp(appVersion: String) {
     var refresh by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("refresh_rate", "Auto") ?: "Auto") }
     var logo by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("logo_theme", "Burgundy") ?: "Burgundy") }
     var hero by remember { mutableIntStateOf(0) }
-    val saved = remember { mutableStateListOf<Film>().apply { add(films[1]); add(films[2]) } }
+    val saved = remember(settingsPrefs) {
+        mutableStateListOf<Film>().apply {
+            val storedTitles = settingsPrefs.getStringSet("watchlist_titles", null)
+            val initialTitles = storedTitles ?: setOf(films[1].title, films[2].title)
+            addAll(films.filter { it.title in initialTitles })
+            if (storedTitles == null) {
+                settingsPrefs.edit().putStringSet("watchlist_titles", initialTitles).apply()
+            }
+        }
+    }
+    val toggleSaved: (Film) -> Unit = { film ->
+        if (saved.contains(film)) saved.remove(film) else saved.add(film)
+        settingsPrefs.edit().putStringSet("watchlist_titles", saved.map { it.title }.toSet()).apply()
+    }
+    val removeSaved: (Film) -> Unit = { film ->
+        saved.remove(film)
+        settingsPrefs.edit().putStringSet("watchlist_titles", saved.map { it.title }.toSet()).apply()
+    }
     val bg = if (dark) Ink else Color(0xFFF4F1F3)
     val fg = if (dark) Color.White else Color(0xFF171318)
 
@@ -115,13 +132,13 @@ private fun SMflixApp(appVersion: String) {
                     ) { dest ->
                         when {
                             dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), { selected = null }) {
-                                if (saved.contains(dest.second!!)) saved.remove(dest.second!!) else saved.add(dest.second!!)
+                                toggleSaved(dest.second!!)
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
-                            dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }) { saved.remove(it) }
+                            dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }, removeSaved)
                             dest.first == "Settings" -> SettingsScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion)
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
-                                { selected = it }, { collection = it }, { if (saved.contains(it)) saved.remove(it) else saved.add(it) }, saved.toList())
+                                { selected = it }, { collection = it }, toggleSaved, saved.toList())
                         }
                     }
                     if (selected == null && collection == null) BottomNavigation(tab, fg) { tab = it; category = "For You" }
