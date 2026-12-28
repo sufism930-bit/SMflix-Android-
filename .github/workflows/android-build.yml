@@ -89,7 +89,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          test - -n "$SIGNING_KEYSTORE_PASSWORD" || (echo "Missing SIGNING_KEYSTORE_PASSWORD repository secret" && exit 1)
+          test -n "$SIGNING_KEYSTORE_PASSWORD" || (echo "Missing SIGNING_KEYSTORE_PASSWORD repository secret" && exit 1)
           test -n "$SIGNING_KEY_ALIAS" || (echo "Missing SIGNING_KEY_ALIAS repository secret" && exit 1)
           test -n "$SIGNING_KEY_PASSWORD" || (echo "Missing SIGNING_KEY_PASSWORD repository secret" && exit 1)
           gradle :app:assembleRelease
