@@ -2,6 +2,7 @@ package com.smflix.android
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -13,18 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,29 +22,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 private val Ink = Color(0xFF050507)
 private val Panel = Color(0xFF151419)
@@ -62,192 +42,221 @@ private val Muted = Color(0xFF9B969F)
 private val Rose = Color(0xFFF2A7B8)
 private val Burgundy = Color(0xFF7C1D34)
 
+private data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String)
+private val films = listOf(
+    Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything."),
+    Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost."),
+    Film("Neon Ronin", "ANIME • ACTION", "2026", Color(0xFF254A59), "A new legend rises in a neon city."),
+    Film("Echoes of Earth", "SERIES • DRAMA", "2024", Color(0xFF59604B), "The past is closer than it seems."),
+    Film("Beyond the Rift", "MOVIE • ADVENTURE", "2025", Color(0xFF46516D), "One world. A thousand possibilities."),
+    Film("Skybound Academy", "ANIME • FANTASY", "2025", Color(0xFF385B65), "A school above the clouds.")
+)
+private val universes = listOf("Marvel / MCU", "DC Universe", "Star Wars", "Harry Potter", "MonsterVerse", "Dragon Ball", "Naruto", "One Piece", "Demon Slayer")
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(5, 5, 7)
+        window.navigationBarColor = android.graphics.Color.rgb(5, 5, 7)
         setContent { SMflixApp() }
     }
 }
-
-private data class Film(val title: String, val type: String, val year: String, val tint: Color)
-
-private val sampleFilms = listOf(
-    Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F)),
-    Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42)),
-    Film("Neon Ronin", "ANIME • ACTION", "2026", Color(0xFF254A59)),
-    Film("Echoes of Earth", "SERIES • DRAMA", "2024", Color(0xFF59604B)),
-    Film("Beyond the Rift", "MOVIE • ADVENTURE", "2025", Color(0xFF46516D))
-)
 
 @Composable
 private fun SMflixApp() {
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("For You") }
     var selected by remember { mutableStateOf<Film?>(null) }
+    var collection by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    var darkMode by remember { mutableStateOf(true) }
+    var dark by remember { mutableStateOf(true) }
     var autoplay by remember { mutableStateOf(true) }
     var haptics by remember { mutableStateOf(true) }
-    val background = if (darkMode) Ink else Color(0xFFF4F1F3)
-    val foreground = if (darkMode) Color.White else Color(0xFF171318)
+    var refresh by remember { mutableStateOf("Auto") }
+    var logo by remember { mutableStateOf("Burgundy") }
+    var hero by remember { mutableIntStateOf(0) }
+    val saved = remember { mutableStateListOf<Film>().apply { add(films[1]); add(films[2]) } }
+    val bg = if (dark) Ink else Color(0xFFF4F1F3)
+    val fg = if (dark) Color.White else Color(0xFF171318)
 
-    MaterialTheme {
-        Surface(Modifier.fillMaxSize(), color = background) {
-            Column(Modifier.fillMaxSize()) {
-                AnimatedContent(
-                    targetState = selected,
-                    transitionSpec = {
-                        (slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
-                    },
-                    label = "screen-transition"
-                ) { film ->
-                    if (film != null) {
-                        DetailScreen(film, foreground, onBack = { selected = null })
-                    } else {
-                        when (tab) {
-                            "Watchlist" -> WatchlistScreen(foreground, onFilm = { selected = it })
-                            "Settings" -> SettingsScreen(
-                                foreground, darkMode, { darkMode = it },
-                                autoplay, { autoplay = it }, haptics, { haptics = it }
-                            )
-                            else -> HomeScreen(
-                                foreground, category, { category = it }, query, { query = it },
-                                onFilm = { selected = it }
-                            )
+    BackHandler(selected != null || collection != null || tab != "Home" || category != "For You") {
+        when {
+            selected != null -> selected = null
+            collection != null -> collection = null
+            tab != "Home" -> tab = "Home"
+            else -> category = "For You"
+        }
+    }
+    LaunchedEffect(autoplay, hero, tab, selected, collection) {
+        if (autoplay && tab == "Home" && selected == null && collection == null) {
+            delay(5000)
+            hero = (hero + 1) % 3
+        }
+    }
+    MaterialTheme(colorScheme = darkColorScheme(background = bg, surface = Panel, primary = Rose, onBackground = fg, onSurface = fg)) {
+        Surface(Modifier.fillMaxSize(), color = bg) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(280.dp).background(Brush.verticalGradient(listOf(Burgundy.copy(alpha = .2f), bg))))
+                Column(Modifier.fillMaxSize()) {
+                    AnimatedContent(
+                        targetState = Triple(tab, selected, collection),
+                        transitionSpec = {
+                            (slideInHorizontally(tween(250)) { it / 6 } + fadeIn(tween(200))) togetherWith
+                                (slideOutHorizontally(tween(170)) { -it / 7 } + fadeOut(tween(150)))
+                        }, label = "screen"
+                    ) { dest ->
+                        when {
+                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), { selected = null }) {
+                                if (saved.contains(dest.second!!)) saved.remove(dest.second!!) else saved.add(dest.second!!)
+                            }
+                            dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
+                            dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }) { saved.remove(it) }
+                            dest.first == "Settings" -> SettingsScreen(fg, dark, { dark = it }, autoplay, { autoplay = it }, haptics, { haptics = it }, refresh, { refresh = it }, logo, { logo = it })
+                            else -> HomeScreen(fg, category, { category = it }, query, { query = it }, hero, { hero = it },
+                                { selected = it }, { collection = it }, { if (saved.contains(it)) saved.remove(it) else saved.add(it) }, saved.toList())
                         }
                     }
+                    if (selected == null && collection == null) BottomNavigation(tab, fg) { tab = it; category = "For You" }
                 }
-                if (selected == null) BottomNavigation(tab, foreground) { tab = it }
             }
         }
     }
 }
 
 @Composable
-private fun HomeScreen(
-    foreground: Color,
-    category: String,
-    onCategory: (String) -> Unit,
-    query: String,
-    onQuery: (String) -> Unit,
-    onFilm: (Film) -> Unit
-) {
+private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, query: String, setQuery: (String) -> Unit,
+                       hero: Int, setHero: (Int) -> Unit, openFilm: (Film) -> Unit, openCollection: (String) -> Unit,
+                       toggleSave: (Film) -> Unit, saved: List<Film>) {
     val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 18.dp)
-    ) {
+    val base = when (category) {
+        "Movies" -> films.filter { it.type.startsWith("MOVIE") }
+        "Series" -> films.filter { it.type.startsWith("SERIES") }
+        "Anime" -> films.filter { it.type.startsWith("ANIME") }
+        else -> films
+    }
+    val filtered = if (query.isBlank()) base else films.filter { it.title.contains(query, true) || it.type.contains(query, true) || it.year.contains(query) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("SMflix", color = Rose, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(Brush.linearGradient(listOf(Burgundy, Rose))), contentAlignment = Alignment.Center) {
+                            Text("S", color = Color.White, fontWeight = FontWeight.Black)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Text("SMflix", color = fg, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                    }
                     Text("YOUR CINEMATIC UNIVERSE", color = Muted, fontSize = 8.sp, letterSpacing = 2.sp)
                 }
-                Box(Modifier.size(38.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
-                    Text("S", color = Rose, fontWeight = FontWeight.Bold)
-                }
+                Icon(Icons.Default.Person, "Profile", tint = Rose, modifier = Modifier.size(25.dp))
             }
         }
         item {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(18.dp))
-                    .background(Panel).padding(horizontal = 14.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Search, null, tint = Muted)
                 Spacer(Modifier.width(10.dp))
-                BasicTextField(
-                    value = query, onValueChange = onQuery, singleLine = true,
-                    modifier = Modifier.weight(1f), textStyle = androidx.compose.ui.text.TextStyle(color = foreground, fontSize = 14.sp),
-                    decorationBox = { inner ->
-                        if (query.isEmpty()) Text("Search movies, series, anime…", color = Muted, fontSize = 14.sp)
-                        inner()
-                    }
-                )
+                BasicTextField(query, setQuery, Modifier.weight(1f), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontSize = 14.sp),
+                    decorationBox = { inner -> if (query.isEmpty()) Text("Search movies, series, anime…", color = Muted, fontSize = 14.sp); inner() })
+                if (query.isNotEmpty()) Icon(Icons.Default.Close, "Clear", tint = Muted, modifier = Modifier.clickable { setQuery("") })
             }
         }
         item {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                categories.forEach { item ->
-                    val active = item == category
-                    Box(
-                        Modifier.clip(RoundedCornerShape(30.dp))
-                            .background(if (active) Rose else Panel)
-                            .clickable { onCategory(item) }.padding(horizontal = 16.dp, vertical = 9.dp)
-                    ) { Text(item, color = if (active) Ink else foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 17.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                categories.forEach { c ->
+                    Box(Modifier.clip(CircleShape).background(if (c == category) Rose else Panel).clickable { setCategory(c) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
+                        Text(c, color = if (c == category) Ink else fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
-        item { HeroBanner(onPlay = { onFilm(sampleFilms[0]) }) }
-        item { SectionHeader(if (query.isBlank()) "Continue Watching" else "Search Results", "VIEW ALL", foreground) }
-        val filtered = if (query.isBlank()) sampleFilms else sampleFilms.filter { it.title.contains(query, true) || it.type.contains(query, true) }
-        if (filtered.isEmpty()) {
-            item { Text("No titles found. Try another search.", color = Muted, modifier = Modifier.padding(20.dp)) }
-        } else {
-            item { FilmRow(filtered, foreground, onFilm) }
-        }
-        item { SectionHeader("Trending Now", "EXPLORE", foreground) }
-        item { FilmRow(sampleFilms.reversed(), foreground, onFilm) }
-        item { SectionHeader("New & Popular Anime", "SEE ALL", foreground) }
-        item { FilmRow(sampleFilms.filter { it.type.contains("ANIME") } + sampleFilms.take(2), foreground, onFilm) }
+        if (query.isBlank() && category == "For You") item { HeroBanner(hero, setHero) { openFilm(films[hero % 3]) } }
         if (category == "Universes") {
-            item { SectionHeader("Explore Universes", "COLLECTIONS", foreground) }
-            item { UniverseRow(foreground) }
-        }
-    }
-}
-
-@Composable
-private fun HeroBanner(onPlay: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(232.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF452039), Color(0xFF171725), Color(0xFF101014))))
-    ) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD050507)))))
-        Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-            Text("SMFLIX ORIGINAL", color = Rose, fontSize = 9.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(5.dp))
-            Text("THE LAST HORIZON", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-            Text("A journey beyond everything.", color = Color.White.copy(alpha = .72f), fontSize = 11.sp)
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.clip(RoundedCornerShape(30.dp)).background(Rose).clickable { onPlay() }.padding(horizontal = 17.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.PlayArrow, null, tint = Ink, modifier = Modifier.size(17.dp))
-                Text("  Explore title", color = Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            item { SectionHeader("Explore Universes", "9 COLLECTIONS", fg) }
+            items(universes) { name -> FolderRow(name, "Films • Series • Related titles", fg) { openCollection(name) } }
+            item { SectionHeader("Explore by year", "ANIME SERIES", fg) }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    listOf("2026", "2025", "2024", "2023").forEach { year -> FolderTile(year, "Anime series", fg) { openCollection("$year Anime") } }
+                }
+            }
+        } else {
+            item { SectionHeader(if (query.isBlank()) "Continue Watching" else "Search Results", "VIEW ALL", fg) }
+            if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
+            else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
+            if (query.isBlank()) {
+                item { SectionHeader("Trending Now", "EXPLORE", fg) }
+                item { FilmRow(films.reversed(), fg, openFilm, toggleSave, saved) }
+                if (category == "For You" || category == "Anime") {
+                    item { SectionHeader("New & Popular Anime", "SEE ALL", fg) }
+                    item { FilmRow(films.filter { it.type.contains("ANIME") }, fg, openFilm, toggleSave, saved) }
+                    item { SectionHeader("Currently Airing", "ANIME", fg) }
+                    item { FilmRow(films.filter { it.type.contains("ANIME") }.reversed(), fg, openFilm, toggleSave, saved) }
+                }
+                if (category == "For You" || category == "Movies") {
+                    item { SectionHeader("New Releases • 2026", "MOVIES", fg) }
+                    item { FilmRow(films.filter { it.year == "2026" }, fg, openFilm, toggleSave, saved) }
+                }
+                if (category == "For You" || category == "Series") {
+                    item { SectionHeader("Popular Series", "SERIES", fg) }
+                    item { FilmRow(films.filter { it.type.contains("SERIES") }, fg, openFilm, toggleSave, saved) }
+                }
+                item { SectionHeader("Explore Universes", "COLLECTIONS", fg) }
+                item { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    universes.take(5).forEach { FolderTile(it, "Collection", fg) { openCollection(it) } }
+                } }
             }
         }
     }
 }
 
 @Composable
-private fun SectionHeader(title: String, action: String, foreground: Color) {
+private fun HeroBanner(index: Int, setIndex: (Int) -> Unit, onPlay: () -> Unit) {
+    val names = listOf("THE LAST HORIZON", "CRIMSON PROTOCOL", "NEON RONIN")
+    val tones = listOf(Color(0xFF452039), Color(0xFF702D42), Color(0xFF254A59))
+    Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(330.dp).clip(RoundedCornerShape(24.dp))
+        .background(Brush.linearGradient(listOf(tones[index % 3], Color(0xFF171725), Ink)))) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.08f), Color.Transparent, Ink.copy(.96f)))))
+        Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
+            Text("SMFLIX ORIGINAL", color = Rose, fontSize = 9.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+            Text(names[index % 3], color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 6.dp))
+            Text("Discover your next obsession.", color = Color.White.copy(.72f), fontSize = 11.sp)
+            Row(Modifier.padding(top = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clip(CircleShape).background(Rose).clickable { onPlay() }.padding(horizontal = 17.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.PlayArrow, null, tint = Ink)
+                    Text("  Explore title", color = Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Icon(Icons.Default.SkipNext, "Next feature", tint = Color.White, modifier = Modifier.clip(CircleShape).background(Color.White.copy(.13f)).clickable { setIndex((index + 1) % 3) }.padding(10.dp))
+            }
+            Row(Modifier.padding(top = 15.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(3) { i -> Box(Modifier.width(if (i == index % 3) 27.dp else 6.dp).height(5.dp).clip(CircleShape)
+                    .background(if (i == index % 3) Rose else Color.White.copy(.35f)).clickable { setIndex(i) }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, action: String, fg: Color) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 23.dp, bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = fg, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Text(action, color = Rose, fontSize = 9.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun FilmRow(films: List<Film>, foreground: Color, onFilm: (Film) -> Unit) {
+private fun FilmRow(list: List<Film>, fg: Color, open: (Film) -> Unit, save: (Film) -> Unit, saved: List<Film>) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        films.forEach { film ->
-            Column(Modifier.width(126.dp).clickable { onFilm(film) }) {
-                Box(Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(film.tint, Panel)))) {
-                    Text("SM", color = Color.White.copy(alpha = .16f), fontSize = 42.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
-                    Box(Modifier.align(Alignment.BottomStart).padding(9.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = .55f)).padding(horizontal = 6.dp, vertical = 4.dp)) {
-                        Text(film.year, color = Color.White, fontSize = 9.sp)
+        list.forEach { film ->
+            Column(Modifier.width(126.dp)) {
+                Box(Modifier.fillMaxWidth().height(174.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(film.tint, Panel))).clickable { open(film) }) {
+                    Text("SM", color = Color.White.copy(.16f), fontSize = 42.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
+                    Box(Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(.55f)).padding(horizontal = 6.dp, vertical = 4.dp)) { Text(film.year, color = Color.White, fontSize = 9.sp) }
+                    Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(25.dp).clip(CircleShape).background(Color.Black.copy(.65f)).clickable { save(film) }, contentAlignment = Alignment.Center) {
+                        Icon(if (saved.contains(film)) Icons.Default.Bookmark else Icons.Default.Add, null, tint = if (saved.contains(film)) Rose else Color.White, modifier = Modifier.size(15.dp))
                     }
                 }
-                Spacer(Modifier.height(7.dp))
-                Text(film.title, color = foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(film.title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 7.dp))
                 Text(film.type, color = Muted, fontSize = 8.sp, maxLines = 1)
             }
         }
@@ -255,116 +264,187 @@ private fun FilmRow(films: List<Film>, foreground: Color, onFilm: (Film) -> Unit
 }
 
 @Composable
-private fun UniverseRow(foreground: Color) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf("MARVEL", "DC", "STAR WARS", "HARRY POTTER", "MONSTERVERSE", "NARUTO", "ONE PIECE").forEachIndexed { index, name ->
-            Box(Modifier.width(145.dp).height(76.dp).clip(RoundedCornerShape(14.dp)).background(listOf(Burgundy, Color(0xFF273A59), Color(0xFF51402B))[index % 3]), contentAlignment = Alignment.Center) {
-                Text(name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WatchlistScreen(foreground: Color, onFilm: (Film) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
-        item {
-            Text("Your Watchlist", color = foreground, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 28.dp, bottom = 6.dp))
-            Text("Everything you saved, in one place.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, bottom = 20.dp))
-        }
-        items(sampleFilms) { film ->
-            Row(Modifier.fillMaxWidth().clickable { onFilm(film) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(width = 68.dp, height = 86.dp).clip(RoundedCornerShape(12.dp)).background(film.tint), contentAlignment = Alignment.Center) {
-                    Text("SM", color = Color.White.copy(alpha = .35f), fontWeight = FontWeight.Black)
-                }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(film.title, color = foreground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(film.type + "  •  " + film.year, color = Muted, fontSize = 10.sp)
-                }
-                Icon(Icons.Default.Bookmark, null, tint = Rose)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsScreen(
-    foreground: Color, dark: Boolean, onDark: (Boolean) -> Unit,
-    autoplay: Boolean, onAutoplay: (Boolean) -> Unit,
-    haptics: Boolean, onHaptics: (Boolean) -> Unit
-) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 26.dp)) {
-        Text("Settings", color = foreground, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Personalise your SMflix experience.", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(24.dp))
-        SettingToggle("OLED dark appearance", "Deep black interface", dark, onDark, foreground)
-        SettingToggle("Hero autoplay", "Automatically advance featured titles", autoplay, onAutoplay, foreground)
-        SettingToggle("Haptic feedback", "Touch feedback for supported actions", haptics, onHaptics, foreground)
-        Spacer(Modifier.height(18.dp))
-        Text("PLAYBACK & DISPLAY", color = Rose, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-        SettingInfo("Refresh rate", "Auto • Uses the display's supported refresh rate", foreground)
-        SettingInfo("App version", "1.0.0 • Native Android foundation", foreground)
-    }
-}
-
-@Composable
-private fun SettingToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit, foreground: Color) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = foreground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+private fun FolderRow(title: String, subtitle: String, fg: Color, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).clip(RoundedCornerShape(15.dp)).background(Panel).clickable { click() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.Folder, null, tint = Rose, modifier = Modifier.size(26.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(subtitle, color = Muted, fontSize = 10.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+    }
+}
+@Composable
+private fun FolderTile(title: String, subtitle: String, fg: Color, click: () -> Unit) {
+    Column(Modifier.width(132.dp).clip(RoundedCornerShape(15.dp)).background(Panel).clickable { click() }.padding(13.dp)) {
+        Icon(Icons.Default.Folder, null, tint = Rose)
+        Text(title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(subtitle, color = Muted, fontSize = 9.sp)
     }
 }
 
 @Composable
-private fun SettingInfo(title: String, value: String, foreground: Color) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Text(title, color = foreground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(value, color = Muted, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun DetailScreen(film: Film, foreground: Color, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        Text("‹   BACK", color = Rose, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onBack() }.padding(20.dp))
-        Box(Modifier.fillMaxWidth().height(330.dp).padding(horizontal = 18.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(film.tint, Panel))), contentAlignment = Alignment.Center) {
-            Text("SM", color = Color.White.copy(alpha = .18f), fontSize = 90.sp, fontWeight = FontWeight.Black)
+private fun CollectionScreen(name: String, fg: Color, back: () -> Unit, open: (Film) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ArrowBack, "Back", tint = Rose, modifier = Modifier.clickable { back() })
+                Text(name, color = fg, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 14.dp))
+            }
+            Text("Explore stories from $name", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
-        Text(film.title, color = foreground, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 20.dp, top = 18.dp))
-        Text(film.type + "  •  " + film.year, color = Rose, fontSize = 10.sp, modifier = Modifier.padding(start = 20.dp, top = 5.dp))
-        Text("Discover stories, worlds and characters. Full catalogue metadata and playback integration will be connected in the next implementation phase.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
-        Row(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(30.dp)).background(Rose).clickable { }.padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.PlayArrow, null, tint = Ink)
-            Text("  Play", color = Ink, fontWeight = FontWeight.Bold)
+        items(films) { film ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Panel).clickable { open(film) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(58.dp, 76.dp).clip(RoundedCornerShape(10.dp)).background(film.tint), contentAlignment = Alignment.Center) { Text("SM", color = Color.White.copy(.35f), fontWeight = FontWeight.Black) }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(film.title, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(film.type + " • " + film.year, color = Muted, fontSize = 9.sp)
+                }
+                Icon(Icons.Default.ChevronRight, null, tint = Muted)
+            }
         }
     }
 }
 
 @Composable
-private fun BottomNavigation(selected: String, foreground: Color, onSelect: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 34.dp, end = 34.dp, top = 8.dp, bottom = 10.dp)
-            .clip(RoundedCornerShape(28.dp)).background(Color(0xFF17161B)).padding(horizontal = 12.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically
-    ) {
+private fun WatchlistScreen(fg: Color, saved: List<Film>, open: (Film) -> Unit, remove: (Film) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
+        item {
+            Text("Your Vault", color = fg, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 5.dp))
+            Text("Everything you saved, in one place.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, bottom = 18.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatTile(saved.size.toString(), "SAVED", Modifier.weight(1f))
+                StatTile("0", "WATCHING", Modifier.weight(1f))
+                StatTile("0", "DOWNLOADED", Modifier.weight(1f))
+            }
+            SectionHeader("Saved titles", "YOUR COLLECTION", fg)
+        }
+        if (saved.isEmpty()) item { EmptyState("Your vault is empty", "Tap the bookmark on any title to save it here.", fg) }
+        else items(saved, key = { it.title }) { film ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable { open(film) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(66.dp, 86.dp).clip(RoundedCornerShape(10.dp)).background(film.tint), contentAlignment = Alignment.Center) { Text("SM", color = Color.White.copy(.35f), fontWeight = FontWeight.Black) }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(film.title, color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(film.type + " • " + film.year, color = Muted, fontSize = 9.sp)
+                    Text("Saved to your vault", color = Rose, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+                Icon(Icons.Default.DeleteOutline, "Remove", tint = Muted, modifier = Modifier.clickable { remove(film) }.padding(8.dp))
+            }
+        }
+    }
+}
+@Composable
+private fun StatTile(value: String, label: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Panel).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = Rose, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text(label, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+    }
+}
+@Composable
+private fun EmptyState(title: String, subtitle: String, fg: Color) {
+    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.Movie, null, tint = Rose, modifier = Modifier.size(38.dp))
+        Text(title, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+        Text(subtitle, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+private fun SettingsScreen(fg: Color, dark: Boolean, setDark: (Boolean) -> Unit, autoplay: Boolean, setAutoplay: (Boolean) -> Unit,
+                           haptics: Boolean, setHaptics: (Boolean) -> Unit, refresh: String, setRefresh: (String) -> Unit,
+                           logo: String, setLogo: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
+        item {
+            Text("Settings", color = fg, fontSize = 27.sp, fontWeight = FontWeight.Black)
+            Text("Personalise your SMflix experience.", color = Muted, fontSize = 12.sp)
+            SettingsHeading("APPEARANCE")
+            SettingToggle("OLED dark appearance", "Deep black interface", dark, setDark, fg)
+        }
+        item { SettingsHeading("BRAND"); SettingChoice("Logo theme", "Choose your brand accent", listOf("Burgundy", "Ocean", "Violet", "Crimson", "Silver"), logo, setLogo, fg) }
+        item { SettingsHeading("PLAYBACK"); SettingToggle("Hero autoplay", "Automatically advance featured titles", autoplay, setAutoplay, fg) }
+        item {
+            SettingsHeading("DISPLAY")
+            SettingChoice("Refresh rate", "Requests a supported display mode", listOf("Auto", "60 Hz", "120 Hz"), refresh, setRefresh, fg)
+            Text("120 Hz is available only when the device and Android system support it.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 5.dp))
+        }
+        item {
+            SettingsHeading("FEEDBACK")
+            SettingChoice("Haptic intensity", "Touch feedback preference", listOf("Off", "Light", "Strong"), if (haptics) "Strong" else "Off", { setHaptics(it != "Off") }, fg)
+        }
+        item { SettingsHeading("ABOUT"); SettingInfo("App version", "1.0.416 • Native Android", fg); SettingInfo("SMflix", "Your cinematic universe", fg) }
+    }
+}
+@Composable
+private fun SettingsHeading(title: String) {
+    Text(title, color = Rose, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 23.dp, bottom = 8.dp))
+}
+@Composable
+private fun SettingToggle(title: String, subtitle: String, checked: Boolean, change: (Boolean) -> Unit, fg: Color) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp); Text(subtitle, color = Muted, fontSize = 10.sp) }
+        Switch(checked, change)
+    }
+}
+@Composable
+private fun SettingChoice(title: String, subtitle: String, options: List<String>, selected: String, change: (String) -> Unit, fg: Color) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(14.dp)) {
+        Text(title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(subtitle, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { option ->
+                Box(Modifier.clip(CircleShape).background(if (option == selected) Rose else Color(0xFF201D24)).clickable { change(option) }.padding(horizontal = 11.dp, vertical = 8.dp)) {
+                    Text(option, color = if (option == selected) Ink else fg, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun SettingInfo(title: String, value: String, fg: Color) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Text(value, color = Muted, fontSize = 10.sp) }
+}
+
+@Composable
+private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, back: () -> Unit, save: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ArrowBack, "Back", tint = Rose, modifier = Modifier.clickable { back() })
+                Text("DETAILS", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.padding(start = 12.dp))
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(310.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(film.tint, Panel, Ink))), contentAlignment = Alignment.Center) {
+                Text("SM", color = Color.White.copy(.18f), fontSize = 90.sp, fontWeight = FontWeight.Black)
+            }
+            Text(film.title, color = fg, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 20.dp, top = 18.dp))
+            Text(film.type + " • " + film.year, color = Rose, fontSize = 10.sp, modifier = Modifier.padding(start = 20.dp, top = 5.dp))
+            Text(film.description, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clip(CircleShape).background(Rose).clickable { }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.PlayArrow, null, tint = Ink); Text("  Play", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(onClick = save, shape = CircleShape) {
+                    Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
+                    Text(if (isSaved) " Saved" else " Watchlist", color = fg)
+                }
+            }
+            SectionHeader("About this title", "INFO", fg)
+            Text("Catalogue metadata and playback sources will be connected in a later integration phase.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        }
+    }
+}
+
+@Composable
+private fun BottomNavigation(selected: String, fg: Color, choose: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 34.dp, end = 34.dp, top = 7.dp, bottom = 9.dp)
+        .clip(RoundedCornerShape(28.dp)).background(Color(0xE617161B)).padding(horizontal = 9.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
         listOf("Home", "Watchlist", "Settings").forEach { item ->
             val active = selected == item
-            val icon = when (item) {
-                "Home" -> Icons.Default.Home
-                "Watchlist" -> Icons.Default.Bookmark
-                else -> Icons.Default.Settings
-            }
-            Column(
-                Modifier.clip(RoundedCornerShape(18.dp)).clickable { onSelect(item) }
-                    .background(if (active) Burgundy.copy(alpha = .55f) else Color.Transparent)
-                    .padding(horizontal = 17.dp, vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(icon, contentDescription = item, tint = if (active) Rose else Muted, modifier = Modifier.size(18.dp))
-                Text(item, color = if (active) Color.White else Muted, fontSize = 9.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            val icon = when (item) { "Home" -> Icons.Default.Home; "Watchlist" -> Icons.Default.Bookmark; else -> Icons.Default.Settings }
+            Row(Modifier.clip(CircleShape).clickable { choose(item) }.background(if (active) Rose else Color.Transparent)
+                .padding(horizontal = if (active) 18.dp else 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, item, tint = if (active) Ink else Muted, modifier = Modifier.size(18.dp))
+                if (active) Text("  $item", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
