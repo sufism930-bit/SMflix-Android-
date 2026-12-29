@@ -147,6 +147,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             ExtensionEngine.setSafeMode(sourcePrefs.getBoolean("addons_safe_mode", true))
             val activeProfile = sourcePrefs.getString("active_profile", "Main Profile") ?: "Main Profile"
             val profileSourcesKey = if(activeProfile=="Main Profile") "smflix_addons" else "smflix_addons_profile_"+activeProfile.lowercase().replace(Regex("[^a-z0-9]+"),"_")
+            ExtensionEngine.deactivateAllProviders()
             val savedSources = runCatching { JSONArray(sourcePrefs.getString(profileSourcesKey, if(activeProfile=="Main Profile") "[]" else "[]")) }.getOrDefault(JSONArray())
             val directUrl = film.externalId.takeIf { (it.startsWith("https://",true)||it.startsWith("http://",true)) && UniversalProviderEngine.isDirectMedia(it) }
             if(directUrl!=null) {
@@ -167,9 +168,16 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 }
                 val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
                 val lookupId = resolveExternalStreamLookupId(context, film)
-                ExtensionEngine.withFallback(ExtensionEngine.Category.STREAMS) { provider ->
+                val manifestStream=ExtensionEngine.withFallback(ExtensionEngine.Category.STREAMS) { provider ->
                     ExtensionEngine.streams(provider.id, type, lookupId).firstOrNull()
                 }
+                manifestStream ?: ExtensionRestRuntime.configs(context,activeProfile).asSequence().filter{it.enabled}.mapNotNull { cfg ->
+                    runCatching {
+                        ExtensionRestRuntime.getStreams(context,cfg,lookupId,activeProfile).firstOrNull()?.let { value ->
+                            ExtensionEngine.StreamSource(value.name,value.title,value.url,value.quality,value.type,value.headers,value.subtitles)
+                        }
+                    }.getOrNull()
+                }.firstOrNull()
             }
         }
         val selected = stream
