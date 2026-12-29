@@ -108,8 +108,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
             }
             items(sources.indices.toList(),key={i->"${i}:${sources[i].optString("url")}"}) { i ->
                 val item=sources[i];val sourceUrl=item.optString("url")
-                val provider=ExtensionEngine.state().providers.firstOrNull{it.url==sourceUrl}
-                val caps=provider?.categories?.map{it.name}?: emptyList()
+                val linkedProviders=ExtensionEngine.state().providers.filter{it.url==sourceUrl || it.repositoryUrl==sourceUrl}
+                val provider=linkedProviders.firstOrNull()
+                val sourceEnabled=item.optBoolean("enabled",true) && (linkedProviders.isEmpty() || linkedProviders.any{it.enabled})
+                val caps=linkedProviders.flatMap{it.categories}.distinct().map{it.name}
                 val matches=filter=="All"||caps.any{it.equals(filter,true)}||item.optString("category").contains(filter,true)
                 if(matches) Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(12.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -118,9 +120,14 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
                             Text(item.optString("name"),color=fg,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
                             Text(item.optString("category")+" • "+sourceUrl,color=Color.LightGray,fontSize=9.sp,maxLines=2)
                         }
-                        Switch(item.optBoolean("enabled",true),onCheckedChange={enabled->
+                        Switch(sourceEnabled,onCheckedChange={enabled->
                             sources=sources.toMutableList().also{it[i].put("enabled",enabled)};persist()
-                            ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,enabled)
+                            val affected=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,enabled)
+                            Toast.makeText(context,if(affected>0) {
+                                if(enabled) "Enabled $affected provider(s)" else "Disabled $affected provider(s)"
+                            } else {
+                                if(enabled) "Source preference enabled; install or refresh its provider first" else "Saved disabled preference; no linked provider is loaded"
+                            },Toast.LENGTH_SHORT).show()
                         })
                     }
                     val h=UniversalProviderEngine.health(sourceUrl)
