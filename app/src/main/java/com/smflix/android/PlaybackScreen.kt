@@ -57,7 +57,8 @@ private data class PlayerTrackChoice(
     val group: androidx.media3.common.TrackGroup,
     val index: Int,
     val type: Int,
-    val label: String
+    val label: String,
+    val selected: Boolean
 )
 
 @OptIn(UnstableApi::class)
@@ -115,7 +116,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                                 val f = group.getTrackFormat(i)
                                 val lang = f.language?.takeIf { it.isNotBlank() }?.let { Locale.forLanguageTag(it).displayName }
                                 val label = f.label?.takeIf { it.isNotBlank() } ?: lang ?: (if (group.type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitle") + " " + (i + 1)
-                                add(PlayerTrackChoice(group.mediaTrackGroup, i, group.type, label))
+                                add(PlayerTrackChoice(group.mediaTrackGroup, i, group.type, label, group.isTrackSelected(i)))
                             }
                         }
                     }
@@ -220,6 +221,28 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         appPrefs.edit().putString("playback_quality", quality).apply()
     }
 
+    LaunchedEffect(tracks) {
+        if (tracks.isNotEmpty()) {
+            val preferredAudio = appPrefs.getString("audio_language", "English") ?: "English"
+            val preferOriginal = appPrefs.getBoolean("prefer_original_audio", false)
+            if (!preferOriginal && preferredAudio != "Ask every time") {
+                val audioTracks = tracks.filter { it.type == C.TRACK_TYPE_AUDIO }
+                val preferred = if (preferredAudio == "Original") audioTracks.firstOrNull() else audioTracks.firstOrNull { it.label.contains(preferredAudio, true) }
+                if (preferred != null && !preferred.selected) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(TrackSelectionOverride(preferred.group, listOf(preferred.index))).build()
+            }
+            val preferredSubtitle = appPrefs.getString("subtitle_language", "Off") ?: "Off"
+            if (preferredSubtitle == "Off") {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            } else {
+                val textTracks = tracks.filter { it.type == C.TRACK_TYPE_TEXT }
+                val preferred = if (preferredSubtitle == "Auto") textTracks.firstOrNull() else textTracks.firstOrNull { it.label.contains(preferredSubtitle, true) }
+                if (preferred != null && !preferred.selected) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(TrackSelectionOverride(preferred.group, listOf(preferred.index))).build()
+            }
+        }
+    }
     LaunchedEffect(speed) {
         player.setPlaybackSpeed(speed)
         prefs.edit().putFloat("speed", speed).apply()
@@ -383,7 +406,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                                 menu = null
                             }
                             tracks.filter { it.type == kind }.forEach { choice ->
-                                PlayerMenuRow(choice.label, false) {
+                                PlayerMenuRow(choice.label, choice.selected) {
                                     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                                         .setTrackTypeDisabled(kind, false)
                                         .setOverrideForType(TrackSelectionOverride(choice.group, listOf(choice.index)))
