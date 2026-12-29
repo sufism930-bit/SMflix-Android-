@@ -31,17 +31,20 @@ object ExtensionEngine {
         val categories:Set<Category>, val enabled:Boolean=true, val priority:Int=0, val health:Health=Health.UNKNOWN,
         val latencyMs:Long?=null, val manifest:JSONObject?=null, val repoEntry:JSONObject?=null)
     data class ApiSlot(val id:String, val name:String, val key:String="", val enabled:Boolean=true)
+    data class Repository(val id:String, val name:String, val url:String, val version:String, val packageCount:Int, val updatedAt:Long)
     data class Log(val at:Long, val level:String, val source:String, val message:String)
-    data class State(val providers:List<Provider>, val apis:List<ApiSlot>, val safeMode:Boolean, val logs:List<Log>)
+    data class State(val providers:List<Provider>, val apis:List<ApiSlot>, val safeMode:Boolean, val logs:List<Log>,
+        val repositories:List<Repository> = emptyList())
 
     private val lock=Any()
     private val providers= mutableListOf<Provider>()
+    private val repositories= mutableListOf<Repository>()
     private val apis= mutableListOf(ApiSlot("tmdb","TMDB"),ApiSlot("omdb","OMDb"),ApiSlot("mdblist","MDBList"),
         ApiSlot("trakt","Trakt"),ApiSlot("anilist","AniList"),ApiSlot("simkl","SIMKL"))
     private val logs=CopyOnWriteArrayList<Log>()
     @Volatile private var safeMode=false
 
-    fun state()=synchronized(lock){ State(providers.sortedBy{it.priority},apis.toList(),safeMode,logs.toList()) }
+    fun state()=synchronized(lock){ State(providers.sortedBy{it.priority},apis.toList(),safeMode,logs.toList(),repositories.toList()) }
     fun setSafeMode(value:Boolean){ safeMode=value; log("INFO","core",if(value)"Safe Mode: external providers paused" else "Safe Mode disabled") }
     fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
     fun setApiEnabled(id:String,value:Boolean)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(enabled=value) }
@@ -109,8 +112,26 @@ object ExtensionEngine {
             }
             added.add(candidate)
         }
+        val repositoryId=json.optString("id").ifBlank{"repository_"+url.hashCode().toUInt().toString(16)}
+        val repository=Repository(repositoryId,json.optString("name").ifBlank{url.substringAfterLast('/')},
+            url,json.optString("version","unknown"),added.size,System.currentTimeMillis())
+        synchronized(lock){repositories.removeAll{it.url==url};repositories.add(repository)}
         log("INFO",url,"Repository indexed: "+added.size+" packages; executable packages remain quarantined")
         return added
+    }
+
+    /** Re-fetches repository metadata and refreshes indexed package versions. */
+    fun refreshRepository(url:String):List<Provider>{
+        validateRemoteUrl(url)
+        val json=fetchJson(url)
+        require(!json.has("resources")){"This URL is a manifest, not a repository"}
+        return installRepository(url,json)
+    }
+
+    fun removeRepository(url:String){
+        synchronized(lock){repositories.removeAll{it.url==url}}
+        removeProvidersByUrl(url)
+        log("INFO",url,"Repository removed from the repository index")
     }
 
     private fun quarantine(url:String,format:Format):Provider{
