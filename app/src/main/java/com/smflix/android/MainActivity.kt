@@ -229,7 +229,16 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     val settings = context.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE)
     val ratingEnabled = settings.getBoolean("rating_filter_enabled", false)
     val ratingMaximum = settings.getString("maximum_content_rating", "PG-13") ?: "PG-13"
+    val recommendationsEnabled = settings.getBoolean("personal_recommendations", true)
+    val useWatchlistSignals = settings.getBoolean("watchlist_recommendations", true)
     val visibleFilms = films.filter { (!hideWatched || it.title !in watchedTitles) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
+    val recommendations = if (recommendationsEnabled) RecommendationEngine.recommend(
+        catalogue = visibleFilms,
+        watchlist = saved,
+        watchedTitles = watchedTitles,
+        recentSearches = recentSearches,
+        useWatchlistSignals = useWatchlistSignals
+    ) else emptyList()
     val base = when (category) {
         "Movies" -> films.filter { it.type.startsWith("MOVIE") }
         "Series" -> films.filter { it.type.startsWith("SERIES") }
@@ -370,6 +379,10 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
                 item { SectionHeader("Trending Now", "EXPLORE", fg) }
                 item { FilmRow(visibleFilms.reversed(), fg, openFilm, toggleSave, saved) }
+                if (category == "For You" && recommendations.isNotEmpty()) {
+                    item { SectionHeader("Picked for You", "BASED ON THIS PROFILE'S ACTIVITY", fg) }
+                    item { FilmRow(recommendations, fg, openFilm, toggleSave, saved) }
+                }
                 if (category == "For You" || category == "Anime") {
                     item { SectionHeader("New & Popular Anime", "SEE ALL", fg) }
                     item { FilmRow(visibleFilms.filter { it.type.contains("ANIME") }, fg, openFilm, toggleSave, saved) }
