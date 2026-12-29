@@ -99,4 +99,23 @@ object SandboxIpcProtocol {
             .put("errorMessage", response.errorMessage?.take(500))
             .toString()
     }
+    fun decodeResponse(raw: String, expectedRequestId: Long): SandboxIpcResponse {
+        require(raw.length <= MAX_RESULT_CHARS + 4096) {
+            "Sandbox IPC response exceeds the message limit"
+        }
+        val json = JSONObject(raw)
+        require(json.optInt("version", -1) == VERSION) { "Unsupported sandbox IPC response version" }
+        val requestId = json.getLong("requestId")
+        require(requestId == expectedRequestId) { "Sandbox IPC response ID mismatch" }
+        val result = if (json.isNull("resultJson")) null else json.getString("resultJson")
+        require(result.orEmpty().length <= MAX_RESULT_CHARS) { "Sandbox result exceeds the IPC limit" }
+        return SandboxIpcResponse(
+            requestId = requestId,
+            ok = json.getBoolean("ok"),
+            resultJson = result,
+            errorCode = if (json.isNull("errorCode")) null else json.getString("errorCode"),
+            errorMessage = if (json.isNull("errorMessage")) null else json.getString("errorMessage").take(500)
+        )
+    }
+
 }
