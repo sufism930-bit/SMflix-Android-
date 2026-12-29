@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -427,7 +428,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                 "mdblist" -> {
                     val key = ApiCredentialVault.read(context, "mdblist").orEmpty()
                     if (key.isNotBlank()) {
-                        val root = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=\${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=20"))
+                        val root = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=20"))
                         val arr = root.optJSONArray("search") ?: org.json.JSONArray()
                         for (i in 0 until minOf(arr.length(), 20)) {
                             val item = arr.optJSONObject(i) ?: continue
@@ -441,7 +442,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                 "omdb" -> {
                     val key = ApiCredentialVault.read(context, "omdb").orEmpty()
                     if (key.isNotBlank()) {
-                        val root = JSONObject(requestApi("https://www.omdbapi.com/?apikey=\${URLEncoder.encode(key, "UTF-8")}&s=$q"))
+                        val root = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}&s=$q"))
                         val arr = root.optJSONArray("Search") ?: org.json.JSONArray()
                         for (i in 0 until minOf(arr.length(), 10)) {
                             val item = arr.optJSONObject(i) ?: continue
