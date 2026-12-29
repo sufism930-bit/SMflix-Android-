@@ -252,6 +252,32 @@ class HybridMediaProviderTest {
         assertFalse(runCatching { SandboxIpcProtocol.decodeRequest(invalid) }.isSuccess)
     }
 
+    @Test fun sandboxIpcDecodesCorrelatedEngineUnavailableResponse() {
+        val raw = SandboxIpcProtocol.encode(
+            SandboxIpcResponse(
+                requestId = 42L,
+                ok = false,
+                errorCode = IsolatedJsSandboxService.ERROR_ENGINE_UNAVAILABLE,
+                errorMessage = "Runtime remains disabled"
+            )
+        )
+        val decoded = SandboxIpcProtocol.decodeResponse(raw, 42L)
+        assertEquals(42L, decoded.requestId)
+        assertFalse(decoded.ok)
+        assertEquals(IsolatedJsSandboxService.ERROR_ENGINE_UNAVAILABLE, decoded.errorCode)
+    }
+
+    @Test fun sandboxIpcRejectsMismatchedResponseIdsAndOversizedResponse() {
+        val raw = SandboxIpcProtocol.encode(SandboxIpcResponse(requestId = 12L, ok = true, resultJson = "{}"))
+        assertFalse(runCatching { SandboxIpcProtocol.decodeResponse(raw, 13L) }.isSuccess)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.decodeResponse(
+                """{"version":1,"requestId":12,"ok":true,"resultJson":"${"x".repeat(SandboxIpcProtocol.MAX_RESULT_CHARS + 1)}"}""",
+                12L
+            )
+        }.isSuccess)
+    }
+
     @Test fun externalSubtitlesMustShareThePlaybackOrigin() {
         assertTrue(isSameOriginSubtitleUrl(
             "https://cdn.example/video.m3u8",
