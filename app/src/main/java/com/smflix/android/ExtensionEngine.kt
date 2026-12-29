@@ -228,7 +228,7 @@ object ExtensionEngine {
                                 if(installed.id!=id) synchronized(lock){providers.removeAll{it.id==installed.id}}
                                 installed.copy(id=id,name=entry.optString("name").ifBlank{installed.name},
                                     version=newVersion,repositoryUrl=url,repoEntry=entry,
-                                    enabled=previous?.enabled?:true,health=if(previous?.enabled==false)Health.PAUSED else Health.UNKNOWN)
+                                    enabled=previous?.enabled?:false,health=if(previous?.enabled==true)Health.UNKNOWN else Health.PAUSED)
                             }
                         } else {
                             Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
