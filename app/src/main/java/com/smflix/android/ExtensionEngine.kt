@@ -53,11 +53,12 @@ object ExtensionEngine {
     fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){ val i=providers.indexOfFirst{it.id==id}; if(i>=0) providers[i]=providers[i].copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED) }
     fun setProvidersEnabledByUrl(url:String,value:Boolean):Int=synchronized(lock){
         val matching=providers.indices.filter{providers[it].url==url || providers[it].repositoryUrl==url}
-        matching.forEach{i->
+        val affected=matching.filter{i->!value || providers[i].format==Format.MANIFEST}
+        affected.forEach{i->
             providers[i]=providers[i].copy(enabled=value && providers[i].format==Format.MANIFEST,
                 health=if(!value)Health.PAUSED else if(providers[i].format==Format.MANIFEST)Health.UNKNOWN else Health.QUARANTINED)
         }
-        matching.size
+        affected.size
     }
     fun deactivateAllProviders()=synchronized(lock){
         providers.indices.forEach{i->providers[i]=providers[i].copy(enabled=false,health=Health.PAUSED)}
