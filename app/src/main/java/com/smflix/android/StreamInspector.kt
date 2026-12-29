@@ -68,12 +68,13 @@ internal object StreamInspector {
         val path = runCatching { URL(url).path.lowercase(Locale.ROOT) }
             .getOrDefault(url.substringBefore('?').lowercase(Locale.ROOT))
         val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        val body = bodyPrefix.trimStart().lowercase(Locale.ROOT)
         val hlsMime = mime in setOf(
             "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl"
         )
-        val dashBody = bodyPrefix.startsWith("<") && bodyPrefix.contains("<mpd")
+        val dashBody = body.startsWith("<") && body.contains("<mpd")
         return when {
-            path.endsWith(".m3u8") || hlsMime || bodyPrefix.startsWith("#extm3u") -> Format.HLS
+            path.endsWith(".m3u8") || hlsMime || body.startsWith("#extm3u") -> Format.HLS
             path.endsWith(".mpd") || mime == "application/dash+xml" || dashBody -> Format.DASH
             path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mkv") ||
                 mime.startsWith("video/") || mime == "application/mp4" ||
