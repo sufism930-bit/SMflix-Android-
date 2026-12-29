@@ -688,7 +688,7 @@ suspend fun searchRestCatalogue(context: Context, query: String): List<Film> = w
                 externalId=item.id,posterUrl=item.poster.orEmpty())
         }}.getOrDefault(emptyList())
     }
-    val manifestResults = loadManifestProviderFilms("Cinema", query)
+    val manifestResults = listOf("Cinema", "Series", "Anime").flatMap { kind -> loadManifestProviderFilms(kind, query) }
     (restResults + manifestResults).distinctBy{it.title.lowercase().replace(Regex("[^a-z0-9]"),"")}.take(48)
 }
 
