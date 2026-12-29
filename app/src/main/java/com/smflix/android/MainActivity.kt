@@ -105,7 +105,7 @@ private fun SMflixApp(appVersion: String) {
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("Cinema") }
     var homeMode by remember { mutableStateOf("Discover") }
-    var selected by remember { mutableStateOf<Film?>(null) }
+    var selected by remember { mutableStateOf<Film?>(null) }\n    var activePlayback by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
     var activeProfile by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("active_profile", "Main Profile") ?: "Main Profile") }
     fun profileKey(base: String) = base + "_" + activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
@@ -213,7 +213,7 @@ private fun SMflixApp(appVersion: String) {
                                 { selected = it }, { collection = it }, toggleSaved, saved.toList(), recentSearches.toList(), recordSearch, clearRecentSearches, watched.toSet(), hideWatched)
                         }
                     }
-                    if (selected == null && collection == null) BottomNavigation(tab, fg) { tab = it; category = "Cinema" }
+                    if (selected == null && collection == null && activePlayback == null) BottomNavigation(tab, fg) { tab = it; category = "Cinema" }
                 }
             }
         }
@@ -1024,7 +1024,7 @@ fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
 }
 
 @Composable
-private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit, openRelated: (Film) -> Unit) {
+private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit, play: () -> Unit, openRelated: (Film) -> Unit) {
     val isSeries = film.type.startsWith("SERIES", true)
     val context = LocalContext.current
     var detailData by remember(film.source, film.externalId) { mutableStateOf(FilmDetailData()) }
@@ -1091,7 +1091,7 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { }, modifier = Modifier.weight(1f).height(48.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                    Button(onClick = play, modifier = Modifier.weight(1f).height(48.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
                         Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Play", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(onClick = save, modifier = Modifier.weight(1f).height(48.dp), shape = CircleShape) {
