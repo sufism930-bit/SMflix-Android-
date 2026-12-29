@@ -295,7 +295,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                             } catch (failure: Exception) {
                                 val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
                                 val failureMessage = failure.message ?: failure.javaClass.simpleName
-                                val httpCode = Regex("""HTTP\\s+(\\d{3})""", RegexOption.IGNORE_CASE)
+                                val httpCode = Regex("""HTTP\s+(\d{3})""", RegexOption.IGNORE_CASE)
                                     .find(failureMessage)?.groupValues?.getOrNull(1)?.toIntOrNull()
                                 UniversalProviderEngine.recordAttempt(
                                     provider.providerId, false, probeElapsed, failureMessage, httpCode
