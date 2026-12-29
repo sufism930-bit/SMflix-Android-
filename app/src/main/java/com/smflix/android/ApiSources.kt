@@ -410,7 +410,8 @@ fun ApiManagerSection(fg: Color) {
 
 data class DetailPerson(val name: String, val role: String)
 data class DetailEpisode(val title: String, val season: Int, val episode: Int, val airDate: String, val overview: String)
-data class FilmDetailData(val cast: List<DetailPerson> = emptyList(), val crew: List<DetailPerson> = emptyList(), val recommendations: List<Film> = emptyList(), val episodes: List<DetailEpisode> = emptyList())
+data class DetailTrailer(val name: String, val site: String, val key: String, val type: String)
+data class FilmDetailData(val cast: List<DetailPerson> = emptyList(), val crew: List<DetailPerson> = emptyList(), val recommendations: List<Film> = emptyList(), val episodes: List<DetailEpisode> = emptyList(), val trailers: List<DetailTrailer> = emptyList())
 
 suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = withContext(Dispatchers.IO) {
     try {
@@ -426,6 +427,18 @@ suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = w
                     return JSONObject(raw)
                 }
                 val credits = get(kind + "/" + film.externalId + "/credits")
+                val videos = try { get(kind + "/" + film.externalId + "/videos").optJSONArray("results") ?: org.json.JSONArray() } catch (_: Exception) { org.json.JSONArray() }
+                val trailers = buildList {
+                    for (i in 0 until minOf(videos.length(), 20)) {
+                        val video = videos.optJSONObject(i) ?: continue
+                        val site = video.optString("site")
+                        val key = video.optString("key")
+                        val type = video.optString("type")
+                        if (site.equals("YouTube", true) && key.isNotBlank() && type in listOf("Trailer", "Teaser", "Clip")) {
+                            add(DetailTrailer(video.optString("name").ifBlank { type }, site, key, type))
+                        }
+                    }
+                }.sortedBy { if (it.type == "Trailer") 0 else if (it.type == "Teaser") 1 else 2 }
                 val castArray = credits.optJSONArray("cast")
                 val crewArray = credits.optJSONArray("crew")
                 val cast = buildList {
@@ -472,7 +485,7 @@ suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = w
                         }
                     }
                 } catch (_: Exception) { emptyList() } else emptyList()
-                FilmDetailData(cast, crew, related, episodes)
+                FilmDetailData(cast, crew, related, episodes, trailers)
             }
             "TVMAZE" -> {
                 if (film.externalId.toLongOrNull() == null) return@withContext FilmDetailData()
