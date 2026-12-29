@@ -55,7 +55,11 @@ object ExtensionRestRuntime {
     private val consecutiveFailures = ConcurrentHashMap<String,Int>()
 
     fun save(context: Context, config: Config, secret: String, profile: String = "Main Profile") {
-        require(config.id.isNotBlank() && config.baseUrl.startsWith("http", true)) { "Provider ID and HTTP(S) base URL are required" }
+        require(config.id.isNotBlank()) { "Provider ID is required" }
+        val parsed=URL(config.baseUrl)
+        require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)) { "Only HTTP(S) base URLs are supported" }
+        require(parsed.userInfo==null&&parsed.host.isNotBlank()) { "Invalid REST base URL" }
+        runCatching { JSONObject(config.headersJson) }.getOrElse { throw IllegalArgumentException("Custom headers must be a valid JSON object") }
         val prefs = preferences(context, profile)
         val list = JSONArray(prefs.getString("configs", "[]"))
         val next = JSONArray()
