@@ -235,8 +235,11 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     var searchLanguage by remember { mutableStateOf("All languages") }
     val context = LocalContext.current
     val settings = context.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE)
-    var remoteCatalogue by remember(category) { mutableStateOf<List<Film>?>(null) }
-    LaunchedEffect(category) { remoteCatalogue = loadHomeCatalogue(context, category) }
+    var remoteCatalogue by remember(category) { mutableStateOf(readCachedHomeCatalogue(context, category).takeIf { it.isNotEmpty() }) }
+    LaunchedEffect(category) {
+        val fresh = loadHomeCatalogue(context, category)
+        if (fresh.isNotEmpty()) remoteCatalogue = fresh
+    }
     val catalogue = remoteCatalogue.orEmpty()
     val ratingEnabled = settings.getBoolean("rating_filter_enabled", false)
     val ratingMaximum = settings.getString("maximum_content_rating", "PG-13") ?: "PG-13"
@@ -727,16 +730,35 @@ private fun normalizedTitleKey(value: String): String =
 @Composable
 fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
     val context = LocalContext.current
-    var resolvedPoster by remember(film.title, film.posterUrl) { mutableStateOf(film.posterUrl) }
-    LaunchedEffect(film.title, film.type, film.year, film.posterUrl) {
-        if (resolvedPoster.isBlank()) {
-            resolvedPoster = resolveFilmPoster(context, film).orEmpty()
+    val suppliedPoster = film.posterUrl.trim().replaceFirst(Regex("^http://"), "https://")
+    var resolvedPoster by remember(film.title, film.type, film.year, film.posterUrl) { mutableStateOf(suppliedPoster) }
+    var fallbackAttempted by remember(film.title, film.type, film.year, film.posterUrl) { mutableStateOf(suppliedPoster.isBlank()) }
+    LaunchedEffect(film.title, film.type, film.year, film.posterUrl, fallbackAttempted) {
+        if (fallbackAttempted && resolvedPoster.isBlank()) {
+            resolvedPoster = resolveFilmPoster(context, film.copy(posterUrl = "")).orEmpty()
         }
     }
     Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Brush.linearGradient(listOf(film.tint, Panel, Ink))), contentAlignment = Alignment.Center) {
         if (resolvedPoster.isNotBlank()) {
-            AsyncImage(model = resolvedPoster, contentDescription = film.title, modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop)
+            AsyncImage(
+                model = coil.request.ImageRequest.Builder(context)
+                    .data(resolvedPoster)
+                    .memoryCacheKey(resolvedPoster)
+                    .diskCacheKey(resolvedPoster)
+                    .crossfade(120)
+                    .build(),
+                contentDescription = film.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onError = {
+                    if (!fallbackAttempted) {
+                        fallbackAttempted = true
+                        resolvedPoster = ""
+                    } else {
+                        resolvedPoster = ""
+                    }
+                }
+            )
         } else {
             Text("SM", color = Color.White.copy(.18f), fontSize = 34.sp, fontWeight = FontWeight.Black)
         }
