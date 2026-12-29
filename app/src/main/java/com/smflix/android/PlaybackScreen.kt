@@ -245,8 +245,26 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 }
                 val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
                 val lookupId = resolveExternalStreamLookupId(context, film)
-                val manifestStream=ExtensionEngine.withFallback(ExtensionEngine.Category.STREAMS) { provider ->
-                    ExtensionEngine.streams(provider.id, type, lookupId).firstOrNull()
+                val providerSnapshot = ExtensionEngine.state()
+                val manifestProviders = providerSnapshot.providers
+                    .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
+                        ExtensionEngine.Category.STREAMS in it.categories }
+                    .map { ManifestAdapter(it, type) }
+                val manifestStream = if (providerSnapshot.safeMode) null else {
+                    MediaProviderRouter({ manifestProviders }).firstSuccessful("streams") { provider ->
+                        provider.getStreams(lookupId).firstOrNull()?.let { normalized ->
+                            val streamType = when (normalized.mimeType) {
+                                StreamMime.DASH -> "DASH"
+                                StreamMime.HLS -> "HLS"
+                                else -> "MP4"
+                            }
+                            ExtensionEngine.StreamSource(
+                                normalized.name, normalized.name, normalized.validatedUrl(), null, streamType,
+                                normalized.headers,
+                                normalized.subtitles.map { ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label) }
+                            )
+                        }
+                    }
                 }
                 manifestStream ?: ExtensionRestRuntime.configs(context,activeProfile).asSequence().filter{it.enabled}.mapNotNull { cfg ->
                     runCatching {
