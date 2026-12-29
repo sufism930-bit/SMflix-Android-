@@ -218,12 +218,27 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     }
                     val h=UniversalProviderEngine.health(sourceUrl)
                     Text("${h.status} • ${h.latencyMs?.let{"${it}ms"}?:"not checked"} • ${h.ok}/${h.total} OK",color=HubCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
-                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick={selected=item}){Text("View Sources")}
-                        TextButton(enabled=i>0,onClick={sources=sources.toMutableList().also{val v=it.removeAt(i);it.add(i-1,v)};persist()}){Icon(Icons.Default.ArrowUpward,null);Text("Up")}
+                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick={selected=item}){Text("View")}
+                        TextButton(enabled=provider!=null,onClick={
+                            scope.launch {
+                                val result=withContext(Dispatchers.IO){runCatching{
+                                    if(linkedProviders.any{it.repositoryUrl==sourceUrl}) ExtensionEngine.refreshRepository(sourceUrl)
+                                    else ExtensionEngine.install(sourceUrl)
+                                }}
+                                Toast.makeText(context,if(result.isSuccess)"Source refreshed" else "Refresh failed: ${result.exceptionOrNull()?.message}",Toast.LENGTH_LONG).show()
+                                refresh()
+                            }
+                        }){Text("Refresh")}
+                        TextButton(enabled=i>0,onClick={
+                            sources=sources.toMutableList().also{val v=it.removeAt(i);it.add(i-1,v)}
+                            linkedProviders.forEach{ExtensionEngine.reorder(it.id,(it.priority-1).coerceAtLeast(0))}
+                            persist()
+                        }){Icon(Icons.Default.ArrowUpward,null);Text("Up")}
                         TextButton(onClick={
                             sources=sources.toMutableList().also{it.removeAt(i)};persist()
-                            if(provider?.format==ExtensionEngine.Format.MANIFEST)ExtensionEngine.removeProvidersByUrl(sourceUrl)
+                            if(linkedProviders.any{it.repositoryUrl==sourceUrl})ExtensionEngine.removeRepository(sourceUrl)
+                            else ExtensionEngine.removeProvidersByUrl(sourceUrl)
                             refresh()
                         }){Text("Remove",color=HubCoral)}
                     }
@@ -299,8 +314,22 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             }
             item { Text("API MANAGER",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold);ApiManagerSection(fg) }
             item {
-                Text("REQUEST DIAGNOSTICS",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold)
-                UniversalProviderEngine.diagnostics().take(30).forEach{d->Text("${d.level} • ${d.provider} • ${d.reason}",color=if(d.level=="ERROR")HubCoral else Color.LightGray,fontSize=9.sp,modifier=Modifier.padding(vertical=2.dp))}
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("REQUEST DIAGNOSTICS",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                    TextButton(onClick={
+                        val text=UniversalProviderEngine.diagnostics().joinToString("\\n") { "${it.level} • ${it.provider} • ${it.reason}" }
+                        val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix diagnostics",text))
+                        Toast.makeText(context,"Sanitized diagnostics copied",Toast.LENGTH_SHORT).show()
+                    }){Text("Copy")}
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    listOf("All","ERROR","SUCCESS","WARN").forEach{f->FilterChip(logFilter==f,{logFilter=f},label={Text(f,fontSize=8.sp)})}
+                }
+                UniversalProviderEngine.diagnostics().filter{logFilter=="All"||it.level==logFilter}.take(100).forEach{d->
+                    Text("${d.level} • ${d.provider} • ${d.reason}",color=if(d.level=="ERROR")HubCoral else Color.LightGray,fontSize=9.sp,modifier=Modifier.padding(vertical=2.dp))
+                }
+                Text("Active profile: $profile • 100-entry diagnostic cap",color=Color.Gray,fontSize=9.sp)
             }
         }
     }
@@ -308,10 +337,17 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
         AlertDialog(onDismissRequest={selected=null},title={Text(item.optString("name"))},
             text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Text("Source: "+item.optString("url"),fontSize=10.sp)
-                val p=ExtensionEngine.state().providers.firstOrNull{it.url==item.optString("url")}
-                Text("Capabilities: "+(p?.categories?.joinToString()?: "Not declared"),fontSize=11.sp)
+                val linked=ExtensionEngine.state().providers.filter{it.url==item.optString("url")||it.repositoryUrl==item.optString("url")}
+                Text("Installed providers:",fontSize=11.sp,fontWeight=FontWeight.Bold)
+                if(linked.isEmpty()) Text("No active manifest provider is linked yet.",fontSize=10.sp)
+                linked.forEach{p->Text("${p.name} • v${p.version} • ${p.categories.joinToString()} • ${p.health}",fontSize=10.sp)}
                 Text("Status: "+UniversalProviderEngine.health(item.optString("url")).status,fontSize=11.sp)
-                Text("Remote JS / package execution is quarantined.",fontSize=10.sp,color=HubCoral)
+                Text("Declarative JSON manifests are supported. Remote executable JS/package code remains quarantined.",fontSize=10.sp,color=HubCoral)
+                TextButton(onClick={
+                    val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Source metadata",item.toString(2)))
+                    Toast.makeText(context,"Source metadata copied",Toast.LENGTH_SHORT).show()
+                }){Text("Copy source metadata")}
             }},
             confirmButton={TextButton(onClick={selected=null}){Text("Close")}})
     }
