@@ -81,7 +81,7 @@ private fun SMflixApp(appVersion: String) {
     var query by remember { mutableStateOf("") }
     val recentSearches = remember(settingsPrefs) {
         mutableStateListOf<String>().apply {
-            addAll((settingsPrefs.getString("recent_searches", "") ?: "").split("\\n").filter { it.isNotBlank() }.take(8))
+            addAll((settingsPrefs.getString("recent_searches", "") ?: "").split("\n").filter { it.isNotBlank() }.take(8))
         }
     }
     val recordSearch: (String) -> Unit = { raw ->
@@ -90,7 +90,7 @@ private fun SMflixApp(appVersion: String) {
             recentSearches.removeAll { it.equals(term, ignoreCase = true) }
             recentSearches.add(0, term)
             while (recentSearches.size > 8) recentSearches.removeAt(recentSearches.lastIndex)
-            settingsPrefs.edit().putString("recent_searches", recentSearches.joinToString("\\n")).apply()
+            settingsPrefs.edit().putString("recent_searches", recentSearches.joinToString("\n")).apply()
         }
     }
     val clearRecentSearches: () -> Unit = {
