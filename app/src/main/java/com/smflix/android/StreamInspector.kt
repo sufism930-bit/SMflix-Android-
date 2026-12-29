@@ -64,17 +64,17 @@ internal object StreamInspector {
         throw IllegalStateException("Too many stream redirects")
     }
 
-    internal fun detectFormat(url: String, contentType: String, bodyPrefix: String = ""): Format {
+    internal fun detectFormat(url: String, contentType: String, bodyPrefix: String = "", hint: String = ""): Format {
         val path = runCatching { URL(url).path.lowercase(Locale.ROOT) }
             .getOrDefault(url.substringBefore('?').lowercase(Locale.ROOT))
         val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
         return when {
             path.endsWith(".m3u8") ||
                 mime in setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl") ||
-                bodyPrefix.startsWith("#extm3u") -> Format.HLS
+                bodyPrefix.startsWith("#extm3u") || hint.contains("HLS", true) -> Format.HLS
             path.endsWith(".mpd") ||
                 mime == "application/dash+xml" ||
-                (bodyPrefix.startsWith("<") && bodyPrefix.contains("<mpd")) -> Format.DASH
+                (bodyPrefix.startsWith("<") && bodyPrefix.contains("<mpd")) || hint.contains("DASH", true) -> Format.DASH
             else -> Format.PROGRESSIVE
         }
     }
