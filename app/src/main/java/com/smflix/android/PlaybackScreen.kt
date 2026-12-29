@@ -233,8 +233,12 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(selected.headers)
                 val itemBuilder = MediaItem.Builder().setUri(selected.url)
-                if (selected.url.substringBefore('?').endsWith(".m3u8", true)) {
-                    itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                val streamPath = selected.url.substringBefore('?').lowercase()
+                when {
+                    streamPath.endsWith(".m3u8") || selected.type.contains("HLS", true) ->
+                        itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    streamPath.endsWith(".mpd") || selected.type.contains("DASH", true) ->
+                        itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
                 }
                 val externalSubtitles = selected.subtitles.mapNotNull { subtitle ->
                     val uri = runCatching { Uri.parse(subtitle.url) }.getOrNull() ?: return@mapNotNull null
