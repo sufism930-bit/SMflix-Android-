@@ -41,7 +41,7 @@ class IsolatedJsSandboxService : Service() {
             onFailure = {
                 Log.w(TAG, "Rejected sandbox IPC request", it)
                 SandboxIpcResponse(
-                    requestId = message.data?.getLong(KEY_REQUEST_ID, 0L) ?: 0L,
+                    requestId = (message.data?.getLong(KEY_REQUEST_ID, 0L) ?: 0L).takeIf { it > 0L } ?: 1L,
                     ok = false,
                     errorCode = ERROR_INVALID_REQUEST,
                     errorMessage = it.message ?: "Invalid sandbox request"
