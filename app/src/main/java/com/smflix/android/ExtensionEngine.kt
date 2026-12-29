@@ -50,11 +50,13 @@ object ExtensionEngine {
     fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
     fun setApiEnabled(id:String,value:Boolean)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(enabled=value) }
     fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){ val i=providers.indexOfFirst{it.id==id}; if(i>=0) providers[i]=providers[i].copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED) }
-    fun setProvidersEnabledByUrl(url:String,value:Boolean)=synchronized(lock){
-        providers.indices.filter{providers[it].url==url}.forEach{i->
+    fun setProvidersEnabledByUrl(url:String,value:Boolean):Int=synchronized(lock){
+        val matching=providers.indices.filter{providers[it].url==url || providers[it].repositoryUrl==url}
+        matching.forEach{i->
             providers[i]=providers[i].copy(enabled=value && providers[i].format==Format.MANIFEST,
                 health=if(!value)Health.PAUSED else if(providers[i].format==Format.MANIFEST)Health.UNKNOWN else Health.QUARANTINED)
         }
+        matching.size
     }
     fun removeProvidersByUrl(url:String)=synchronized(lock){ providers.removeAll{it.url==url} }
     fun reorder(id:String,newIndex:Int)=synchronized(lock){
