@@ -53,7 +53,7 @@ fun SettingsHubScreen(
     refresh: String, setRefresh: (String) -> Unit,
     logo: String, setLogo: (String) -> Unit,
     appVersion: String,
-    activeProfile: String, onProfileChanged: (String) -> Unit
+    activeProfile: String, onProfileChanged: (String) -> Unit, onPlayDirect: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
@@ -89,7 +89,7 @@ fun SettingsHubScreen(
                 }
             }
             when {
-                extensions -> UniversalExtensionHub(fg, prefs)
+                extensions -> UniversalExtensionHub(fg, prefs, activeProfile, onPlayDirect)
                 page == "Account & Profile" -> AccountProfileSettings(fg, prefs, activeProfile, onProfileChanged)
                 page == "Playback Settings" -> PlaybackSettings(fg, prefs, autoplay, setAutoplay)
                 page == "Download Settings" -> DownloadSettings(fg, prefs)
