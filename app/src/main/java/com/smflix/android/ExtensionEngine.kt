@@ -104,9 +104,13 @@ object ExtensionEngine {
     /** URL and payload-aware Stremio manifest detection shared by install and refresh. */
     internal fun isManifestPayload(url:String,json:JSONObject):Boolean {
         val path=runCatching{URL(url).path.lowercase()}.getOrDefault(url.substringBefore('?').lowercase())
+        val hasId = json.optString("id").isNotBlank()
+        val hasResources = json.optJSONArray("resources") != null
+        val hasCatalogs = json.optJSONArray("catalogs") != null
+        val hasTypes = json.optJSONArray("types") != null
         return path.endsWith("/manifest.json") ||
-            (json.has("id") && (json.has("resources") || json.has("catalogs"))) ||
-            (json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")))
+            (hasId && (hasResources || hasCatalogs)) ||
+            (hasId && hasResources && json.optString("version").isNotBlank() && hasTypes)
     }
 
     private fun installManifest(url:String,json:JSONObject,repositoryUrl:String?=null):Provider{
