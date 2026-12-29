@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +68,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var restAuthName by remember{mutableStateOf("Authorization")}
     var restHeaders by remember{mutableStateOf("{}")}
     var restSecret by remember{mutableStateOf("")}
+    var showRestSecret by remember{mutableStateOf(false)}
     var restBusy by remember{mutableStateOf(false)}
     var restMessage by remember{mutableStateOf<String?>(null)}
     var restConfigs by remember(profile){mutableStateOf(ExtensionRestRuntime.configs(context,profile))}
@@ -324,7 +327,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         }
                     }
                     OutlinedTextField(restAuthName,{restAuthName=it},label={Text("Auth header / query parameter name")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                    OutlinedTextField(restSecret,{restSecret=it},label={Text("API secret (encrypted on device)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restSecret,{restSecret=it},label={Text("API secret (encrypted on device)")},singleLine=true,
+                        visualTransformation=if(showRestSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon={IconButton(onClick={showRestSecret=!showRestSecret}){Icon(if(showRestSecret)Icons.Default.VisibilityOff else Icons.Default.Visibility,contentDescription=if(showRestSecret)"Hide secret" else "Show secret")}},
+                        modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(restHeaders,{restHeaders=it},label={Text("Custom headers JSON")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(enabled=restBase.isNotBlank()&&!restBusy,onClick={
