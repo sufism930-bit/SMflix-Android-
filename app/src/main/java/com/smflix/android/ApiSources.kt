@@ -388,7 +388,7 @@ private object FilmPosterCache {
     private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun get(key: String): String? = values[key]?.takeIf { it.isNotBlank() && it != "-" }
     fun contains(key: String): Boolean = values.containsKey(key)
-    fun put(key: String, value: String?) { values[key] = value?.takeIf { it.isNotBlank() } ?: "-" }
+    fun put(key: String, value: String?) { if (!value.isNullOrBlank()) values[key] = value }
 }
 
 private fun posterKey(title: String, type: String, year: String): String =
@@ -427,6 +427,44 @@ suspend fun resolveFilmPoster(context: Context, film: Film): String? = withConte
                     if (path.isNotBlank() && path != "null") {
                         resolved = "https://image.tmdb.org/t/p/w500$path"
                         break
+                    }
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    if (resolved == null && ApiCredentialVault.enabled(context, "omdb")) {
+        try {
+            val keyValue = ApiCredentialVault.read(context, "omdb").orEmpty()
+            if (keyValue.isNotBlank()) {
+                val query = URLEncoder.encode(title, "UTF-8")
+                val results = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&s=$query"))
+                    .optJSONArray("Search") ?: org.json.JSONArray()
+                for (i in 0 until minOf(results.length(), 10)) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val candidateKey = item.optString("Title").lowercase().replace(Regex("[^a-z0-9]"), "")
+                    if (candidateKey == normalized) {
+                        val poster = item.optString("Poster")
+                        if (poster.startsWith("http")) { resolved = poster; break }
+                    }
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    if (resolved == null && ApiCredentialVault.enabled(context, "mdblist")) {
+        try {
+            val keyValue = ApiCredentialVault.read(context, "mdblist").orEmpty()
+            if (keyValue.isNotBlank()) {
+                val query = URLEncoder.encode(title, "UTF-8")
+                val results = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&query=$query&limit=10"))
+                    .optJSONArray("search") ?: org.json.JSONArray()
+                for (i in 0 until minOf(results.length(), 10)) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val candidateKey = item.optString("title").lowercase().replace(Regex("[^a-z0-9]"), "")
+                    if (candidateKey == normalized) {
+                        val poster = item.optString("poster")
+                        if (poster.startsWith("http")) { resolved = poster; break }
                     }
                 }
             }
