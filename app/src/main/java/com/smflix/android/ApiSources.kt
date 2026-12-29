@@ -75,9 +75,12 @@ private object ApiCredentialVault {
 
     fun read(context: Context, provider: String): String? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        var encoded = prefs.getString("provider_${provider}", null)
-        // Migrate the previous TMDB-only credential without asking the user to enter it again.
-        if (provider == "tmdb" && encoded.isNullOrBlank()) encoded = prefs.getString("tmdb_token_encrypted", null)
+        var encoded = prefs.getString("provider_" + provider, null)
+        // Preserve credentials saved by earlier SMflix builds as the v4 Read Access Token.
+        if (provider == "tmdb_v4" && encoded.isNullOrBlank()) {
+            encoded = prefs.getString("provider_tmdb", null)
+            if (encoded.isNullOrBlank()) encoded = prefs.getString("tmdb_token_encrypted", null)
+        }
         if (encoded.isNullOrBlank()) return null
         return try {
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
