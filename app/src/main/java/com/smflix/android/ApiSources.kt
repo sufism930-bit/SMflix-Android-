@@ -768,7 +768,7 @@ suspend fun loadExploreCollection(context: Context, name: String, category: Stri
             }
         } catch (_: Exception) { }
     }
-    results.distinctBy { normalizedTitleKey(it.title) }.take(60)
+    results.distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(60)
 }
 
 private suspend fun searchMultiSource(context: Context, rawQuery: String): List<Film> = withContext(Dispatchers.IO) {
