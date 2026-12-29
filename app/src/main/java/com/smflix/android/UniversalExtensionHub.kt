@@ -353,7 +353,8 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     }
 }
 
-private fun loadHubSources(prefs:android.content.SharedPreferences):List<JSONObject> = runCatching {
-    val a=JSONArray(prefs.getString("smflix_addons","[]"))
+private fun loadHubSources(prefs:android.content.SharedPreferences,key:String):List<JSONObject> = runCatching {
+    val legacy=if(key=="smflix_addons") "[]" else prefs.getString("smflix_addons","[]")
+    val a=JSONArray(prefs.getString(key,legacy))
     (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
 }.getOrDefault(emptyList())
