@@ -299,6 +299,19 @@ private fun NotificationSettings(fg: androidx.compose.ui.graphics.Color, prefs: 
     }
 }
 @Composable
+private fun LiveSettingChoice(title: String, options: List<String>, selected: String, change: (String) -> Unit, fg: androidx.compose.ui.graphics.Color) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(13.dp)).padding(13.dp)) {
+        Text(title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        options.forEach { option ->
+            Row(Modifier.fillMaxWidth().clickable { change(option) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected == option, onClick = { change(option) }, colors = RadioButtonDefaults.colors(selectedColor = Rose))
+                Text(option, color = fg, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
 private fun AccessibilitySettings(
     fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences,
     dark: Boolean, setDark: (Boolean) -> Unit,
@@ -317,9 +330,9 @@ private fun AccessibilitySettings(
             PrefChoice("Contrast", "Saved readability preference.", "accessibility_contrast", listOf("Standard", "High contrast"), "Standard", prefs, fg)
             PrefSwitch("Reduce animations", "Saved preference for reduced-motion mode.", "reduce_animations", false, prefs, fg)
             SettingsGroup("Device feedback")
-            PrefChoice("Haptic intensity", "Touch feedback preference.", "haptic_intensity_accessibility", listOf("Off", "Light", "Strong"), haptics, prefs, fg)
-            PrefChoice("Refresh rate", "Requests a supported display mode.", "refresh_rate_accessibility", listOf("Auto", "60 Hz", "120 Hz"), refresh, prefs, fg)
-            PrefChoice("Logo theme", "Choose the brand accent.", "logo_theme_accessibility", listOf("Burgundy", "Ocean", "Violet", "Crimson", "Silver"), logo, prefs, fg)
+            LiveSettingChoice("Haptic intensity", listOf("Off", "Light", "Strong"), haptics, setHaptics, fg)
+            LiveSettingChoice("Refresh rate", listOf("Auto", "60 Hz", "120 Hz"), refresh, setRefresh, fg)
+            LiveSettingChoice("Logo theme", listOf("Burgundy", "Ocean", "Violet", "Crimson", "Silver"), logo, setLogo, fg)
         }
         item { InfoPanel("Dark appearance is applied immediately. Font size, contrast and reduced-motion preferences are saved; app-wide application is part of the accessibility integration. Refresh rate remains subject to Android and display support.") }
     }
