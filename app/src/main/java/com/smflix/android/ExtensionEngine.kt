@@ -497,7 +497,7 @@ object ExtensionEngine {
         }
         throw IllegalStateException("Provider redirect did not resolve")
     }
-    private fun normalizeCatalog(o:JSONObject)=CatalogItem(o.optString("id").ifBlank{o.optString("imdb_id")},
+    internal fun normalizeCatalog(o:JSONObject)=CatalogItem(o.optString("id").ifBlank{o.optString("imdb_id")},
         o.optString("name").ifBlank{o.optString("title")},o.optString("poster").ifBlank{o.optString("poster_path")}.ifBlank{null},
         o.optString("type").ifBlank{o.optString("media_type")}.ifBlank{null},o.optString("year").take(4).toIntOrNull(),
         if(o.has("imdbRating"))o.optString("imdbRating").toDoubleOrNull() else o.optDouble("rating").takeIf{it>0},
