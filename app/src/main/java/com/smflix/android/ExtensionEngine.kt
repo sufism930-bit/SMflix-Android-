@@ -484,8 +484,14 @@ object ExtensionEngine {
         val headers= mutableMapOf<String,String>()
         o.optJSONObject("headers")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
         o.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
+        val streamPath = url.substringBefore('?').lowercase()
+        val streamType = when {
+            streamPath.endsWith(".mpd") -> "DASH"
+            streamPath.endsWith(".m3u8") -> "HLS"
+            else -> "MP4"
+        }
         return StreamSource(o.optString("name").ifBlank{provider},o.optString("title").ifBlank{provider},url,
-            o.optString("quality").ifBlank{null},if(url.substringBefore('?').endsWith(".m3u8",true))"HLS" else "MP4",headers,subtitles)
+            o.optString("quality").ifBlank{null},streamType,headers,subtitles)
     }
     private fun setHealth(id:String,health:Health,latency:Long?)=synchronized(lock){
         val i=providers.indexOfFirst{it.id==id}
