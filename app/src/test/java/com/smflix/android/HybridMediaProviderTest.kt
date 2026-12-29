@@ -1,0 +1,102 @@
+package com.smflix.android
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HybridMediaProviderTest {
+    @Test fun manifestPathWinsOverRepositoryLikePayload() {
+        val payload = JSONObject()
+            .put("id", "org.example.addon")
+            .put("resources", JSONArray().put("stream"))
+            .put("plugins", JSONArray())
+        assertEquals(
+            ExtensionFormat.MANIFEST,
+            ExtensionFormatDetector.detect("https://example.org/manifest.json", payload)
+        )
+    }
+
+    @Test fun manifestShapeWinsEvenWhenUrlLooksLikeRepository() {
+        val payload = JSONObject()
+            .put("id", "org.example.addon")
+            .put("resources", JSONArray().put("stream"))
+            .put("providers", JSONArray())
+        assertEquals(
+            ExtensionFormat.MANIFEST,
+            ExtensionFormatDetector.detect("https://example.org/repo.json", payload)
+        )
+    }
+
+    @Test fun repositoryAndJavascriptFormatsAreRecognized() {
+        assertEquals(
+            ExtensionFormat.REPOSITORY,
+            ExtensionFormatDetector.detect(
+                "https://example.org/repo.json",
+                JSONObject().put("plugins", JSONArray().put(JSONObject().put("url", "addon.json")))
+            )
+        )
+        assertEquals(
+            ExtensionFormat.JAVASCRIPT,
+            ExtensionFormatDetector.detect("https://example.org/provider.mjs")
+        )
+    }
+
+    @Test fun mimeResolverHandlesCommonMediaProtocols() {
+        assertEquals(StreamMime.DASH, StreamMime.resolve("https://cdn.example/video.mpd"))
+        assertEquals(StreamMime.HLS, StreamMime.resolve("https://cdn.example/master.m3u8?token=x"))
+        assertEquals(StreamMime.MP4, StreamMime.resolve("https://cdn.example/video.mp4"))
+        assertEquals(StreamMime.MATROSKA, StreamMime.resolve("https://cdn.example/video.mkv"))
+        assertEquals(StreamMime.HLS, StreamMime.resolve("https://cdn.example/video", "application/x-mpegURL"))
+    }
+
+    @Test fun invalidUnitAndNonHttpUrlsAreRejected() {
+        assertFalse(runCatching { validatePlayableStreamUrl("kotlin.Unit") }.isSuccess)
+        assertFalse(runCatching { validatePlayableStreamUrl("file:///tmp/video.mp4") }.isSuccess)
+        assertTrue(validatePlayableStreamUrl("https://cdn.example/video.mp4").startsWith("https://"))
+    }
+
+    @Test fun routerFallsBackInPriorityOrder() = runBlocking {
+        val first = FakeProvider("first", 0)
+        val second = FakeProvider("second", 1)
+        val attempts = mutableListOf<ProviderAttempt>()
+        val router = MediaProviderRouter({ listOf(second, first) }, onAttempt = attempts::add)
+        val result = router.firstSuccessful("catalog") { provider ->
+            if (provider.providerId == "first") null else "ok"
+        }
+        assertEquals("ok", result)
+        assertEquals(listOf("first", "second"), attempts.map { it.providerId })
+        assertTrue(attempts.all { it.success || it.reason == "Empty catalog response" })
+    }
+
+    @Test fun routerTimesOutAndContinuesToNextProvider() = runBlocking {
+        val slow = FakeProvider("slow", 0)
+        val fast = FakeProvider("fast", 1)
+        val router = MediaProviderRouter({ listOf(slow, fast) }, timeoutMs = 20)
+        val result = router.firstSuccessful("search") { provider ->
+            if (provider.providerId == "slow") {
+                delay(100)
+                "late"
+            } else "fallback"
+        }
+        assertEquals("fallback", result)
+    }
+
+    private class FakeProvider(
+        override val providerId: String,
+        override val priority: Int
+    ) : MediaProvider {
+        override val displayName = providerId
+        override val version = "1"
+        override val enabled = true
+        override suspend fun getCatalog(type: String, catalogId: String, page: Int) = emptyList<CatalogItem>()
+        override suspend fun search(query: String) = emptyList<CatalogItem>()
+        override suspend fun getMeta(id: String) = MediaMeta(id, id)
+        override suspend fun getStreams(id: String) = emptyList<StreamSource>()
+    }
+}
