@@ -112,11 +112,11 @@ object ExtensionEngine {
     private fun installRepository(url:String,json:JSONObject):List<Provider>{
         val data=json.optJSONObject("data")
         val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:
-            json.optJSONArray("extensions")?:json.optJSONArray("items")?:json.optJSONArray("sources")?:
+            json.optJSONArray("extensions")?:json.optJSONArray("items")?:json.optJSONArray("sources")?:json.optJSONArray("packages")?:
             data?.optJSONArray("plugins")?:data?.optJSONArray("providers")?:data?.optJSONArray("addons")?:
-            data?.optJSONArray("extensions")?:data?.optJSONArray("items")?:JSONArray()
+            data?.optJSONArray("extensions")?:data?.optJSONArray("items")?:data?.optJSONArray("packages")?:JSONArray()
         require(list.length()>0) {
-            "Repository JSON has no provider entries. Expected plugins, providers, addons, extensions, items or sources array."
+            "Repository JSON has no provider entries. Expected plugins, providers, addons, extensions, items, sources or packages array."
         }
         val added=mutableListOf<Provider>()
         val seenIds=mutableSetOf<String>()
@@ -140,7 +140,8 @@ object ExtensionEngine {
                 }
             }
             val child=entry.optString("url").ifBlank{entry.optString("manifestUrl")}
-                .ifBlank{entry.optString("manifest").takeIf{it.startsWith("http://",true)||it.startsWith("https://",true)}.orEmpty()}
+                .ifBlank{entry.optJSONObject("manifest")?.optString("url").orEmpty()}
+                .ifBlank{entry.optString("manifest")}
                 .ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
                 .ifBlank{entry.optString("link")}
             if(child.isBlank()){
