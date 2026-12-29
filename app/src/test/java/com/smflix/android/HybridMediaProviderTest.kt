@@ -54,6 +54,38 @@ class HybridMediaProviderTest {
         assertFalse(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.PACKAGE_QUARANTINED))
     }
 
+    @Test fun repeatedProviderFailuresAutoPauseTheMatchingProviderId() {
+        val original = ExtensionEngine.exportBackup()
+        try {
+            val provider = JSONObject()
+                .put("id", "auto-pause-regression")
+                .put("name", "Auto pause regression")
+                .put("version", "1.0.0")
+                .put("url", "https://provider.example/manifest.json")
+                .put("format", "MANIFEST")
+                .put("enabled", true)
+                .put("priority", 0)
+                .put("categories", JSONArray().put("STREAMS"))
+            ExtensionEngine.importBackup(
+                JSONObject()
+                    .put("schemaVersion", 1)
+                    .put("safeMode", false)
+                    .put("providers", JSONArray().put(provider))
+            )
+
+            repeat(5) {
+                UniversalProviderEngine.record("auto-pause-regression", false, 10L, "test failure")
+            }
+
+            val installed = ExtensionEngine.state().providers
+                .first { it.id == "auto-pause-regression" }
+            assertFalse("Provider must be disabled after five consecutive failures", installed.enabled)
+            assertEquals(ExtensionEngine.Health.PAUSED, installed.health)
+        } finally {
+            ExtensionEngine.importBackup(original)
+        }
+    }
+
     @Test fun nestedRepositoryIndexIsDetectedByFormatDetector() {
         val payload = JSONObject().put("data", JSONObject().put("packages",
             JSONArray().put(JSONObject().put("id", "nested").put("url", "provider.json"))
