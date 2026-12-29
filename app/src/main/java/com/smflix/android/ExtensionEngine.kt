@@ -73,19 +73,26 @@ object ExtensionEngine {
     /** Detects Stremio manifest, repository JSON, direct JS, ZIP or CS3 by URL and content. */
     fun install(source:String):List<Provider>{
         val url=source.trim()
-        val parsed=URL(url)
-        require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) extension URLs are accepted"}
-        require(parsed.userInfo==null){"URLs containing embedded credentials are not accepted"}
-        require(parsed.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
-            "Do not put credentials in extension URLs; configure credentials through a secure provider setting"
+        try {
+            val parsed=URL(url)
+            require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) extension URLs are accepted"}
+            require(parsed.userInfo==null){"URLs containing embedded credentials are not accepted"}
+            require(parsed.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
+                "Do not put credentials in extension URLs; configure credentials through a secure provider setting"
+            }
+            val lower=url.lowercase()
+            if(lower.substringBefore('?').endsWith(".js")) return listOf(quarantine(url,Format.JS_QUARANTINED))
+            if(lower.substringBefore('?').endsWith(".zip")||lower.substringBefore('?').endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
+            validateRemoteUrl(url)
+            val json=fetchJson(url)
+            return if(json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")))
+                listOf(installManifest(url,json)) else installRepository(url,json)
+        } catch(e:Exception) {
+            val reason=technicalReason(e)
+            log("ERROR",url,"Install failed: $reason")
+            UniversalProviderEngine.record(url,false,null,reason)
+            throw IllegalStateException(reason,e)
         }
-        val lower=url.lowercase()
-        if(lower.substringBefore('?').endsWith(".js")) return listOf(quarantine(url,Format.JS_QUARANTINED))
-        if(lower.substringBefore('?').endsWith(".zip")||lower.substringBefore('?').endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
-        validateRemoteUrl(url)
-        val json=fetchJson(url)
-        return if(json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")))
-            listOf(installManifest(url,json)) else installRepository(url,json)
     }
 
     private fun installManifest(url:String,json:JSONObject,repositoryUrl:String?=null):Provider{
@@ -103,63 +110,129 @@ object ExtensionEngine {
     }
 
     private fun installRepository(url:String,json:JSONObject):List<Provider>{
-        val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:json.optJSONArray("extensions")?:json.optJSONArray("items")?:JSONArray()
-        val added= mutableListOf<Provider>()
-        val seenIds= mutableSetOf<String>()
+        val data=json.optJSONObject("data")
+        val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:
+            json.optJSONArray("extensions")?:json.optJSONArray("items")?:json.optJSONArray("sources")?:
+            data?.optJSONArray("plugins")?:data?.optJSONArray("providers")?:data?.optJSONArray("addons")?:
+            data?.optJSONArray("extensions")?:data?.optJSONArray("items")?:JSONArray()
+        require(list.length()>0) {
+            "Repository JSON has no provider entries. Expected plugins, providers, addons, extensions, items or sources array."
+        }
+        val added=mutableListOf<Provider>()
+        val seenIds=mutableSetOf<String>()
+        var failed=0
         for(i in 0 until list.length()){
-            val entry=list.optJSONObject(i)?:continue
-            val child=entry.optString("url").ifBlank{entry.optString("manifest").ifBlank{entry.optString("file")}}.ifBlank{entry.optString("download")}
-            if(child.isBlank())continue
-            val resolved=URL(URL(url),child).toString()
-            val resolvedUrl=URL(resolved)
-            require(resolvedUrl.userInfo==null){"Repository package URLs cannot contain embedded credentials"}
-            require(resolvedUrl.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
-                "Repository package URLs cannot contain credential query parameters"
-            }
-            val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
-            seenIds.add(id)
-            val lower=resolved.substringBefore('?').lowercase()
-            val candidate=if(lower.endsWith(".json")||lower.endsWith("manifest")){
-                validateRemoteUrl(resolved)
-                val manifestJson=fetchJson(resolved)
-                if(manifestJson.has("resources")||(manifestJson.has("id")&&manifestJson.has("version")&&manifestJson.has("types"))){
-                    val newVersion=entry.optString("version").ifBlank{manifestJson.optString("version","0.0.0")}
-                    val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
-                    if(previous!=null&&compareVersions(newVersion,previous.version)<0) previous.copy(repositoryUrl=url,repoEntry=entry)
-                    else {
-                        val installed=installManifest(resolved,manifestJson,url)
-                        if(installed.id!=id) synchronized(lock){providers.removeAll{it.id==installed.id}}
-                        installed.copy(id=id,name=entry.optString("name").ifBlank{installed.name},
-                            version=newVersion,repositoryUrl=url,repoEntry=entry)
-                    }
-                }else Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
-                    Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
-            }else Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
-                if(lower.endsWith(".js")||lower.endsWith(".mjs"))Format.JS_QUARANTINED else Format.PACKAGE_QUARANTINED,
-                setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
-            synchronized(lock){
-                val old=providers.firstOrNull{it.id==candidate.id}
-                if(old==null||compareVersions(candidate.version,old.version)>=0){
-                    providers.removeAll{it.id==candidate.id};providers.add(candidate.copy(priority=providers.size))
+            val entry=list.optJSONObject(i) ?: run {
+                val raw=list.optString(i).trim()
+                if(raw.isBlank()) {
+                    failed++
+                    log("WARN",url,"Repository entry #${i+1} is empty or not an object/URL")
+                    continue
                 }
+                JSONObject().put("url",raw)
             }
-            added.add(candidate)
+            val child=entry.optString("url").ifBlank{entry.optString("manifestUrl")}
+                .ifBlank{entry.optString("manifest").takeIf{it.startsWith("http://",true)||it.startsWith("https://",true)}.orEmpty()}
+                .ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
+                .ifBlank{entry.optString("link")}
+            if(child.isBlank()){
+                failed++
+                log("WARN",url,"Repository entry #${i+1} (${entry.optString("name").ifBlank{"unnamed"}}) has no provider URL")
+                continue
+            }
+            try {
+                val resolved=URL(URL(url),child).toString()
+                val resolvedUrl=validateRemoteUrl(resolved)
+                require(resolvedUrl.userInfo==null){"Repository package URLs cannot contain embedded credentials"}
+                require(resolvedUrl.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
+                    "Repository package URLs cannot contain credential query parameters"
+                }
+                val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
+                seenIds.add(id)
+                val lower=resolved.substringBefore('?').lowercase()
+                val candidate:Provider = when {
+                    lower.endsWith(".js")||lower.endsWith(".mjs") ->
+                        Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
+                            Format.JS_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,
+                            repoEntry=entry,repositoryUrl=url)
+                    lower.endsWith(".zip")||lower.endsWith(".cs3") ->
+                        Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
+                            Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,
+                            repoEntry=entry,repositoryUrl=url)
+                    else -> {
+                        // Do not rely on filename extensions: many repositories publish extensionless manifest URLs.
+                        val manifestJson=fetchJson(resolved)
+                        if(manifestJson.has("resources")||(manifestJson.has("id")&&manifestJson.has("version")&&manifestJson.has("types"))){
+                            val newVersion=entry.optString("version").ifBlank{manifestJson.optString("version","0.0.0")}
+                            val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
+                            if(previous!=null&&compareVersions(newVersion,previous.version)<0) {
+                                previous.copy(repositoryUrl=url,repoEntry=entry)
+                            } else {
+                                val installed=installManifest(resolved,manifestJson,url)
+                                if(installed.id!=id) synchronized(lock){providers.removeAll{it.id==installed.id}}
+                                installed.copy(id=id,name=entry.optString("name").ifBlank{installed.name},
+                                    version=newVersion,repositoryUrl=url,repoEntry=entry,
+                                    enabled=previous?.enabled?:true,health=if(previous?.enabled==false)Health.PAUSED else Health.UNKNOWN)
+                            }
+                        } else {
+                            Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
+                                Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,
+                                repoEntry=entry,repositoryUrl=url)
+                        }
+                    }
+                }
+                synchronized(lock){
+                    val old=providers.firstOrNull{it.id==candidate.id}
+                    if(old==null||compareVersions(candidate.version,old.version)>=0){
+                        providers.removeAll{it.id==candidate.id}
+                        providers.add(candidate.copy(priority=old?.priority?:providers.size))
+                    }
+                }
+                added.add(candidate)
+                log(if(candidate.format==Format.MANIFEST)"INFO" else "WARN",id,
+                    if(candidate.format==Format.MANIFEST)"Repository provider installed: ${candidate.name} v${candidate.version}"
+                    else "Repository package quarantined (unsupported executable/package format): ${candidate.name}")
+            } catch(e:Exception) {
+                failed++
+                val reason=technicalReason(e)
+                log("ERROR",url,"Repository entry #${i+1} (${entry.optString("name").ifBlank{child}}) failed: $reason")
+                UniversalProviderEngine.record(url,false,null,reason)
+            }
         }
         synchronized(lock){providers.removeAll{it.repositoryUrl==url && it.id !in seenIds}}
         val repositoryId=json.optString("id").ifBlank{"repository_"+url.hashCode().toUInt().toString(16)}
         val repository=Repository(repositoryId,json.optString("name").ifBlank{url.substringAfterLast('/')},
-            url,json.optString("version","unknown"),added.size,System.currentTimeMillis())
+            url,json.optString("version","unknown"),list.length(),System.currentTimeMillis())
         synchronized(lock){repositories.removeAll{it.url==url};repositories.add(repository)}
-        log("INFO",url,"Repository indexed: "+added.size+" packages; executable packages remain quarantined")
+        val manifestCount=added.count{it.format==Format.MANIFEST}
+        log(if(failed>0)"WARN" else "INFO",url,
+            "Repository indexed: ${list.length()} entries, $manifestCount declarative providers, $failed failed; executable packages remain quarantined")
         return added
     }
 
+    /** Adds the exact technical failure to the local diagnostics log without exposing credentials. */
+    fun recordFailure(source:String,error:Throwable) {
+        val reason=technicalReason(error)
+        log("ERROR",source,reason)
+        UniversalProviderEngine.record(source,false,null,reason)
+    }
+
+    private fun technicalReason(error:Throwable):String {
+        val root=generateSequence(error as Throwable?) { it.cause }.lastOrNull() ?: error
+        val detail=root.message?.takeIf{it.isNotBlank()} ?: error.message?.takeIf{it.isNotBlank()} ?: root.javaClass.simpleName
+        return "${root.javaClass.simpleName}: $detail".take(500)
+    }
     /** Re-fetches repository metadata and refreshes indexed package versions. */
     fun refreshRepository(url:String):List<Provider>{
-        validateRemoteUrl(url)
-        val json=fetchJson(url)
-        require(!json.has("resources")){"This URL is a manifest, not a repository"}
-        return installRepository(url,json)
+        try {
+            validateRemoteUrl(url)
+            val json=fetchJson(url)
+            require(!json.has("resources")){"This URL is a manifest, not a repository"}
+            return installRepository(url,json)
+        } catch(e:Exception) {
+            recordFailure(url,e)
+            throw e
+        }
     }
 
     fun removeRepository(url:String){
