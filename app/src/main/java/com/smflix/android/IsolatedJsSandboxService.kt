@@ -3,25 +3,35 @@ package com.smflix.android
 import android.app.Service
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
-import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.util.Log
 
 /**
- * Fail-closed IPC endpoint. The process is OS-isolated and has no network permission;
- * plugin downloads and all host capabilities must be brokered by the trusted app process.
+ * Fail-closed IPC endpoint. The process is OS-isolated and has no permissions of its own.
+ * Plugin downloads and all host capabilities must be brokered by the trusted app process.
  *
  * This endpoint deliberately does not evaluate scripts until a reviewed QuickJS engine
- * with enforceable memory/interrupt controls is integrated.
+ * with enforceable memory/interrupt controls is integrated and verified.
  */
 class IsolatedJsSandboxService : Service() {
-    private val incoming = Messenger(Handler(Looper.getMainLooper()) { message ->
-        handleMessage(message)
-    })
+    private lateinit var workerThread: HandlerThread
+    private lateinit var incoming: Messenger
+
+    override fun onCreate() {
+        super.onCreate()
+        workerThread = HandlerThread("SMflix-JS-Sandbox").apply { start() }
+        incoming = Messenger(Handler(workerThread.looper) { message -> handleMessage(message) })
+    }
 
     override fun onBind(intent: android.content.Intent?): IBinder = incoming.binder
+
+    override fun onDestroy() {
+        workerThread.quitSafely()
+        super.onDestroy()
+    }
 
     private fun handleMessage(message: Message): Boolean {
         if (message.what != MSG_EXECUTE) return false
@@ -41,7 +51,8 @@ class IsolatedJsSandboxService : Service() {
             onFailure = {
                 Log.w(TAG, "Rejected sandbox IPC request", it)
                 SandboxIpcResponse(
-                    requestId = (message.data?.getLong(KEY_REQUEST_ID, 0L) ?: 0L).takeIf { it > 0L } ?: 1L,
+                    requestId = (message.data?.getLong(KEY_REQUEST_ID, 0L) ?: 0L)
+                        .takeIf { id -> id > 0L } ?: 1L,
                     ok = false,
                     errorCode = ERROR_INVALID_REQUEST,
                     errorMessage = it.message ?: "Invalid sandbox request"
