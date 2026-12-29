@@ -203,8 +203,8 @@ private fun SMflixApp(appVersion: String) {
                         }, label = "screen"
                     ) { dest ->
                         when {
-                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }) {
-                                toggleSaved(dest.second!!)
+                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }, { toggleSaved(dest.second!!) }) { related ->
+                                selected = related
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, category, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }, removeSaved)
@@ -1024,7 +1024,7 @@ fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
 }
 
 @Composable
-private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit) {
+private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit, openRelated: (Film) -> Unit) {
     val isSeries = film.type.startsWith("SERIES", true)
     val context = LocalContext.current
     var detailData by remember(film.source, film.externalId) { mutableStateOf(FilmDetailData()) }
@@ -1058,8 +1058,26 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                         Icon(Icons.Default.ArrowBack, "Back", tint = Color.White)
                     }
                     Text("SMFLIX • DETAILS", color = Color.White.copy(.82f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = .48f)).clickable { save() }, contentAlignment = Alignment.Center) {
-                        Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, if (isSaved) "Saved to Watchlist" else "Add to Watchlist", tint = if (isSaved) Rose else Color.White)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = .48f)).clickable {
+                            val shareText = buildString {
+                                append(film.title)
+                                if (film.year.isNotBlank()) append(" • ").append(film.year)
+                                if (film.description.isNotBlank()) append("\n").append(film.description)
+                                append("\n\nDiscovered on SMflix")
+                            }
+                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, film.title)
+                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                            }
+                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Share " + film.title))
+                        }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Share, "Share title", tint = Color.White)
+                        }
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = .48f)).clickable { save() }, contentAlignment = Alignment.Center) {
+                            Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, if (isSaved) "Saved to Watchlist" else "Add to Watchlist", tint = if (isSaved) Rose else Color.White)
+                        }
                     }
                 }
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp)) {
@@ -1173,7 +1191,7 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                     detailData.recommendations.isEmpty() -> Text("Recommendations are not available from this catalogue source yet.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                     else -> LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(detailData.recommendations) { related ->
-                            Column(Modifier.width(112.dp)) {
+                            Column(Modifier.width(112.dp).clickable { openRelated(related) }) {
                                 FilmArtwork(related, Modifier.fillMaxWidth().height(150.dp), 12)
                                 Text(related.title, color = fg, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                                 Text(related.year, color = Muted, fontSize = 9.sp)
