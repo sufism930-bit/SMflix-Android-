@@ -10,6 +10,9 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,6 +80,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
+    val hoverSource = remember { MutableInteractionSource() }
+    val isHovered by hoverSource.collectIsHoveredAsState()
     var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1f)) }
     var quality by remember { mutableStateOf(appPrefs.getString("playback_quality", "Auto") ?: "Auto") }
     var aspect by remember { mutableStateOf(prefs.getString("aspect", "Fit") ?: "Fit") }
@@ -97,6 +102,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var dataSaver by remember { mutableStateOf(appPrefs.getBoolean("playback_data_saver", false)) }
     var keepAwake by remember { mutableStateOf(prefs.getBoolean("keep_awake", true)) }
     var repeat by remember { mutableStateOf(prefs.getBoolean("loop_video", false)) }
+
+    LaunchedEffect(isHovered) { if (isHovered) controlsVisible = true }
+    LaunchedEffect(controlsVisible, isPlaying) { if (controlsVisible && isPlaying) { delay(3500); controlsVisible = false } }
 
     BackHandler { onClose() }
 
