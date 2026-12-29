@@ -481,18 +481,29 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
 @Composable
 fun ApiSearchPanel(query: String, searchType: String, searchYear: String, fg: Color) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var results by remember(query) { mutableStateOf<List<Film>>(emptyList()) }
-    var loading by remember(query) { mutableStateOf(true) }
-    var attempted by remember(query) { mutableStateOf(false) }
-    LaunchedEffect(query) {
+    val prefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
+    val activeProfile = prefs.getString("active_profile", "Main Profile") ?: "Main Profile"
+    var results by remember(query, activeProfile) { mutableStateOf<List<Film>>(emptyList()) }
+    var loading by remember(query, activeProfile) { mutableStateOf(true) }
+    var attempted by remember(query, activeProfile) { mutableStateOf(false) }
+    LaunchedEffect(query, activeProfile) {
         if (query.isBlank()) return@LaunchedEffect
         delay(450)
+        val profileKey = activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
+        val watched = prefs.getStringSet("watched_titles_" + profileKey, emptySet()) ?: emptySet()
+        val hideWatched = prefs.getBoolean("hide_watched_content_" + profileKey, prefs.getBoolean("hide_watched_content", false))
+        val ratingEnabled = prefs.getBoolean("rating_filter_enabled", false)
+        val maxRating = prefs.getString("maximum_content_rating", "PG-13") ?: "PG-13"
+        val ratingLevels = listOf("G", "PG", "PG-13", "16+", "18+")
         results = searchMultiSource(context, query).filter { film ->
+            val ratingIndex = ratingLevels.indexOf(film.contentRating)
+            val maxIndex = ratingLevels.indexOf(maxRating)
+            val ratingMatches = !ratingEnabled || (ratingIndex >= 0 && maxIndex >= 0 && ratingIndex <= maxIndex)
             val typeMatches = searchType == "All" ||
                 (searchType == "Movies" && film.type.startsWith("MOVIE")) ||
                 (searchType == "Series" && film.type.startsWith("SERIES")) ||
                 (searchType == "Anime" && film.type.startsWith("ANIME"))
-            typeMatches && (searchYear == "All years" || film.year == searchYear)
+            (!hideWatched || film.title !in watched) && ratingMatches && typeMatches && (searchYear == "All years" || film.year == searchYear)
         }
         loading = false
         attempted = true
