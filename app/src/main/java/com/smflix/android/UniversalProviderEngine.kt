@@ -45,6 +45,16 @@ object UniversalProviderEngine {
     }
     private fun sanitize(s:String)=s.replace(Regex("https?://\\S+"),"[URL]").replace(Regex("(?i)(token|api[_-]?key|authorization)=?[^&\\s]+"),"$1=[REDACTED]").take(220)
 
+    fun validateRemoteUrl(address:String) {
+        val parsed=URL(address)
+        require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) media URLs are supported"}
+        require(parsed.userInfo==null&&parsed.host.isNotBlank()){"Invalid remote URL"}
+        val host=parsed.host.lowercase()
+        require(host !in setOf("localhost","localhost.localdomain")){"Local host blocked"}
+        val ips=InetAddress.getAllByName(parsed.host)
+        require(ips.isNotEmpty()&&ips.all{!it.isAnyLocalAddress&&!it.isLoopbackAddress&&!it.isLinkLocalAddress&&!it.isSiteLocalAddress&&!it.isMulticastAddress}){"Private network address blocked"}
+    }
+
     fun isDirectMedia(url:String):Boolean {
         val path=url.substringBefore('?').lowercase()
         return listOf(".m3u8",".mp4",".mkv",".mpd",".m3u").any{path.endsWith(it)}
