@@ -241,13 +241,14 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     var searchLanguage by remember { mutableStateOf("All languages") }
     val context = LocalContext.current
     val settings = context.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE)
+    val activeProfileForSearch = settings.getString("active_profile","Main Profile") ?: "Main Profile"
     var remoteCatalogue by remember(category) { mutableStateOf(readCachedHomeCatalogue(context, category).takeIf { it.isNotEmpty() }) }
-    LaunchedEffect(category) {
+    LaunchedEffect(category, activeProfileForSearch) {
         val fresh = loadHomeCatalogue(context, category)
         if (fresh.isNotEmpty()) remoteCatalogue = fresh
     }
     var restSearchResults by remember { mutableStateOf(emptyList<Film>()) }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, activeProfileForSearch) {
         restSearchResults = emptyList()
         if(query.trim().length>=2) {
             delay(350)
