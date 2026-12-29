@@ -12,8 +12,8 @@ android {
         applicationId = "com.myapp.streamingapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 480
-        versionName = "1.0.480"
+        versionCode = 481
+        versionName = "1.0.481"
     }
 
     signingConfigs {
@@ -68,4 +68,6 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
+    // Provide a real org.json implementation to local JVM unit tests; Android mockable stubs return defaults.
+    testImplementation("org.json:json:20240303")
 }
