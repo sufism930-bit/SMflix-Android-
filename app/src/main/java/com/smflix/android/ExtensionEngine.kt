@@ -122,14 +122,22 @@ object ExtensionEngine {
         val seenIds=mutableSetOf<String>()
         var failed=0
         for(i in 0 until list.length()){
-            val entry=list.optJSONObject(i) ?: run {
-                val raw=list.optString(i).trim()
-                if(raw.isBlank()) {
+            val rawEntry=list.opt(i)
+            val entry=when(rawEntry) {
+                is JSONObject -> rawEntry
+                is String -> {
+                    if(rawEntry.isBlank()) {
+                        failed++
+                        log("WARN",url,"Repository entry #${i+1} is empty")
+                        continue
+                    }
+                    JSONObject().put("url",rawEntry.trim())
+                }
+                else -> {
                     failed++
-                    log("WARN",url,"Repository entry #${i+1} is empty or not an object/URL")
+                    log("WARN",url,"Repository entry #${i+1} is not an object or URL string")
                     continue
                 }
-                JSONObject().put("url",raw)
             }
             val child=entry.optString("url").ifBlank{entry.optString("manifestUrl")}
                 .ifBlank{entry.optString("manifest").takeIf{it.startsWith("http://",true)||it.startsWith("https://",true)}.orEmpty()}
