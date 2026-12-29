@@ -505,44 +505,50 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
     val activeProfile = prefs.getString("active_profile", "Main Profile") ?: "Main Profile"
-    var results by remember { mutableStateOf<List<Film>>(emptyList()) }
+    var sourceResults by remember { mutableStateOf<List<Film>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
-    LaunchedEffect(query, activeProfile, searchType, searchYear, searchLanguage) {
-        if (query.isBlank()) { results = emptyList(); loading = false; return@LaunchedEffect }
+    LaunchedEffect(query, activeProfile) {
+        if (query.isBlank()) {
+            sourceResults = emptyList()
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         errorMessage = ""
         delay(400)
-        val profileKey = activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
-        val watched = prefs.getStringSet("watched_titles_" + profileKey, emptySet()) ?: emptySet()
-        val hideWatched = prefs.getBoolean("hide_watched_content_" + profileKey, prefs.getBoolean("hide_watched_content", false))
-        val ratingEnabled = prefs.getBoolean("rating_filter_enabled", false)
-        val maxRating = prefs.getString("maximum_content_rating", "PG-13") ?: "PG-13"
-        val ratingLevels = listOf("G", "PG", "PG-13", "16+", "18+")
         try {
-            val fetched = searchMultiSource(context, query)
-            results = fetched.filter { film ->
-                val ratingIndex = ratingLevels.indexOf(film.contentRating)
-                val maxIndex = ratingLevels.indexOf(maxRating)
-                val ratingMatches = !ratingEnabled || (ratingIndex >= 0 && maxIndex >= 0 && ratingIndex <= maxIndex)
-                val typeMatches = searchType == "All" ||
-                    (searchType == "Movies" && film.type.startsWith("MOVIE")) ||
-                    (searchType == "Series" && film.type.startsWith("SERIES")) ||
-                    (searchType == "Anime" && film.type.startsWith("ANIME"))
-                val languageMatches = when (searchLanguage) {
-                    "English" -> film.language.equals("en", true) || film.language.equals("English", true)
-                    "Japanese" -> film.language.equals("ja", true) || film.language.equals("Japanese", true)
-                    "Korean" -> film.language.equals("ko", true) || film.language.equals("Korean", true)
-                    "Other" -> film.language.isNotBlank() && film.language.lowercase() !in listOf("en", "english", "ja", "japanese", "ko", "korean")
-                    else -> true
-                }
-                (!hideWatched || film.title !in watched) && ratingMatches && typeMatches &&
-                    (searchYear == "All years" || film.year == searchYear) && languageMatches
-            }
+            sourceResults = searchMultiSource(context, query)
         } catch (_: Exception) {
-            results = emptyList()
+            sourceResults = emptyList()
             errorMessage = "Search temporarily unavailable. Check your connection and enabled API sources."
-        } finally { loading = false }
+        } finally {
+            loading = false
+        }
+    }
+    val profileKey = activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
+    val watched = prefs.getStringSet("watched_titles_" + profileKey, emptySet()) ?: emptySet()
+    val hideWatched = prefs.getBoolean("hide_watched_content_" + profileKey, prefs.getBoolean("hide_watched_content", false))
+    val ratingEnabled = prefs.getBoolean("rating_filter_enabled", false)
+    val maxRating = prefs.getString("maximum_content_rating", "PG-13") ?: "PG-13"
+    val ratingLevels = listOf("G", "PG", "PG-13", "16+", "18+")
+    val results = sourceResults.filter { film ->
+        val ratingIndex = ratingLevels.indexOf(film.contentRating)
+        val maxIndex = ratingLevels.indexOf(maxRating)
+        val ratingMatches = !ratingEnabled || (ratingIndex >= 0 && maxIndex >= 0 && ratingIndex <= maxIndex)
+        val typeMatches = searchType == "All" ||
+            (searchType == "Movies" && film.type.startsWith("MOVIE")) ||
+            (searchType == "Series" && film.type.startsWith("SERIES")) ||
+            (searchType == "Anime" && film.type.startsWith("ANIME"))
+        val languageMatches = when (searchLanguage) {
+            "English" -> film.language.equals("en", true) || film.language.equals("English", true)
+            "Japanese" -> film.language.equals("ja", true) || film.language.equals("Japanese", true)
+            "Korean" -> film.language.equals("ko", true) || film.language.equals("Korean", true)
+            "Other" -> film.language.isNotBlank() && film.language.lowercase() !in listOf("en", "english", "ja", "japanese", "ko", "korean")
+            else -> true
+        }
+        (!hideWatched || film.title !in watched) && ratingMatches && typeMatches &&
+            (searchYear == "All years" || film.year == searchYear) && languageMatches
     }
     Column(Modifier.fillMaxWidth()) {
         Text("LIVE CATALOGUE RESULTS • \${results.size}", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
