@@ -48,6 +48,22 @@ object UniversalProviderEngine {
             while(logs.size>100)logs.removeAt(logs.lastIndex)
         }
     }
+    /** Records each stream candidate without changing aggregate provider health counters. */
+    @Synchronized fun recordAttempt(
+        id:String,
+        ok:Boolean,
+        latency:Long?,
+        reason:String="",
+        httpCode:Int?=null
+    ) {
+        if(!diagnosticsEnabled) return
+        val detail=if(ok) "Stream candidate accepted ${latency ?: 0}ms"
+            else listOfNotNull(httpCode?.let { "HTTP $it" }, sanitize(reason).takeIf { it.isNotBlank() })
+                .joinToString(": ").ifBlank { "Stream candidate rejected" }
+        logs.add(0,Diagnostic(System.currentTimeMillis(),id,if(ok)"SUCCESS" else "WARNING",detail))
+        while(logs.size>100)logs.removeAt(logs.lastIndex)
+    }
+
     private fun sanitize(s:String)=s.replace(Regex("https?://\\S+"),"[URL]").replace(Regex("(?i)(token|api[_-]?key|authorization)=?[^&\\s]+"),"$1=[REDACTED]").take(220)
 
     fun validateRemoteUrl(address:String) {
