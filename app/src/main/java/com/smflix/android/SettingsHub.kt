@@ -267,7 +267,14 @@ private fun ContentRatingSettings(fg: androidx.compose.ui.graphics.Color, prefs:
         pin = ""
         confirmPin = ""
         status = ""
-        dialogMode = if (hasPin) "verify" else action
+        if (hasPin) {
+            dialogMode = "verify"
+        } else if (action == "change") {
+            dialogMode = "setup"
+        } else {
+            applyProtectedAction(action)
+            dialogMode = null
+        }
     }
 
     fun applyProtectedAction(action: String) {
