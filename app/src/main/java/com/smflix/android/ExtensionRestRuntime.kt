@@ -138,13 +138,22 @@ object ExtensionRestRuntime {
             val headers = runCatching { JSONObject(config.headersJson) }.getOrNull()
             val map = mutableMapOf<String, String>()
             headers?.keys()?.forEach { map[it] = headers.optString(it) }
+            obj.optJSONObject("headers")?.let { sourceHeaders -> sourceHeaders.keys().forEach { map[it] = sourceHeaders.optString(it) } }
+            val subtitlesArray=obj.optJSONArray("subtitles")?:JSONArray()
+            val subtitles=(0 until subtitlesArray.length()).mapNotNull { subIndex ->
+                val sub=subtitlesArray.optJSONObject(subIndex)?:return@mapNotNull null
+                val subUrl=sub.optString("url")
+                if(subUrl.isBlank()||runCatching{UniversalProviderEngine.validateRemoteUrl(subUrl)}.isFailure) null
+                else ExtensionEngine.Subtitle(sub.optString("id").ifBlank{null},subUrl,
+                    sub.optString("lang").ifBlank{null},sub.optString("label").ifBlank{null})
+            }
             UniversalProviderEngine.NormalizedStream(
                 textAt(obj, config.streamNameField).ifBlank { config.name },
                 textAt(obj, config.titleField).ifBlank { config.name },
                 url,
                 textAt(obj, config.qualityField).ifBlank { null },
                 if (url.substringBefore('?').endsWith(".m3u8", true)) "HLS" else "HTTP",
-                map
+                map,subtitles
             )
         }
     }
