@@ -7,6 +7,7 @@ package com.smflix.android
 internal object RecommendationEngine {
     fun recommend(
         catalogue: List<Film>,
+        signalCatalogue: List<Film> = catalogue,
         watchlist: List<Film>,
         watchedTitles: Set<String>,
         recentSearches: List<String>,
@@ -15,7 +16,7 @@ internal object RecommendationEngine {
     ): List<Film> {
         if (catalogue.isEmpty() || maxResults <= 0) return emptyList()
 
-        val watchedFilms = catalogue.filter { it.title in watchedTitles }
+        val watchedFilms = signalCatalogue.filter { it.title in watchedTitles }
         val signals = buildList {
             if (useWatchlistSignals) addAll(watchlist)
             addAll(watchedFilms)
