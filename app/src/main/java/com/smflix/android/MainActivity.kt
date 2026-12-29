@@ -716,7 +716,7 @@ private fun SettingInfo(title: String, value: String, fg: Color) {
 }
 
 @Composable
-private fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
+fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
     Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Brush.linearGradient(listOf(film.tint, Panel, Ink))), contentAlignment = Alignment.Center) {
         if (film.posterUrl.isNotBlank()) {
             AsyncImage(model = film.posterUrl, contentDescription = film.title, modifier = Modifier.fillMaxSize(),
