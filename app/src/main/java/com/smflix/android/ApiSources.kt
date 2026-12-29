@@ -1072,3 +1072,24 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
         }
     }
 }
+
+
+/** Resolve TMDB numeric IDs to IMDb IDs before asking Stremio-compatible stream add-ons. */
+internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film): String = withContext(Dispatchers.IO) {
+    val fallback = film.externalId.trim()
+    if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) return@withContext fallback
+    val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
+        .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
+        .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
+    if (token.isBlank()) return@withContext fallback
+    val kind = if (film.type.startsWith("SERIES", true)) "tv" else "movie"
+    runCatching {
+        val endpoint = "https://api.themoviedb.org/3/" + kind + "/" + fallback + "/external_ids"
+        val json = try {
+            JSONObject(requestApi(endpoint, headers = mapOf("Authorization" to "Bearer " + token)))
+        } catch (_: Exception) {
+            JSONObject(requestApi(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8")))
+        }
+        json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback
+    }.getOrDefault(fallback)
+}
