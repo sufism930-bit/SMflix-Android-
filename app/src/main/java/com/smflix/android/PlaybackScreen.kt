@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.max
+import org.json.JSONArray
 
 private val PlayerInk = Color(0xFF050507)
 private val PlayerPanel = Color(0xE617161B)
@@ -131,9 +132,20 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         loading = true
         error = null
         stream = withContext(Dispatchers.IO) {
+            val sourcePrefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
+            ExtensionEngine.setSafeMode(sourcePrefs.getBoolean("addons_safe_mode", true))
+            val savedSources = runCatching { JSONArray(sourcePrefs.getString("smflix_addons", "[]")) }.getOrDefault(JSONArray())
+            for (i in 0 until savedSources.length()) {
+                val entry = savedSources.optJSONObject(i) ?: continue
+                if (!entry.optBoolean("enabled", true)) continue
+                val url = entry.optString("url").trim()
+                if (url.isBlank()) continue
+                runCatching { ExtensionEngine.install(url).forEach { ExtensionEngine.setProviderEnabled(it.id, true) } }
+            }
             val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
+            val lookupId = resolveExternalStreamLookupId(context, film)
             ExtensionEngine.withFallback(ExtensionEngine.Category.STREAMS) { provider ->
-                ExtensionEngine.streams(provider.id, type, film.externalId).firstOrNull()
+                ExtensionEngine.streams(provider.id, type, lookupId).firstOrNull()
             }
         }
         val selected = stream
