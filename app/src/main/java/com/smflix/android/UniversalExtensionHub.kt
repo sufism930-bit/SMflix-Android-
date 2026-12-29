@@ -387,6 +387,27 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             })
                         }
                     }
+                    if(repository != null && manifestProviders.isNotEmpty()) {
+                        Text("MANIFEST PROVIDER PERMISSIONS",color=HubCyan,fontSize=9.sp,fontWeight=FontWeight.Bold,
+                            modifier=Modifier.padding(top=9.dp))
+                        manifestProviders.forEach { child ->
+                            val allowed=RepositoryTrustStore.isAllowed(context,repository.url,child.id)
+                            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f).padding(end=8.dp)) {
+                                    Text(child.name,color=fg,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+                                    Text("v${child.version} • ${child.categories.joinToString { it.name }}",
+                                        color=Color.LightGray,fontSize=9.sp)
+                                }
+                                Switch(checked=allowed,onCheckedChange={permit->
+                                    RepositoryTrustStore.setAllowed(context,RepoIndexAdapter(repository),child.id,permit)
+                                    refreshTick++
+                                    Toast.makeText(context,
+                                        if(permit) "${child.name} allowed" else "${child.name} disabled",
+                                        Toast.LENGTH_SHORT).show()
+                                })
+                            }
+                        }
+                    }
                     val h=UniversalProviderEngine.health(sourceUrl)
                     val successRate=if(h.total>0) (h.ok*100)/h.total else 0
                     val lastCheck=if(h.checkedAt>0) java.text.SimpleDateFormat("dd MMM, HH:mm",java.util.Locale.getDefault()).format(java.util.Date(h.checkedAt)) else "not checked"
