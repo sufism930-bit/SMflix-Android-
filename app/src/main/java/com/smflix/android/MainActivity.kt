@@ -148,8 +148,13 @@ private fun SMflixApp(appVersion: String) {
         mutableStateListOf<String>().apply { addAll(settingsPrefs.getStringSet(profileKey("watched_titles"), emptySet()) ?: emptySet()) }
     }
     val hideWatched = settingsPrefs.getBoolean(profileKey("hide_watched_content"), settingsPrefs.getBoolean("hide_watched_content", false))
+    fun watchedEntry(film: Film): String? {
+        val key = normalizedTitleKey(film.title)
+        return watched.firstOrNull { normalizedTitleKey(it) == key }
+    }
     val markWatched: (Film) -> Unit = { film ->
-        if (watched.contains(film.title)) watched.remove(film.title) else watched.add(film.title)
+        val existing = watchedEntry(film)
+        if (existing != null) watched.remove(existing) else watched.add(film.title)
         settingsPrefs.edit().putStringSet(profileKey("watched_titles"), watched.toSet()).apply()
     }
     val toggleSaved: (Film) -> Unit = { film ->
@@ -195,7 +200,7 @@ private fun SMflixApp(appVersion: String) {
                         }, label = "screen"
                     ) { dest ->
                         when {
-                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watched.contains(dest.second!!.title), { selected = null }, { markWatched(dest.second!!) }) {
+                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }) {
                                 toggleSaved(dest.second!!)
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
@@ -234,7 +239,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     val ratingMaximum = settings.getString("maximum_content_rating", "PG-13") ?: "PG-13"
     val recommendationsEnabled = settings.getBoolean("personal_recommendations", true)
     val useWatchlistSignals = settings.getBoolean("watchlist_recommendations", true)
-    val visibleFilms = films.filter { (!hideWatched || it.title !in watchedTitles) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
+    val visibleFilms = films.filter { (!hideWatched || watchedTitles.none { watchedTitle -> normalizedTitleKey(watchedTitle) == normalizedTitleKey(it.title) }) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
     val recommendations = if (recommendationsEnabled) RecommendationEngine.recommend(
         catalogue = visibleFilms,
         signalCatalogue = films,
@@ -515,7 +520,7 @@ private fun CollectionScreen(name: String, fg: Color, back: () -> Unit, open: (F
         }
         items(films) { film ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Panel).clickable { open(film) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(58.dp, 76.dp).clip(RoundedCornerShape(10.dp)).background(film.tint), contentAlignment = Alignment.Center) { Text("SM", color = Color.White.copy(.35f), fontWeight = FontWeight.Black) }
+                FilmArtwork(film, Modifier.size(58.dp, 76.dp), 10)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(film.title, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(film.type + " • " + film.year, color = Muted, fontSize = 9.sp)
@@ -542,7 +547,7 @@ private fun WatchlistScreen(fg: Color, saved: List<Film>, open: (Film) -> Unit, 
         if (saved.isEmpty()) item { EmptyState("Your vault is empty", "Tap the bookmark on any title to save it here.", fg) }
         else items(saved, key = { it.title }) { film ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable { open(film) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(66.dp, 86.dp).clip(RoundedCornerShape(10.dp)).background(film.tint), contentAlignment = Alignment.Center) { Text("SM", color = Color.White.copy(.35f), fontWeight = FontWeight.Black) }
+                FilmArtwork(film, Modifier.size(66.dp, 86.dp), 10)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(film.title, color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(film.type + " • " + film.year, color = Muted, fontSize = 9.sp)
@@ -711,11 +716,20 @@ private fun SettingInfo(title: String, value: String, fg: Color) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Text(value, color = Muted, fontSize = 10.sp) }
 }
 
+private fun normalizedTitleKey(value: String): String =
+    value.lowercase().replace(Regex("[^a-z0-9]"), "")
+
 @Composable
 fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
+    var resolvedPoster by remember(film.title, film.posterUrl) { mutableStateOf(film.posterUrl) }
+    LaunchedEffect(film.title, film.type, film.year, film.posterUrl) {
+        if (resolvedPoster.isBlank()) {
+            resolvedPoster = resolveFilmPoster(LocalContext.current, film).orEmpty()
+        }
+    }
     Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Brush.linearGradient(listOf(film.tint, Panel, Ink))), contentAlignment = Alignment.Center) {
-        if (film.posterUrl.isNotBlank()) {
-            AsyncImage(model = film.posterUrl, contentDescription = film.title, modifier = Modifier.fillMaxSize(),
+        if (resolvedPoster.isNotBlank()) {
+            AsyncImage(model = resolvedPoster, contentDescription = film.title, modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop)
         } else {
             Text("SM", color = Color.White.copy(.18f), fontSize = 34.sp, fontWeight = FontWeight.Black)
