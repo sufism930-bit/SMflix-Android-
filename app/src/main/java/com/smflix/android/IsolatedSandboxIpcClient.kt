@@ -28,6 +28,7 @@ class IsolatedSandboxIpcClient(context: Context) {
             suspendCancellableCoroutine { continuation ->
                 val completed = AtomicBoolean(false)
                 val bound = AtomicBoolean(false)
+                lateinit var connection: ServiceConnection
 
                 fun cleanup() {
                     if (bound.compareAndSet(true, false)) {
@@ -61,7 +62,7 @@ class IsolatedSandboxIpcClient(context: Context) {
                     true
                 })
 
-                val connection = object : ServiceConnection {
+                connection = object : ServiceConnection {
                     override fun onServiceConnected(name: ComponentName?, binder: android.os.IBinder?) {
                         if (completed.get()) return
                         runCatching {
