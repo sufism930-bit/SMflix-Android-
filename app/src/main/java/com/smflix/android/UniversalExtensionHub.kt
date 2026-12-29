@@ -88,6 +88,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
                         if(d.capabilities.isNotEmpty()) Text("Capabilities: ${d.capabilities.joinToString()}",color=HubCyan,fontSize=10.sp)
                         if(d.endpoints.isNotEmpty()) Text("Routes: ${d.endpoints.joinToString()}",color=fg,fontSize=10.sp)
                         if(d.kind==UniversalProviderEngine.Kind.QUARANTINED) Text("Executable module imported as quarantined only; it will not run in the app.",color=HubCoral,fontSize=10.sp)
+                        if(d.kind==UniversalProviderEngine.Kind.DIRECT_MEDIA||d.kind==UniversalProviderEngine.Kind.PLAYLIST) Text("Direct media/playlist detected. Player hand-off is not connected in this build, so it cannot be installed as a provider yet.",color=HubCoral,fontSize=10.sp)
                     }
                     error?.let{Text(it,color=HubCoral,fontSize=11.sp)}
                 }
