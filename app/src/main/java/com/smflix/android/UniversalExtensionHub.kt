@@ -100,11 +100,17 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     runCatching {
                         val installed=if(ExtensionEngine.state().repositories.any{it.url==sourceUrl})
                             ExtensionEngine.refreshRepository(sourceUrl) else ExtensionEngine.install(sourceUrl)
-                        val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
-                        if(active.isNotEmpty()) ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
-                        else if(!(entry.optBoolean("trust_unverified",false) && ExtensionEngine.state().repositories.any{it.url==sourceUrl}))
-                            error(if(installed.isEmpty())"No provider entries were installed from this source"
-                                else "Repository indexed. Turn on Trust / Allow unverified packages to keep this index active; executable code remains quarantined.")
+                        val snapshot=ExtensionEngine.state()
+                        val indexedRepository=snapshot.repositories.firstOrNull{it.url==sourceUrl}
+                        if(indexedRepository!=null) {
+                            val adapter=RepoIndexAdapter(indexedRepository)
+                            if(entry.optBoolean("trust_unverified",false)) RepositoryTrustStore.restore(context,adapter)
+                            else ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,false)
+                        } else {
+                            snapshot.providers.filter{it.url==sourceUrl && it.repositoryUrl==null &&
+                                it.format==ExtensionEngine.Format.MANIFEST}.forEach{ExtensionEngine.setProviderEnabled(it.id,true)}
+                        }
+                        if(installed.isEmpty()) error("No provider entries were installed from this source")
                     }.onFailure{ExtensionEngine.recordFailure(sourceUrl,it)}
                 }
             }
@@ -195,7 +201,8 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 val result=withContext(Dispatchers.IO){runCatching{ExtensionEngine.install(url)}}
                                 result.onSuccess { installed ->
                                     val manifestCount=installed.count{it.format==ExtensionEngine.Format.MANIFEST}
-                                    if(manifestCount>0) ExtensionEngine.setProvidersEnabledByUrl(url.trim(),true)
+                                    if(manifestCount>0) installed.filter{it.format==ExtensionEngine.Format.MANIFEST && it.repositoryUrl==null}
+                                        .forEach{ExtensionEngine.setProviderEnabled(it.id,true)}
                                     UniversalProviderEngine.record(url,true,detection?.elapsedMs)
                                     val item=JSONObject().put("name",name.ifBlank{detection?.title?: "Custom source"}).put("url",url.trim())
                                         .put("enabled",manifestCount>0).put("category",detection?.kind?.name?: "Unknown")
@@ -297,6 +304,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             if(!enabled) {
                                 sources=sources.toMutableList().also{it[i].put("enabled",false)};persist()
                                 val affected=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,false)
+                                repository?.let { repo ->
+                                    RepoIndexAdapter(repo).entries().filter{it.format==ExtensionEngine.Format.MANIFEST}
+                                        .forEach{RepositoryTrustStore.setAllowed(context,RepoIndexAdapter(repo),it.id,false)}
+                                }
                                 refreshTick++
                                 Toast.makeText(context,"Disabled $affected provider(s)",Toast.LENGTH_SHORT).show()
                             } else if(!safe) {
@@ -305,8 +316,16 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                     val result=withContext(Dispatchers.IO){runCatching{
                                         val installed=if(ExtensionEngine.state().repositories.any{it.url==sourceUrl})
                                             ExtensionEngine.refreshRepository(sourceUrl) else ExtensionEngine.install(sourceUrl)
-                                        val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
-                                        if(active.isEmpty()) {
+                                        val snapshot=ExtensionEngine.state()
+                                        val indexedRepository=snapshot.repositories.firstOrNull{it.url==sourceUrl}
+                                        val active=snapshot.providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
+                                        if(indexedRepository!=null) {
+                                            check(item.optBoolean("trust_unverified",false)) {
+                                                "Repository indexing is not allowed yet. Enable the repository indexing switch first."
+                                            }
+                                            RepositoryTrustStore.restore(context,RepoIndexAdapter(indexedRepository))
+                                            0
+                                        } else if(active.isEmpty()) {
                                             val indexed=ExtensionEngine.state().repositories.any{it.url==sourceUrl}
                                             val quarantined=installed.count{it.format!=ExtensionEngine.Format.MANIFEST}
                                             check(indexed && item.optBoolean("trust_unverified",false)) {
@@ -315,9 +334,9 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                             }
                                             0
                                         } else {
-                                            val enabledCount=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
-                                            check(enabledCount>0){"Provider install completed but no linked manifest provider could be enabled."}
-                                            enabledCount
+                                            val directProviders=active.filter{it.repositoryUrl==null}
+                                            directProviders.forEach{ExtensionEngine.setProviderEnabled(it.id,true)}
+                                            directProviders.size
                                         }
                                     }}
                                     result.onSuccess{count->
@@ -326,6 +345,9 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                             it[i].put("enabled",true)
                                             if(hasManifest) it[i].put("category","MANIFEST")
                                         };persist()
+                                        ExtensionEngine.state().repositories.firstOrNull{it.url==sourceUrl}?.let{repo->
+                                            RepositoryTrustStore.restore(context,RepoIndexAdapter(repo))
+                                        }
                                         refreshTick++
                                         val note=if(hasManifest) "Sync complete • $count provider(s) enabled"
                                             else "Repository trusted for indexing • unverified packages remain non-executable"
@@ -355,7 +377,12 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                     else if(manifestProviders.isEmpty()) it[i].put("enabled",false)
                                 }
                                 persist()
-                                if(trusted) Toast.makeText(context,"Repository trust enabled • executable packages remain quarantined",Toast.LENGTH_LONG).show()
+                                if(!trusted) repository?.let{repo->
+                                    val adapter=RepoIndexAdapter(repo)
+                                    adapter.entries().filter{it.format==ExtensionEngine.Format.MANIFEST}
+                                        .forEach{RepositoryTrustStore.setAllowed(context,adapter,it.id,false)}
+                                }
+                                if(trusted) Toast.makeText(context,"Repository indexing allowed • choose each manifest provider below to enable it",Toast.LENGTH_LONG).show()
                                 refreshTick++
                             })
                         }
@@ -378,7 +405,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 }}
                                 result.onSuccess{installed->
                                     val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
-                                    if(item.optBoolean("enabled",false)&&active.isNotEmpty()) ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                                    if(item.optBoolean("enabled",false)&&!repositoryPresent) active.filter{it.repositoryUrl==null}
+                                        .forEach{ExtensionEngine.setProviderEnabled(it.id,true)}
+                                    if(repositoryPresent && item.optBoolean("trust_unverified",false) && repository!=null)
+                                        RepositoryTrustStore.restore(context,RepoIndexAdapter(repository))
                                     if(active.isNotEmpty()) {
                                         sources=sources.toMutableList().also{it[i].put("category","MANIFEST")}
                                         persist()
