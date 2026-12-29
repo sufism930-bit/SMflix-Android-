@@ -62,10 +62,13 @@ object ExtensionEngine {
     /** Detects Stremio manifest, repository JSON, direct JS, ZIP or CS3 by URL and content. */
     fun install(source:String):List<Provider>{
         val url=source.trim()
-        validateRemoteUrl(url)
+        val parsed=URL(url)
+        require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) extension URLs are accepted"}
+        require(parsed.userInfo==null){"URLs containing embedded credentials are not accepted"}
         val lower=url.lowercase()
-        if(lower.endsWith(".js")) return listOf(quarantine(url,Format.JS_QUARANTINED))
-        if(lower.endsWith(".zip")||lower.endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
+        if(lower.substringBefore('?').endsWith(".js")) return listOf(quarantine(url,Format.JS_QUARANTINED))
+        if(lower.substringBefore('?').endsWith(".zip")||lower.substringBefore('?').endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
+        validateRemoteUrl(url)
         val json=fetchJson(url)
         return if(json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")))
             listOf(installManifest(url,json)) else installRepository(url,json)
