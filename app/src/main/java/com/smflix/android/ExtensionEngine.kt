@@ -104,13 +104,16 @@ object ExtensionEngine {
     /** URL and payload-aware Stremio manifest detection shared by install and refresh. */
     internal fun isManifestPayload(url:String,json:JSONObject):Boolean {
         val path=runCatching{URL(url).path.lowercase()}.getOrDefault(url.substringBefore('?').lowercase())
-        val hasId = json.optString("id").isNotBlank()
+        // Use opt(...).toString().orEmpty() instead of optString(...): Android's
+        // local JVM android.jar stubs may return null from optString in unit tests.
+        val hasId = json.opt("id")?.toString().orEmpty().isNotBlank()
         val hasResources = json.optJSONArray("resources") != null
         val hasCatalogs = json.optJSONArray("catalogs") != null
         val hasTypes = json.optJSONArray("types") != null
+        val hasVersion = json.opt("version")?.toString().orEmpty().isNotBlank()
         return path.endsWith("/manifest.json") ||
             (hasId && (hasResources || hasCatalogs)) ||
-            (hasId && hasResources && json.optString("version").isNotBlank() && hasTypes)
+            (hasId && hasResources && hasVersion && hasTypes)
     }
 
     private fun installManifest(url:String,json:JSONObject,repositoryUrl:String?=null):Provider{
