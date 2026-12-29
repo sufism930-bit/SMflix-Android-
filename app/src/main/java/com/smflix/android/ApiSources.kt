@@ -1,0 +1,358 @@
+package com.smflix.android
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private data class ApiProvider(
+    val id: String,
+    val name: String,
+    val purpose: String,
+    val needsKey: Boolean,
+    val hint: String
+)
+
+private val apiProviders = listOf(
+    ApiProvider("tmdb", "TMDB", "Movies, series, trending, cast and metadata", true, "Read Access Token"),
+    ApiProvider("tvmaze", "TVmaze", "TV shows, episodes and schedules", false, "No key required"),
+    ApiProvider("omdb", "OMDb", "Movie and series details, IMDb IDs and ratings", true, "OMDb API Key"),
+    ApiProvider("anilist", "AniList", "Anime search, seasons, genres and scores", false, "Public GraphQL API"),
+    ApiProvider("kitsu", "Kitsu", "Anime catalogue and discovery", false, "Public API")
+)
+
+private object ApiCredentialVault {
+    private const val PREFS = "smflix_api_secure"
+    private const val ALIAS = "smflix_tmdb_token_key"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+
+    fun save(context: Context, provider: String, value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val blob = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("provider_${provider}", Base64.encodeToString(blob, Base64.NO_WRAP)).apply()
+    }
+
+    fun read(context: Context, provider: String): String? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var encoded = prefs.getString("provider_${provider}", null)
+        // Migrate the previous TMDB-only credential without asking the user to enter it again.
+        if (provider == "tmdb" && encoded.isNullOrBlank()) encoded = prefs.getString("tmdb_token_encrypted", null)
+        if (encoded.isNullOrBlank()) return null
+        return try {
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
+        } catch (_: Exception) { null }
+    }
+
+    fun clear(context: Context, provider: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("provider_${provider}")
+            .apply()
+        if (provider == "tmdb") context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("tmdb_token_encrypted").apply()
+    }
+
+    fun enabled(context: Context, provider: String): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled_${provider}", true)
+
+    fun setEnabled(context: Context, provider: String, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled_${provider}", enabled).apply()
+    }
+}
+
+private fun requestApi(url: String, method: String = "GET", headers: Map<String, String> = emptyMap(), body: String? = null): String {
+    val connection = (URL(url).openConnection() as HttpURLConnection)
+    try {
+        connection.requestMethod = method
+        connection.connectTimeout = 12000
+        connection.readTimeout = 15000
+        connection.setRequestProperty("Accept", "application/json")
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        return response
+    } finally { connection.disconnect() }
+}
+
+private suspend fun verifyProvider(context: Context, provider: ApiProvider, credential: String): String =
+    withContext(Dispatchers.IO) {
+        try {
+            when (provider.id) {
+                "tmdb" -> {
+                    requestApi("https://api.themoviedb.org/3/configuration", headers = mapOf("Authorization" to "Bearer $credential"))
+                    "Connected • TMDB token verified"
+                }
+                "tvmaze" -> {
+                    requestApi("https://api.tvmaze.com/search/shows?q=office")
+                    "Connected • TVmaze public API available"
+                }
+                "omdb" -> {
+                    val q = URLEncoder.encode("Batman", "UTF-8")
+                    val json = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(credential, "UTF-8")}&s=$q"))
+                    if (json.optString("Response") == "True") "Connected • OMDb key verified"
+                    else "OMDb replied: ${json.optString("Error", "check API key")}"
+                }
+                "anilist" -> {
+                    val payload = """{"query":"query { Media(id:1, type:ANIME) { id title { romaji } } }"}"""
+                    requestApi("https://graphql.anilist.co", "POST", body = payload)
+                    "Connected • AniList GraphQL available"
+                }
+                "kitsu" -> {
+                    requestApi("https://kitsu.io/api/edge/anime?page%5Blimit%5D=1")
+                    "Connected • Kitsu public API available"
+                }
+                else -> "Unknown provider"
+            }
+        } catch (e: Exception) {
+            when {
+                e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true -> "Authentication failed • check the key"
+                e.message?.contains("HTTP 429") == true -> "Rate limit reached • try again later"
+                else -> "Connection failed • check internet or provider status"
+            }
+        }
+    }
+
+@Composable
+fun ApiManagerSection(fg: Color) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Your own API credentials stay on this device. Public sources do not need a key.", color = Muted, fontSize = 10.sp)
+        apiProviders.forEach { provider ->
+            var credential by remember(provider.id) { mutableStateOf(ApiCredentialVault.read(context, provider.id).orEmpty()) }
+            var enabled by remember(provider.id) { mutableStateOf(ApiCredentialVault.enabled(context, provider.id)) }
+            var status by remember(provider.id) {
+                mutableStateOf(if (provider.needsKey && credential.isBlank()) "Not configured" else if (provider.needsKey) "Saved • not verified" else "Ready to verify")
+            }
+            var busy by remember(provider.id) { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(13.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(provider.name, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(provider.purpose, color = Muted, fontSize = 10.sp)
+                    }
+                    Switch(checked = enabled, onCheckedChange = {
+                        enabled = it
+                        ApiCredentialVault.setEnabled(context, provider.id, it)
+                    })
+                }
+                if (provider.needsKey) {
+                    OutlinedTextField(
+                        value = credential,
+                        onValueChange = { credential = it; status = "Unsaved changes" },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        singleLine = true,
+                        label = { Text(provider.hint) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rose, focusedLabelColor = Rose, cursorColor = Rose)
+                    )
+                } else {
+                    Text(provider.hint, color = Rose, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Button(onClick = {
+                        if (provider.needsKey && credential.isBlank()) status = "Enter the API key first"
+                        else try {
+                            if (provider.needsKey) ApiCredentialVault.save(context, provider.id, credential.trim())
+                            status = if (provider.needsKey) "Saved securely on this device" else "Public source enabled"
+                        } catch (_: Exception) { status = "Secure save failed" }
+                    }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                        Text("Save", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = {
+                        if (provider.needsKey && credential.isBlank()) status = "Enter the API key first"
+                        else {
+                            busy = true
+                            status = "Verifying…"
+                            scope.launch {
+                                val result = verifyProvider(context, provider, credential.trim())
+                                busy = false
+                                status = result
+                                if (provider.needsKey && result.startsWith("Connected")) {
+                                    try { ApiCredentialVault.save(context, provider.id, credential.trim()) }
+                                    catch (_: Exception) { status = "Verified, but secure save failed" }
+                                }
+                            }
+                        }
+                    }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        else Text("Verify", fontSize = 11.sp)
+                    }
+                    TextButton(onClick = {
+                        ApiCredentialVault.clear(context, provider.id)
+                        credential = ""
+                        status = "Credential removed"
+                    }) { Text("Remove", color = Rose, fontSize = 10.sp) }
+                }
+                Text(status, color = if (status.startsWith("Connected") || status.startsWith("Saved")) Rose else Muted,
+                    fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        Text("TMDB and TVmaze attribution/licence notices must be retained. Provider access and rate limits can change.", color = Muted, fontSize = 9.sp)
+    }
+}
+
+private suspend fun searchMultiSource(context: Context, rawQuery: String): List<Film> = withContext(Dispatchers.IO) {
+    val q = URLEncoder.encode(rawQuery.trim(), "UTF-8")
+    val results = mutableListOf<Film>()
+    fun add(title: String, type: String, year: String, description: String) {
+        if (title.isBlank()) return
+        results.add(Film(title, type, year.ifBlank { "—" }, Color(0xFF394052), description.ifBlank { "Catalogue information from connected provider." }))
+    }
+    for (provider in apiProviders.filter { ApiCredentialVault.enabled(context, it.id) }) {
+        try {
+            when (provider.id) {
+                "tmdb" -> {
+                    val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
+                    if (token.isNotBlank()) {
+                        val root = JSONObject(requestApi("https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false",
+                            headers = mapOf("Authorization" to "Bearer $token")))
+                        val arr = root.optJSONArray("results") ?: continue
+                        for (i in 0 until minOf(arr.length(), 10)) {
+                            val item = arr.getJSONObject(i)
+                            val kind = item.optString("media_type")
+                            if (kind != "movie" && kind != "tv") continue
+                            val date = item.optString(if (kind == "movie") "release_date" else "first_air_date")
+                            add(item.optString("title").ifBlank { item.optString("name") },
+                                if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB", date.take(4), item.optString("overview"))
+                        }
+                    }
+                }
+                "tvmaze" -> {
+                    val root = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$q"))
+                    for (i in 0 until minOf(root.length(), 10)) {
+                        val show = root.getJSONObject(i).optJSONObject("show") ?: continue
+                        add(show.optString("name"), "SERIES • TVMAZE", show.optString("premiered").take(4), show.optString("summary").replace(Regex("<[^>]*>"), ""))
+                    }
+                }
+                "omdb" -> {
+                    val key = ApiCredentialVault.read(context, "omdb").orEmpty()
+                    if (key.isNotBlank()) {
+                        val root = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}&s=$q"))
+                        val arr = root.optJSONArray("Search") ?: continue
+                        for (i in 0 until minOf(arr.length(), 10)) {
+                            val item = arr.getJSONObject(i)
+                            add(item.optString("Title"), if (item.optString("Type") == "series") "SERIES • OMDB" else "MOVIE • OMDB",
+                                item.optString("Year").take(4), "IMDb ID: ${item.optString("imdbID")}")
+                        }
+                    }
+                }
+                "anilist" -> {
+                    val safe = rawQuery.replace("\\", "\\\\").replace("\"", "\\\"")
+                    val payload = """{"query":"query { Page(perPage:10) { media(search:"${safe}", type:ANIME) { title { romaji english } startDate { year } description(asHtml:false) genres } } }"}"""
+                    val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
+                    val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: continue
+                    for (i in 0 until arr.length()) {
+                        val item = arr.getJSONObject(i)
+                        val title = item.optJSONObject("title")
+                        add(title?.optString("english").orEmpty().ifBlank { title?.optString("romaji").orEmpty() },
+                            "ANIME • ANILIST", item.optJSONObject("startDate")?.optString("year").orEmpty(), item.optString("description").take(240))
+                    }
+                }
+                "kitsu" -> {
+                    val root = JSONObject(requestApi("https://kitsu.io/api/edge/anime?filter%5Btext%5D=$q&page%5Blimit%5D=10"))
+                    val arr = root.optJSONArray("data") ?: continue
+                    for (i in 0 until arr.length()) {
+                        val attrs = arr.getJSONObject(i).optJSONObject("attributes") ?: continue
+                        val titles = attrs.optJSONObject("titles")
+                        add(attrs.optString("canonicalTitle").ifBlank { titles?.optString("en").orEmpty() },
+                            "ANIME • KITSU", attrs.optString("startDate").take(4), attrs.optString("synopsis").take(240))
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // One provider failing must not block results from the others.
+        }
+    }
+    val seen = mutableSetOf<String>()
+    results.filter { seen.add(it.title.trim().lowercase()) }.take(30)
+}
+
+@Composable
+fun ApiSearchPanel(query: String, fg: Color) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var results by remember(query) { mutableStateOf<List<Film>>(emptyList()) }
+    var loading by remember(query) { mutableStateOf(true) }
+    var attempted by remember(query) { mutableStateOf(false) }
+    LaunchedEffect(query) {
+        if (query.isBlank()) return@LaunchedEffect
+        delay(450)
+        results = searchMultiSource(context, query)
+        loading = false
+        attempted = true
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Text("LIVE CATALOGUE RESULTS", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 8.dp))
+        when {
+            loading -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = Rose, strokeWidth = 2.dp)
+                Text("  Searching connected sources…", color = Muted, fontSize = 11.sp)
+            }
+            results.isEmpty() -> Text("No results from enabled sources. Check API Manager or try another title.", color = Muted, fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+            else -> results.forEach { film ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp).background(Panel, RoundedCornerShape(13.dp)).padding(11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(film.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${film.type} • ${film.year}", color = Rose, fontSize = 9.sp)
+                        if (film.description.isNotBlank()) Text(film.description, color = Muted, fontSize = 10.sp, maxLines = 2)
+                    }
+                }
+            }
+        }
+    }
+}
