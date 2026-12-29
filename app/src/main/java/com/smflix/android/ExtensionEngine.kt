@@ -7,6 +7,7 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -43,6 +44,7 @@ object ExtensionEngine {
     fun state()=synchronized(lock){ State(providers.sortedBy{it.priority},apis.toList(),safeMode,logs.toList()) }
     fun setSafeMode(value:Boolean){ safeMode=value; log("INFO","core",if(value)"Safe Mode: external providers paused" else "Safe Mode disabled") }
     fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
+    fun setApiEnabled(id:String,value:Boolean)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(enabled=value) }
     fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){ val i=providers.indexOfFirst{it.id==id}; if(i>=0) providers[i]=providers[i].copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED) }
     fun reorder(id:String,newIndex:Int)=synchronized(lock){
         val sorted=providers.sortedBy{it.priority}.toMutableList(); val p=sorted.firstOrNull{it.id==id}?:return
@@ -53,7 +55,7 @@ object ExtensionEngine {
     /** Detects Stremio manifest, repository JSON, direct JS, ZIP or CS3 by URL and content. */
     fun install(source:String):List<Provider>{
         val url=source.trim()
-        require(url.startsWith("https://",true)||url.startsWith("http://",true)){"Only HTTP(S) extension URLs are accepted"}
+        validateRemoteUrl(url)
         val lower=url.lowercase()
         if(lower.endsWith(".js")) return listOf(quarantine(url,Format.JS_QUARANTINED))
         if(lower.endsWith(".zip")||lower.endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
@@ -84,6 +86,7 @@ object ExtensionEngine {
             val child=entry.optString("url").ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
             if(child.isBlank())continue
             val resolved=URL(URL(url),child).toString()
+            validateRemoteUrl(resolved)
             val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
             val candidate=Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
                 if(resolved.endsWith(".js",true))Format.JS_QUARANTINED else Format.PACKAGE_QUARANTINED,
@@ -146,13 +149,16 @@ object ExtensionEngine {
         return null
     }
 
-    /** JSON backup includes API keys; caller MUST encrypt it before writing to shared storage. */
-    fun exportBackup():JSONObject=synchronized(lock){
+    /** Configuration export excludes credentials by default. Secrets must use Android Keystore storage. */
+    fun exportBackup(includeApiKeys:Boolean=false):JSONObject=synchronized(lock){
         JSONObject().put("schemaVersion",1).put("safeMode",safeMode)
             .put("providers",JSONArray().apply{providers.forEach{p->put(JSONObject().put("id",p.id).put("name",p.name).put("version",p.version)
                 .put("url",p.url).put("format",p.format.name).put("enabled",p.enabled).put("priority",p.priority)
                 .put("categories",JSONArray().apply{p.categories.forEach{put(it.name)}}))}})
-            .put("apis",JSONArray().apply{apis.forEach{put(JSONObject().put("id",it.id).put("name",it.name).put("key",it.key).put("enabled",it.enabled))}})
+            .put("apis",JSONArray().apply{apis.forEach{slot->
+                put(JSONObject().put("id",slot.id).put("name",slot.name).put("enabled",slot.enabled)
+                    .apply{if(includeApiKeys && slot.key.isNotBlank()) put("key",slot.key)})
+            }})
     }
     fun importBackup(json:JSONObject){
         require(json.optInt("schemaVersion")==1){"Unsupported backup version"}
@@ -170,7 +176,10 @@ object ExtensionEngine {
             providers.clear();restored.sortedBy{it.priority}.forEachIndexed{i,p->providers.add(p.copy(priority=i))}
             val apiArr=json.optJSONArray("apis")?:JSONArray()
             for(i in 0 until apiArr.length()){val a=apiArr.optJSONObject(i)?:continue;val n=apis.indexOfFirst{it.id==a.optString("id")}
-                if(n>=0)apis[n]=apis[n].copy(key=a.optString("key"),enabled=a.optBoolean("enabled",true))}
+                if(n>=0)apis[n]=apis[n].copy(
+                    key=if(a.has("key")) a.optString("key") else apis[n].key,
+                    enabled=a.optBoolean("enabled",true)
+                )}
         }
         setSafeMode(json.optBoolean("safeMode"));log("INFO","backup","Configuration restored")
     }
@@ -192,17 +201,47 @@ object ExtensionEngine {
         return try{fetchJson(url).also{setHealth(p.id,Health.ONLINE,(System.nanoTime()-start)/1_000_000)}}
         catch(e:Exception){setHealth(p.id,Health.OFFLINE,null);log("ERROR",p.id,e.message?:"Request failed");throw e}
     }
+    private fun validateRemoteUrl(address:String):URL{
+        val parsed=URL(address)
+        require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) extension URLs are accepted"}
+        require(parsed.userInfo==null){"URLs containing embedded credentials are not accepted"}
+        require(parsed.host.isNotBlank()){"URL host is missing"}
+        val host=parsed.host.lowercase()
+        require(host !in setOf("localhost","localhost.localdomain")){"Local hosts are not allowed"}
+        val resolved=InetAddress.getAllByName(parsed.host)
+        require(resolved.isNotEmpty() && resolved.all { ip ->
+            !ip.isAnyLocalAddress && !ip.isLoopbackAddress && !ip.isLinkLocalAddress &&
+                !ip.isSiteLocalAddress && !ip.isMulticastAddress
+        }){"Private or local network addresses are not allowed"}
+        return parsed
+    }
+
     private fun fetchJson(address:String):JSONObject{
-        val c=URL(address).openConnection() as HttpURLConnection
-        try{
-            c.requestMethod="GET";c.connectTimeout=REQUEST_TIMEOUT_MS;c.readTimeout=REQUEST_TIMEOUT_MS
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","SMflix-ProviderEngine/1.0")
-            val code=c.responseCode;val stream=if(code in 200..299)c.inputStream else c.errorStream
-            val text=BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use{r->val out=StringBuilder();val buf=CharArray(4096);var count=0
-                while(true){val n=r.read(buf);if(n<0)break;count+=n;require(count<=MAX_BYTES){"Provider response exceeds 2MB"};out.append(buf,0,n)};out.toString()}
-            if(code !in 200..299)throw IllegalStateException("HTTP "+code)
-            return JSONObject(text)
-        }finally{c.disconnect()}
+        var current=address
+        repeat(4){hop->
+            validateRemoteUrl(current)
+            val c=URL(current).openConnection() as HttpURLConnection
+            try{
+                c.instanceFollowRedirects=false
+                c.requestMethod="GET";c.connectTimeout=REQUEST_TIMEOUT_MS;c.readTimeout=REQUEST_TIMEOUT_MS
+                c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","SMflix-ProviderEngine/1.0")
+                val code=c.responseCode
+                if(code in 300..399){
+                    require(hop<3){"Too many provider redirects"}
+                    val location=c.getHeaderField("Location")?:throw IllegalStateException("Redirect missing Location")
+                    current=URL(URL(current),location).toString()
+                    validateRemoteUrl(current)
+                    return@repeat
+                }
+                val stream=if(code in 200..299)c.inputStream else c.errorStream
+                    ?:throw IllegalStateException("Empty HTTP response")
+                val text=BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use{r->val out=StringBuilder();val buf=CharArray(4096);var count=0
+                    while(true){val n=r.read(buf);if(n<0)break;count+=n;require(count<=MAX_BYTES){"Provider response exceeds 2MB"};out.append(buf,0,n)};out.toString()}
+                if(code !in 200..299)throw IllegalStateException("HTTP "+code)
+                return JSONObject(text)
+            }finally{c.disconnect()}
+        }
+        throw IllegalStateException("Provider redirect did not resolve")
     }
     private fun normalizeCatalog(o:JSONObject)=CatalogItem(o.optString("id").ifBlank{o.optString("imdb_id")},
         o.optString("name").ifBlank{o.optString("title")},o.optString("poster").ifBlank{o.optString("poster_path")}.ifBlank{null},
