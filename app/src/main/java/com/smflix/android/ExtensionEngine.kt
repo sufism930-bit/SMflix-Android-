@@ -23,7 +23,8 @@ object ExtensionEngine {
     enum class Health { UNKNOWN, ONLINE, OFFLINE, PAUSED, QUARANTINED }
 
     data class CatalogItem(val id:String, val title:String, val poster:String?=null, val type:String?=null,
-        val year:Int?=null, val rating:Double?=null, val genre:List<String> = emptyList())
+        val year:Int?=null, val rating:Double?=null, val genre:List<String> = emptyList(),
+        val description:String?=null, val background:String?=null)
     data class Subtitle(val id:String?=null, val url:String, val lang:String?=null, val label:String?=null)
     data class StreamSource(val name:String, val title:String, val url:String, val quality:String?=null,
         val type:String, val headers:Map<String,String> = emptyMap(), val subtitles:List<Subtitle> = emptyList())
@@ -500,7 +501,9 @@ object ExtensionEngine {
         o.optString("name").ifBlank{o.optString("title")},o.optString("poster").ifBlank{o.optString("poster_path")}.ifBlank{null},
         o.optString("type").ifBlank{o.optString("media_type")}.ifBlank{null},o.optString("year").take(4).toIntOrNull(),
         if(o.has("imdbRating"))o.optString("imdbRating").toDoubleOrNull() else o.optDouble("rating").takeIf{it>0},
-        when(val g=o.opt("genre")){is JSONArray->(0 until g.length()).map{g.optString(it)};is String->g.split(",").map{it.trim()}.filter{it.isNotEmpty()};else->emptyList()})
+        when(val g=o.opt("genre")){is JSONArray->(0 until g.length()).map{g.optString(it)};is String->g.split(",").map{it.trim()}.filter{it.isNotEmpty()};else->emptyList()},
+        o.optString("description").ifBlank{o.optString("overview")}.ifBlank{null},
+        o.optString("background").ifBlank{o.optString("fanart")}.ifBlank{o.optString("backdrop")}.ifBlank{null})
     private fun normalizeStream(o:JSONObject,provider:String):StreamSource?{
         val url=o.optString("url").ifBlank{o.optString("externalUrl")};if(url.isBlank()||runCatching{validateRemoteUrl(url)}.isFailure)return null
         val subs=o.optJSONArray("subtitles")?:JSONArray()
