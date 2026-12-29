@@ -1029,6 +1029,7 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
     val context = LocalContext.current
     var detailData by remember(film.source, film.externalId) { mutableStateOf(FilmDetailData()) }
     var detailLoading by remember(film.source, film.externalId) { mutableStateOf(true) }
+    var selectedSeason by remember(film.source, film.externalId) { mutableStateOf(-1) }
     LaunchedEffect(film.source, film.externalId) {
         detailLoading = true
         detailData = loadFilmDetailData(context, film)
@@ -1132,6 +1133,31 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                 }
             }
         }
+        if (detailData.trailers.isNotEmpty()) item {
+            Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+                SectionHeader("Trailers & clips", "WATCH PREVIEW", fg)
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(detailData.trailers) { trailer ->
+                        Column(Modifier.width(220.dp).clip(RoundedCornerShape(14.dp)).background(Panel)
+                            .clickable {
+                                val trailerIntent = android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://www.youtube.com/watch?v=" + trailer.key))
+                                context.startActivity(trailerIntent)
+                            }.padding(13.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.PlayCircle, "Play trailer", tint = Rose, modifier = Modifier.size(25.dp))
+                                Spacer(Modifier.width(9.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(trailer.type.uppercase(), color = Rose, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                    Text(trailer.name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Text("Open on YouTube", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 9.dp))
+                        }
+                    }
+                }
+            }
+        }
         if (isSeries) item {
             Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
                 SectionHeader("Episodes", "SEASONS", fg)
@@ -1140,14 +1166,24 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                     detailData.episodes.isEmpty() -> Text("Episode information is not available from this catalogue source.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                     else -> {
                         val grouped = detailData.episodes.groupBy { it.season }.toSortedMap()
-                        grouped.forEach { (season, episodes) ->
-                            Text(if (season == 0) "Specials" else "Season " + season, color = Rose, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                            episodes.forEach { episode ->
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp)) {
-                                    Text("E" + episode.episode + " • " + episode.title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    if (episode.airDate.isNotBlank()) Text(episode.airDate, color = Rose, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp))
-                                    if (episode.overview.isNotBlank()) Text(episode.overview, color = Muted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 5.dp))
+                        val seasons = grouped.keys.toList()
+                        val activeSeason = if (selectedSeason in seasons) selectedSeason else seasons.first()
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(seasons) { season ->
+                                val active = season == activeSeason
+                                Box(Modifier.clip(CircleShape).background(if (active) Rose else Panel)
+                                    .clickable { selectedSeason = season }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                    Text(if (season == 0) "Specials" else "Season " + season,
+                                        color = if (active) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
+                            }
+                        }
+                        grouped[activeSeason].orEmpty().forEach { episode ->
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)
+                                .clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp)) {
+                                Text("E" + episode.episode + " • " + episode.title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                if (episode.airDate.isNotBlank()) Text(episode.airDate, color = Rose, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp))
+                                if (episode.overview.isNotBlank()) Text(episode.overview, color = Muted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 5.dp))
                             }
                         }
                     }
