@@ -187,6 +187,24 @@ class HybridMediaProviderTest {
         assertEquals("fallback", result)
     }
 
+    @Test fun semanticVersionComparisonHandlesPrereleasesAndBuildMetadata() {
+        assertTrue(ExtensionEngine.compareVersions("1.0.0-beta", "1.0.0") < 0)
+        assertTrue(ExtensionEngine.compareVersions("1.0.0-alpha.2", "1.0.0-alpha.10") < 0)
+        assertTrue(ExtensionEngine.compareVersions("v2.0.0", "1.9.99") > 0)
+        assertEquals(0, ExtensionEngine.compareVersions("1.2.3+build.7", "1.2.3+build.8"))
+    }
+
+    @Test fun semanticVersionComparisonDoesNotOverflowLargeComponents() {
+        assertTrue(
+            ExtensionEngine.compareVersions("999999999999999999999.0.0", "999999999999999999998.9.9") > 0
+        )
+    }
+
+    @Test fun malformedVersionLabelsUseStableDeterministicOrdering() {
+        assertTrue(ExtensionEngine.compareVersions("unknown", "v1.0.0") < 0)
+        assertEquals(0, ExtensionEngine.compareVersions("unknown", "UNKNOWN"))
+    }
+
     private class FakeProvider(
         override val providerId: String,
         override val priority: Int

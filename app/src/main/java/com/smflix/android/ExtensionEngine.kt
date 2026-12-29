@@ -533,9 +533,50 @@ object ExtensionEngine {
             if(failures>=5) log("WARN",id,"Provider auto-paused after 5 consecutive failures")
         }
     }
-    private fun compareVersions(a:String,b:String):Int{
-        val x=a.trimStart('v').split('.').map{it.toIntOrNull()?:0};val y=b.trimStart('v').split('.').map{it.toIntOrNull()?:0}
-        for(i in 0 until maxOf(x.size,y.size)){val d=(x.getOrNull(i)?:0).compareTo(y.getOrNull(i)?:0);if(d!=0)return d};return 0
+    /** Semantic version ordering, including prerelease identifiers and large numeric components. */
+    internal fun compareVersions(a:String,b:String):Int {
+        fun parse(raw:String):Triple<List<String>,List<String>?,String> {
+            val normalized=raw.trim().removePrefix("v").removePrefix("V")
+            val withoutBuild=normalized.substringBefore('+')
+            val core=withoutBuild.substringBefore('-')
+            val prerelease=withoutBuild.substringAfter('-', "").takeIf { '-' in withoutBuild }
+            return Triple(core.split('.'), prerelease?.split('.'), normalized)
+        }
+        fun compareNumeric(left:String,right:String):Int {
+            val l=left.trimStart('0').ifEmpty { "0" }
+            val r=right.trimStart('0').ifEmpty { "0" }
+            return l.length.compareTo(r.length).takeIf { it!=0 } ?: l.compareTo(r)
+        }
+        val left=parse(a)
+        val right=parse(b)
+        val leftValid=left.first.isNotEmpty() && left.first.all { it.isNotEmpty() && it.all(Char::isDigit) }
+        val rightValid=right.first.isNotEmpty() && right.first.all { it.isNotEmpty() && it.all(Char::isDigit) }
+        if(!leftValid || !rightValid) return left.third.compareTo(right.third, ignoreCase=true)
+        for(index in 0 until maxOf(left.first.size,right.first.size)) {
+            val l=left.first.getOrNull(index) ?: "0"
+            val r=right.first.getOrNull(index) ?: "0"
+            val compared=compareNumeric(l,r)
+            if(compared!=0) return compared
+        }
+        val lPre=left.second
+        val rPre=right.second
+        if(lPre==null && rPre==null) return 0
+        if(lPre==null) return 1
+        if(rPre==null) return -1
+        for(index in 0 until minOf(lPre.size,rPre.size)) {
+            val l=lPre[index]
+            val r=rPre[index]
+            val lNumeric=l.isNotEmpty() && l.all(Char::isDigit)
+            val rNumeric=r.isNotEmpty() && r.all(Char::isDigit)
+            val compared=when {
+                lNumeric && rNumeric -> compareNumeric(l,r)
+                lNumeric -> -1
+                rNumeric -> 1
+                else -> l.compareTo(r,ignoreCase=true)
+            }
+            if(compared!=0) return compared
+        }
+        return lPre.size.compareTo(rPre.size)
     }
     private fun enc(v:String)=URLEncoder.encode(v,"UTF-8")
     private fun log(level:String,source:String,message:String){logs.add(Log(System.currentTimeMillis(),level,source,message.take(500)));while(logs.size>300)logs.removeAt(0)}
