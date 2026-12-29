@@ -388,7 +388,12 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             IconButton(onClick = onClose) { Icon(Icons.Default.ArrowBack, "Close player", tint = PlayerRose) }
             Column(Modifier.weight(1f)) {
                 Text(film.title, color = Color.White, fontSize = 15.sp, maxLines = 1)
-                Text(stream?.let { "$streamDisplayName • ${it.quality ?: it.type}" } ?: "SMflix Player", color = PlayerMuted, fontSize = 10.sp)
+                Text(stream?.let {
+                    val streamKind = it.quality?.takeIf { value -> value.isNotBlank() && !value.equals("null", true) }
+                        ?: it.type.takeIf { value -> value.isNotBlank() && !value.equals("null", true) }
+                        ?: "Auto-detected"
+                    "$streamDisplayName • $streamKind"
+                } ?: "SMflix Player", color = PlayerMuted, fontSize = 10.sp)
             }
             IconButton(onClick = { showStats = !showStats }) { Icon(Icons.Default.Analytics, "Stats for Nerds", tint = if (showStats) PlayerRose else PlayerMuted) }
             IconButton(onClick = {
