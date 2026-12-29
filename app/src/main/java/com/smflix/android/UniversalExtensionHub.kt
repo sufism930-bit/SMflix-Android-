@@ -76,6 +76,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var testingAll by remember{mutableStateOf(false)}
     var refreshTick by remember{mutableIntStateOf(0)}
     var sourceReloadToken by remember{mutableIntStateOf(0)}
+    var syncingUrls by remember{mutableStateOf<Set<String>>(emptySet())}
     var lastBackup by remember(profile){mutableLongStateOf(prefs.getLong("addons_last_backup_"+profile.lowercase().replace(Regex("[^a-z0-9]+"),"_"),0L))}
     var selected by remember{mutableStateOf<JSONObject?>(null)}
     fun persist(){prefs.edit().putString(sourcePrefsKey,JSONArray().apply{sources.forEach{put(it)}}.toString()).apply()}
@@ -95,9 +96,14 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
         if(!safe) withContext(Dispatchers.IO) {
             profileSources.filter{it.optBoolean("enabled",true)}.forEach { entry ->
                 val sourceUrl=entry.optString("url").trim()
-                if(sourceUrl.isNotBlank()) runCatching {
-                    ExtensionEngine.install(sourceUrl)
-                    ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                if(sourceUrl.isNotBlank()) {
+                    runCatching {
+                        val installed=if(ExtensionEngine.state().repositories.any{it.url==sourceUrl})
+                            ExtensionEngine.refreshRepository(sourceUrl) else ExtensionEngine.install(sourceUrl)
+                        val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
+                        if(active.isNotEmpty()) ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                        else if(installed.isEmpty()) error("No provider entries were installed from this source")
+                    }.onFailure{ExtensionEngine.recordFailure(sourceUrl,it)}
                 }
             }
         }
@@ -185,13 +191,22 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             installing=true
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{ExtensionEngine.install(url)}}
-                                result.onSuccess {
+                                result.onSuccess { installed ->
+                                    val manifestCount=installed.count{it.format==ExtensionEngine.Format.MANIFEST}
+                                    if(manifestCount>0) ExtensionEngine.setProvidersEnabledByUrl(url.trim(),true)
                                     UniversalProviderEngine.record(url,true,detection?.elapsedMs)
-                                    val item=JSONObject().put("name",name.ifBlank{detection?.title?: "Custom source"}).put("url",url.trim()).put("enabled",true).put("category",detection?.kind?.name?: "Unknown")
+                                    val item=JSONObject().put("name",name.ifBlank{detection?.title?: "Custom source"}).put("url",url.trim())
+                                        .put("enabled",manifestCount>0).put("category",detection?.kind?.name?: "Unknown")
                                     sources=sources.filterNot{it.optString("url")==url.trim()}+item;persist()
-                                    Toast.makeText(context,"Source added • ${it.size} provider(s)",Toast.LENGTH_LONG).show()
+                                    refreshTick++
+                                    val note=if(manifestCount>0)"Source added • $manifestCount provider(s) installed and enabled"
+                                        else "Repository indexed • no supported manifest providers; executable packages remain quarantined"
+                                    Toast.makeText(context,note,Toast.LENGTH_LONG).show()
                                     url="";name="";detection=null
-                                }.onFailure{error=it.message?: "Install failed";UniversalProviderEngine.record(url,false,null,error?:"Install failed")}
+                                }.onFailure{
+                                    error=it.message?: "Install failed"
+                                    ExtensionEngine.recordFailure(url,it)
+                                }
                                 installing=false
                             }
                         },colors=ButtonDefaults.buttonColors(containerColor=HubCyan,contentColor=HubBg),modifier=Modifier.weight(1f)){Text(if(installing)"Installing…" else "Install")}
@@ -246,27 +261,66 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             }
             items(sources.indices.toList(),key={i->"${i}:${sources[i].optString("url")}"}) { i ->
                 val item=sources[i];val sourceUrl=item.optString("url")
-                val linkedProviders=ExtensionEngine.state().providers.filter{it.url==sourceUrl || it.repositoryUrl==sourceUrl}
-                val provider=linkedProviders.firstOrNull()
-                val repositoryPresent=ExtensionEngine.state().repositories.any{it.url==sourceUrl}
-                val sourceEnabled=item.optBoolean("enabled",true) && (linkedProviders.isEmpty() || linkedProviders.any{it.enabled})
-                val caps=linkedProviders.flatMap{it.categories}.distinct().map{it.name}
+                val engineState=ExtensionEngine.state()
+                val linkedProviders=engineState.providers.filter{it.url==sourceUrl || it.repositoryUrl==sourceUrl}
+                val manifestProviders=linkedProviders.filter{it.format==ExtensionEngine.Format.MANIFEST}
+                val provider=manifestProviders.firstOrNull()
+                val repository=engineState.repositories.firstOrNull{it.url==sourceUrl}
+                val repositoryPresent=repository!=null
+                val isSyncing=sourceUrl in syncingUrls
+                val sourceEnabled=item.optBoolean("enabled",false) && manifestProviders.any{it.enabled}
+                val caps=manifestProviders.flatMap{it.categories}.distinct().map{it.name}
                 val matches=filter=="All"||caps.any{it.equals(filter,true)}||item.optString("category").contains(filter,true)
                 if(matches) Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(12.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).background(when(UniversalProviderEngine.health(sourceUrl).status){UniversalProviderEngine.Status.ONLINE->Color(0xFF36D399);UniversalProviderEngine.Status.SLOW->Color(0xFFFBBF24);UniversalProviderEngine.Status.ERROR->HubCoral;UniversalProviderEngine.Status.PAUSED->Color.Gray;else->Color.Gray},RoundedCornerShape(50)))
                         Column(Modifier.weight(1f).padding(start=9.dp)) {
                             Text(item.optString("name"),color=fg,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
-                            Text(item.optString("category")+" • "+sourceUrl,color=Color.LightGray,fontSize=9.sp,maxLines=2)
+                            val categoryLabel=item.optString("category").ifBlank{"SOURCE"}
+                            val repositoryMeta=if(repository!=null) listOfNotNull(
+                                repository.packageCount.takeIf{it>0}?.let{"${it} items"},
+                                repository.version.takeIf{it.isNotBlank()&&it!="unknown"}?.let{"v$it"}
+                            ).joinToString(" • ") else ""
+                            Text(if(categoryLabel.equals("REPOSITORY",true)) categoryLabel+(if(repositoryMeta.isNotBlank())" • $repositoryMeta" else "") else categoryLabel,
+                                color=Color.LightGray,fontSize=9.sp,maxLines=1)
+                            Text(sourceUrl,color=Color.LightGray,fontSize=9.sp,maxLines=2)
                         }
-                        Switch(sourceEnabled,onCheckedChange={enabled->
-                            sources=sources.toMutableList().also{it[i].put("enabled",enabled)};persist()
-                            val affected=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,enabled)
-                            Toast.makeText(context,if(affected>0) {
-                                if(enabled) "Enabled $affected provider(s)" else "Disabled $affected provider(s)"
+                        Switch(sourceEnabled,enabled=!isSyncing,onCheckedChange={enabled->
+                            if(!enabled) {
+                                sources=sources.toMutableList().also{it[i].put("enabled",false)};persist()
+                                val affected=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,false)
+                                refreshTick++
+                                Toast.makeText(context,"Disabled $affected provider(s)",Toast.LENGTH_SHORT).show()
+                            } else if(!safe) {
+                                syncingUrls=syncingUrls+sourceUrl
+                                scope.launch {
+                                    val result=withContext(Dispatchers.IO){runCatching{
+                                        val installed=if(ExtensionEngine.state().repositories.any{it.url==sourceUrl})
+                                            ExtensionEngine.refreshRepository(sourceUrl) else ExtensionEngine.install(sourceUrl)
+                                        val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
+                                        if(active.isEmpty()) {
+                                            val quarantined=installed.count{it.format!=ExtensionEngine.Format.MANIFEST}
+                                            error(if(quarantined>0)"Repository indexed, but all $quarantined package(s) are quarantined/unsupported; no declarative manifest provider can be enabled."
+                                                else "Repository sync completed but returned no installable manifest providers.")
+                                        }
+                                        val enabledCount=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                                        check(enabledCount>0){"Provider install completed but no linked manifest provider could be enabled."}
+                                        enabledCount
+                                    }}
+                                    result.onSuccess{count->
+                                        sources=sources.toMutableList().also{it[i].put("enabled",true)};persist()
+                                        refreshTick++
+                                        Toast.makeText(context,"Sync complete • $count provider(s) enabled",Toast.LENGTH_LONG).show()
+                                    }.onFailure{failure->
+                                        sources=sources.toMutableList().also{it[i].put("enabled",false)};persist()
+                                        ExtensionEngine.recordFailure(sourceUrl,failure)
+                                        Toast.makeText(context,"Provider sync failed: ${failure.message?:failure.javaClass.simpleName}",Toast.LENGTH_LONG).show()
+                                    }
+                                    syncingUrls=syncingUrls-sourceUrl
+                                }
                             } else {
-                                if(enabled) "Source preference enabled; install or refresh its provider first" else "Saved disabled preference; no linked provider is loaded"
-                            },Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context,"Turn Safe Mode OFF to sync online providers.",Toast.LENGTH_LONG).show()
+                            }
                         })
                     }
                     val h=UniversalProviderEngine.health(sourceUrl)
@@ -276,18 +330,28 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     Text("Last check: $lastCheck • ${h.ok}/${h.total} successful",color=Color.LightGray,fontSize=9.sp)
                     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick={selected=item}){Text("View")}
-                        TextButton(enabled=provider!=null||repositoryPresent,onClick={
+                        TextButton(enabled=!isSyncing&&!safe,onClick={
+                            syncingUrls=syncingUrls+sourceUrl
                             scope.launch {
                                 val before=linkedProviders.maxByOrNull{it.version}?.version?:"—"
                                 val result=withContext(Dispatchers.IO){runCatching{
-                                    if(linkedProviders.any{it.repositoryUrl==sourceUrl}) ExtensionEngine.refreshRepository(sourceUrl)
+                                    if(repositoryPresent||item.optString("category").equals("REPOSITORY",true))
+                                        ExtensionEngine.refreshRepository(sourceUrl)
                                     else ExtensionEngine.install(sourceUrl)
                                 }}
-                                val after=ExtensionEngine.state().providers.filter{it.url==sourceUrl||it.repositoryUrl==sourceUrl}.maxByOrNull{it.version}?.version?:"—"
-                                Toast.makeText(context,if(result.isSuccess)"Refreshed • v$before → v$after" else "Refresh failed: ${result.exceptionOrNull()?.message}",Toast.LENGTH_LONG).show()
+                                result.onSuccess{installed->
+                                    val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
+                                    if(item.optBoolean("enabled",false)&&active.isNotEmpty()) ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                                    val after=active.maxByOrNull{it.version}?.version?:"—"
+                                    Toast.makeText(context,"Refreshed • v$before → v$after • ${active.size} manifest provider(s)",Toast.LENGTH_LONG).show()
+                                }.onFailure{failure->
+                                    ExtensionEngine.recordFailure(sourceUrl,failure)
+                                    Toast.makeText(context,"Refresh failed: ${failure.message?:failure.javaClass.simpleName}",Toast.LENGTH_LONG).show()
+                                }
+                                syncingUrls=syncingUrls-sourceUrl
                                 refresh()
                             }
-                        }){Text("Refresh")}
+                        }){Text(if(isSyncing)"Syncing…" else "Refresh")}
                         TextButton(enabled=i>0,onClick={
                             sources=sources.toMutableList().also{val v=it.removeAt(i);it.add(i-1,v)}
                             linkedProviders.forEach{ExtensionEngine.reorder(it.id,(it.priority-1).coerceAtLeast(0))}
