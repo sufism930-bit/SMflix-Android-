@@ -59,7 +59,7 @@ private val PlayerPanel = Color(0xE617161B)
 private val PlayerRose = Color(0xFFF2A7B8)
 private val PlayerMuted = Color(0xFFAAA3AD)
 
-private fun validatePlayableStreamUrl(rawUrl: String): String {
+internal fun validatePlayableStreamUrl(rawUrl: String): String {
     val candidate = rawUrl.trim()
     require(candidate.isNotBlank() && !candidate.equals("kotlin.Unit", true)) {
         "Provider returned an empty or invalid stream URL. Please choose another source."
