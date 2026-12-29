@@ -384,148 +384,187 @@ fun ApiManagerSection(fg: Color) {
 }
 
 private suspend fun searchMultiSource(context: Context, rawQuery: String): List<Film> = withContext(Dispatchers.IO) {
-    val q = URLEncoder.encode(rawQuery.trim(), "UTF-8")
+    val query = rawQuery.trim()
+    if (query.isBlank()) return@withContext emptyList()
+    val q = URLEncoder.encode(query, "UTF-8")
     val results = mutableListOf<Film>()
-    fun add(title: String, type: String, year: String, description: String) {
+    fun add(title: String, type: String, year: String, description: String, language: String = "", source: String, externalId: String = "") {
         if (title.isBlank()) return
-        results.add(Film(title, type, year.ifBlank { "—" }, Color(0xFF394052), description.ifBlank { "Catalogue information from connected provider." }))
+        results.add(Film(title.trim(), type, year.take(4).ifBlank { "—" }, Color(0xFF394052),
+            description.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+                .ifBlank { "Catalogue information from connected provider." }.take(420),
+            language = language, source = source, externalId = externalId))
     }
     val tmdbCredential = ApiCredentialVault.read(context, "tmdb").orEmpty()
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
-    val tmdbUrl = "https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false"
-    val tmdbJson = if (tmdbCredential.isBlank()) null else try {
-        requestApi(tmdbUrl, headers = mapOf("Authorization" to "Bearer $tmdbCredential"))
-    } catch (_: Exception) {
-        requestApi(tmdbUrl + "&api_key=" + URLEncoder.encode(tmdbCredential, "UTF-8"))
-    }
-    if (tmdbJson != null) {
-        val root = JSONObject(tmdbJson)
-        val arr = root.optJSONArray("results") ?: org.json.JSONArray()
-        for (i in 0 until minOf(arr.length(), 10)) {
-            val item = arr.getJSONObject(i)
+    if (tmdbCredential.isNotBlank()) try {
+        val url = "https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false&page=1"
+        val response = try { requestApi(url, headers = mapOf("Authorization" to "Bearer $tmdbCredential")) }
+            catch (_: Exception) { requestApi(url + "&api_key=" + URLEncoder.encode(tmdbCredential, "UTF-8")) }
+        val arr = JSONObject(response).optJSONArray("results") ?: org.json.JSONArray()
+        for (i in 0 until minOf(arr.length(), 20)) {
+            val item = arr.optJSONObject(i) ?: continue
             val kind = item.optString("media_type")
             if (kind != "movie" && kind != "tv") continue
             val date = item.optString(if (kind == "movie") "release_date" else "first_air_date")
             add(item.optString("title").ifBlank { item.optString("name") },
-                if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB", date.take(4), item.optString("overview"))
+                if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB", date,
+                item.optString("overview"), item.optString("original_language"), "TMDB", item.optString("id"))
         }
-    }
+    } catch (_: Exception) { }
     for (provider in apiProviders.filter { ApiCredentialVault.enabled(context, it.id) }) {
         try {
             when (provider.id) {
                 "tvmaze" -> {
-                    val root = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$q"))
-                    for (i in 0 until minOf(root.length(), 10)) {
-                        val show = root.getJSONObject(i).optJSONObject("show") ?: continue
-                        add(show.optString("name"), "SERIES • TVMAZE", show.optString("premiered").take(4), show.optString("summary").replace(Regex("<[^>]*>"), ""))
+                    val arr = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$q"))
+                    for (i in 0 until minOf(arr.length(), 20)) {
+                        val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
+                        add(show.optString("name"), "SERIES • TVMAZE", show.optString("premiered"),
+                            show.optString("summary"), show.optString("language"), "TVmaze", show.optString("id"))
                     }
                 }
                 "mdblist" -> {
                     val key = ApiCredentialVault.read(context, "mdblist").orEmpty()
                     if (key.isNotBlank()) {
-                        val root = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=10"))
+                        val root = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=\${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=20"))
                         val arr = root.optJSONArray("search") ?: org.json.JSONArray()
-                        for (i in 0 until arr.length()) {
-                            val item = arr.getJSONObject(i)
+                        for (i in 0 until minOf(arr.length(), 20)) {
+                            val item = arr.optJSONObject(i) ?: continue
                             val kind = item.optString("type").lowercase()
-                            val mediaType = if (kind == "show" || kind == "series" || kind == "tv") "SERIES • MDBLIST" else "MOVIE • MDBLIST"
-                            add(item.optString("title"), mediaType, item.optString("year").take(4),
-                                "MDBList catalogue • IDs: " + (item.optJSONObject("ids")?.optString("imdbid").orEmpty().ifBlank { "metadata available" }))
+                            val mediaType = if (kind in listOf("show", "series", "tv")) "SERIES • MDBLIST" else "MOVIE • MDBLIST"
+                            add(item.optString("title"), mediaType, item.optString("year"), "MDBList catalogue metadata",
+                                source = "MDBList", externalId = item.optJSONObject("ids")?.optString("imdbid").orEmpty())
                         }
                     }
                 }
                 "omdb" -> {
                     val key = ApiCredentialVault.read(context, "omdb").orEmpty()
                     if (key.isNotBlank()) {
-                        val root = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}&s=$q"))
-                        val arr = root.optJSONArray("Search") ?: continue
+                        val root = JSONObject(requestApi("https://www.omdbapi.com/?apikey=\${URLEncoder.encode(key, "UTF-8")}&s=$q"))
+                        val arr = root.optJSONArray("Search") ?: org.json.JSONArray()
                         for (i in 0 until minOf(arr.length(), 10)) {
-                            val item = arr.getJSONObject(i)
-                            add(item.optString("Title"), if (item.optString("Type") == "series") "SERIES • OMDB" else "MOVIE • OMDB",
-                                item.optString("Year").take(4), "IMDb ID: ${item.optString("imdbID")}")
+                            val item = arr.optJSONObject(i) ?: continue
+                            val kind = item.optString("Type")
+                            add(item.optString("Title"), if (kind == "series") "SERIES • OMDB" else "MOVIE • OMDB",
+                                item.optString("Year"), "IMDb catalogue result", source = "OMDb", externalId = item.optString("imdbID"))
                         }
                     }
                 }
                 "anilist" -> {
-                    val safe = rawQuery.replace("\\", "\\\\").replace("\"", "\\\"")
-                    val payload = """{"query":"query { Page(perPage:10) { media(search:"${safe}", type:ANIME) { title { romaji english } startDate { year } description(asHtml:false) genres } } }"}"""
+                    val safeQuery = query.replace("\\", "\\\\").replace("\"", "\\\"")
+                    val gql = "query { Page(page:1, perPage:20) { media(search:\"$safeQuery\", type:ANIME) { id countryOfOrigin title { romaji english } startDate { year } description(asHtml:false) genres } } }"
+                    val payload = JSONObject().put("query", gql).toString()
                     val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
-                    val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: continue
+                    val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
                     for (i in 0 until arr.length()) {
-                        val item = arr.getJSONObject(i)
+                        val item = arr.optJSONObject(i) ?: continue
                         val title = item.optJSONObject("title")
+                        val language = when (item.optString("countryOfOrigin")) { "JP" -> "ja"; "KR" -> "ko"; "CN" -> "zh"; else -> "" }
+                        val genres = item.optJSONArray("genres")
+                        val genreText = if (genres == null) "" else (0 until genres.length()).map { genres.optString(it) }.joinToString(" • ")
                         add(title?.optString("english").orEmpty().ifBlank { title?.optString("romaji").orEmpty() },
-                            "ANIME • ANILIST", item.optJSONObject("startDate")?.optString("year").orEmpty(), item.optString("description").take(240))
+                            "ANIME • ANILIST", item.optJSONObject("startDate")?.optString("year").orEmpty(),
+                            listOf(item.optString("description").take(320), genreText).filter { it.isNotBlank() }.joinToString(" • "),
+                            language, "AniList", item.optString("id"))
                     }
                 }
                 "kitsu" -> {
-                    val root = JSONObject(requestKitsu("anime?filter%5Btext%5D=$q&page%5Blimit%5D=10"))
-                    val arr = root.optJSONArray("data") ?: continue
+                    val root = JSONObject(requestKitsu("anime?filter%5Btext%5D=$q&page%5Blimit%5D=20"))
+                    val arr = root.optJSONArray("data") ?: org.json.JSONArray()
                     for (i in 0 until arr.length()) {
-                        val attrs = arr.getJSONObject(i).optJSONObject("attributes") ?: continue
+                        val item = arr.optJSONObject(i) ?: continue
+                        val attrs = item.optJSONObject("attributes") ?: continue
                         val titles = attrs.optJSONObject("titles")
                         add(attrs.optString("canonicalTitle").ifBlank { titles?.optString("en").orEmpty() },
-                            "ANIME • KITSU", attrs.optString("startDate").take(4), attrs.optString("synopsis").take(240))
+                            "ANIME • KITSU", attrs.optString("startDate"), attrs.optString("synopsis").take(320),
+                            attrs.optString("originalLanguage"), "Kitsu", item.optString("id"))
                     }
                 }
             }
-        } catch (_: Exception) {
-            // One provider failing must not block results from the others.
-        }
+        } catch (_: Exception) { }
     }
-    val seen = mutableSetOf<String>()
-    results.filter { seen.add(it.title.trim().lowercase()) }.take(30)
+    val normalizedQuery = query.lowercase().replace(Regex("[^a-z0-9]"), "")
+    fun rank(film: Film): Int {
+        val title = film.title.lowercase().replace(Regex("[^a-z0-9]"), "")
+        val match = when { title == normalizedQuery -> 0; title.startsWith(normalizedQuery) -> 1; title.contains(normalizedQuery) -> 2; else -> 3 }
+        val sourceRank = when (film.source) { "TMDB" -> 0; "AniList", "Kitsu" -> 1; else -> 2 }
+        return match * 10 + sourceRank
+    }
+    val bestByTitle = linkedMapOf<String, Film>()
+    results.forEach { film ->
+        val key = film.title.lowercase().replace(Regex("[^a-z0-9]"), "")
+        val old = bestByTitle[key]
+        if (old == null || rank(film) < rank(old)) bestByTitle[key] = film
+    }
+    bestByTitle.values.sortedWith(compareBy<Film> { rank(it) }.thenByDescending { it.year.toIntOrNull() ?: 0 }.thenBy { it.title }).take(60)
 }
 
 @Composable
-fun ApiSearchPanel(query: String, searchType: String, searchYear: String, fg: Color) {
+fun ApiSearchPanel(query: String, searchType: String, searchYear: String, searchLanguage: String, fg: Color, openFilm: (Film) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
     val activeProfile = prefs.getString("active_profile", "Main Profile") ?: "Main Profile"
-    var results by remember(query, activeProfile) { mutableStateOf<List<Film>>(emptyList()) }
-    var loading by remember(query, activeProfile) { mutableStateOf(true) }
-    var attempted by remember(query, activeProfile) { mutableStateOf(false) }
-    LaunchedEffect(query, activeProfile) {
-        if (query.isBlank()) return@LaunchedEffect
-        delay(450)
+    var results by remember { mutableStateOf<List<Film>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("") }
+    LaunchedEffect(query, activeProfile, searchType, searchYear, searchLanguage) {
+        if (query.isBlank()) { results = emptyList(); loading = false; return@LaunchedEffect }
+        loading = true
+        errorMessage = ""
+        delay(400)
         val profileKey = activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
         val watched = prefs.getStringSet("watched_titles_" + profileKey, emptySet()) ?: emptySet()
         val hideWatched = prefs.getBoolean("hide_watched_content_" + profileKey, prefs.getBoolean("hide_watched_content", false))
         val ratingEnabled = prefs.getBoolean("rating_filter_enabled", false)
         val maxRating = prefs.getString("maximum_content_rating", "PG-13") ?: "PG-13"
         val ratingLevels = listOf("G", "PG", "PG-13", "16+", "18+")
-        results = searchMultiSource(context, query).filter { film ->
-            val ratingIndex = ratingLevels.indexOf(film.contentRating)
-            val maxIndex = ratingLevels.indexOf(maxRating)
-            val ratingMatches = !ratingEnabled || (ratingIndex >= 0 && maxIndex >= 0 && ratingIndex <= maxIndex)
-            val typeMatches = searchType == "All" ||
-                (searchType == "Movies" && film.type.startsWith("MOVIE")) ||
-                (searchType == "Series" && film.type.startsWith("SERIES")) ||
-                (searchType == "Anime" && film.type.startsWith("ANIME"))
-            (!hideWatched || film.title !in watched) && ratingMatches && typeMatches && (searchYear == "All years" || film.year == searchYear)
-        }
-        loading = false
-        attempted = true
+        try {
+            val fetched = searchMultiSource(context, query)
+            results = fetched.filter { film ->
+                val ratingIndex = ratingLevels.indexOf(film.contentRating)
+                val maxIndex = ratingLevels.indexOf(maxRating)
+                val ratingMatches = !ratingEnabled || (ratingIndex >= 0 && maxIndex >= 0 && ratingIndex <= maxIndex)
+                val typeMatches = searchType == "All" ||
+                    (searchType == "Movies" && film.type.startsWith("MOVIE")) ||
+                    (searchType == "Series" && film.type.startsWith("SERIES")) ||
+                    (searchType == "Anime" && film.type.startsWith("ANIME"))
+                val languageMatches = when (searchLanguage) {
+                    "English" -> film.language.equals("en", true) || film.language.equals("English", true)
+                    "Japanese" -> film.language.equals("ja", true) || film.language.equals("Japanese", true)
+                    "Korean" -> film.language.equals("ko", true) || film.language.equals("Korean", true)
+                    "Other" -> film.language.isNotBlank() && film.language.lowercase() !in listOf("en", "english", "ja", "japanese", "ko", "korean")
+                    else -> true
+                }
+                (!hideWatched || film.title !in watched) && ratingMatches && typeMatches &&
+                    (searchYear == "All years" || film.year == searchYear) && languageMatches
+            }
+        } catch (_: Exception) {
+            results = emptyList()
+            errorMessage = "Search temporarily unavailable. Check your connection and enabled API sources."
+        } finally { loading = false }
     }
     Column(Modifier.fillMaxWidth()) {
-        Text("LIVE CATALOGUE RESULTS", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+        Text("LIVE CATALOGUE RESULTS • \${results.size}", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 8.dp))
         when {
             loading -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), color = Rose, strokeWidth = 2.dp)
                 Text("  Searching connected sources…", color = Muted, fontSize = 11.sp)
             }
-            results.isEmpty() -> Text("No results from enabled sources. Check API Manager or try another title.", color = Muted, fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+            results.isEmpty() -> Text(errorMessage.ifBlank { "No matching results. Enable providers in Extensions & APIs or try another title." },
+                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
             else -> results.forEach { film ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp).background(Panel, RoundedCornerShape(13.dp)).padding(11.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
+                    .background(Panel, RoundedCornerShape(13.dp)).clickable { openFilm(film) }.padding(11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(film.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${film.type} • ${film.year}", color = Rose, fontSize = 9.sp)
+                        Text(listOf(film.type, film.year, film.language.takeIf { it.isNotBlank() }, film.source)
+                            .filter { !it.isNullOrBlank() }.joinToString(" • "), color = Rose, fontSize = 9.sp)
                         if (film.description.isNotBlank()) Text(film.description, color = Muted, fontSize = 10.sp, maxLines = 2)
                     }
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
             }
         }
