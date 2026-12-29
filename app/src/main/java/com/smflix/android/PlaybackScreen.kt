@@ -65,6 +65,7 @@ private data class PlayerTrackChoice(
 fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("smflix_playback", Context.MODE_PRIVATE) }
+    val appPrefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
     val selector = remember(context) { DefaultTrackSelector(context) }
     val player = remember(context) {
         ExoPlayer.Builder(context).setTrackSelector(selector).build().apply {
@@ -76,10 +77,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var error by remember(film) { mutableStateOf<String?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1f)) }
-    var quality by remember { mutableStateOf(prefs.getString("quality", "Auto") ?: "Auto") }
+    var quality by remember { mutableStateOf(appPrefs.getString("playback_quality", "Auto") ?: "Auto") }
     var aspect by remember { mutableStateOf(prefs.getString("aspect", "Fit") ?: "Fit") }
-    var subtitleSize by remember { mutableFloatStateOf(prefs.getFloat("subtitle_size", 18f)) }
-    var subtitleDelayMs by remember { mutableLongStateOf(prefs.getLong("subtitle_delay_ms", 0L)) }
+    var subtitleSize by remember { mutableFloatStateOf(when (appPrefs.getString("subtitle_size", "Medium")) { "Small" -> 14f; "Large" -> 22f; "Extra large" -> 26f; else -> 18f }) }
     var sleepMinutes by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<String?>(null) }
     var showStats by remember { mutableStateOf(false) }
@@ -91,8 +91,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var isPlaying by remember { mutableStateOf(false) }
     var tracks by remember { mutableStateOf<List<PlayerTrackChoice>>(emptyList()) }
     var gestureEnabled by remember { mutableStateOf(prefs.getBoolean("gestures", true)) }
-    var pipEnabled by remember { mutableStateOf(prefs.getBoolean("pip", true)) }
-    var backgroundAudio by remember { mutableStateOf(prefs.getBoolean("background_audio", false)) }
+    var pipEnabled by remember { mutableStateOf(appPrefs.getBoolean("picture_in_picture", true)) }
     var keepAwake by remember { mutableStateOf(prefs.getBoolean("keep_awake", true)) }
     var repeat by remember { mutableStateOf(prefs.getBoolean("loop_video", false)) }
 
@@ -199,7 +198,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         else activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    LaunchedEffect(quality) {
+    LaunchedEffect(quality, dataSaver) {
         val maxSize = when (quality) {
             "4K" -> 3840 to 2160
             "1080p" -> 1920 to 1080
@@ -210,7 +209,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         selector.parameters = selector.buildUponParameters()
             .setMaxVideoSize(maxSize.first, maxSize.second)
             .build()
-        prefs.edit().putString("quality", quality).apply()
+        appPrefs.edit().putString("playback_quality", quality).apply()
     }
 
     LaunchedEffect(speed) {
@@ -219,8 +218,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     }
 
     LaunchedEffect(aspect) { prefs.edit().putString("aspect", aspect).apply() }
-    LaunchedEffect(subtitleSize) { prefs.edit().putFloat("subtitle_size", subtitleSize).apply() }
-    LaunchedEffect(subtitleDelayMs) { prefs.edit().putLong("subtitle_delay_ms", subtitleDelayMs).apply() }
+    LaunchedEffect(subtitleSize) { prefs.edit().putFloat("subtitle_size", subtitleSize).apply(); appPrefs.edit().putString("subtitle_size", when { subtitleSize < 16f -> "Small"; subtitleSize < 20f -> "Medium"; subtitleSize < 24f -> "Large"; else -> "Extra large" }).apply() }
 
     val videoResizeMode = when (aspect) {
         "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -398,21 +396,14 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                             PlayerMenuRow("Sleep timer: ${if (sleepMinutes == 0) "Off" else "$sleepMinutes min"}") { menu = "sleep" }
                             PlayerMenuRow("Stats for Nerds: ${if (showStats) "On" else "Off"}") { showStats = !showStats; menu = null }
                             PlayerMenuRow("Double-tap gestures: ${if (gestureEnabled) "On" else "Off"}") { gestureEnabled = !gestureEnabled; prefs.edit().putBoolean("gestures", gestureEnabled).apply(); menu = null }
-                            PlayerMenuRow("Picture-in-Picture: ${if (pipEnabled) "On" else "Off"}") { pipEnabled = !pipEnabled; prefs.edit().putBoolean("pip", pipEnabled).apply(); menu = null }
-                            PlayerMenuRow("Background audio: ${if (backgroundAudio) "On" else "Off"}") { backgroundAudio = !backgroundAudio; prefs.edit().putBoolean("background_audio", backgroundAudio).apply(); menu = null }
+                            PlayerMenuRow("Picture-in-Picture: ${if (pipEnabled) "On" else "Off"}") { pipEnabled = !pipEnabled; appPrefs.edit().putBoolean("picture_in_picture", pipEnabled).apply(); menu = null }
                             PlayerMenuRow("Keep screen awake: ${if (keepAwake) "On" else "Off"}") { keepAwake = !keepAwake; prefs.edit().putBoolean("keep_awake", keepAwake).apply(); menu = null }
                             PlayerMenuRow("Repeat video: ${if (repeat) "On" else "Off"}") { repeat = !repeat; player.repeatMode = if (repeat) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF; prefs.edit().putBoolean("loop_video", repeat).apply(); menu = null }
-                            PlayerMenuRow("Subtitle delay: ${subtitleDelayMs} ms") { menu = "subtitle_delay" }
                         }
                     }
-                    if (currentMenu == "aspect") listOf("Fit", "Fill", "Zoom", "16:9", "4:3").forEach { value -> PlayerMenuRow(value, aspect == value) { aspect = value; menu = null } }
+                    if (currentMenu == "aspect") listOf("Fit", "Fill", "Zoom").forEach { value -> PlayerMenuRow(value, aspect == value) { aspect = value; menu = null } }
                     if (currentMenu == "sleep") listOf(0, 15, 30, 45, 60, 90).forEach { value -> PlayerMenuRow(if (value == 0) "Off" else "$value minutes", sleepMinutes == value) { sleepMinutes = value; menu = null } }
-                    if (currentMenu == "subtitle_delay") {
-                        Text("Adjust stored subtitle delay. Media3's built-in text renderer does not expose per-track timestamp offset; this value is saved but is not applied to playback yet.", color = PlayerMuted, fontSize = 10.sp)
-                        PlayerMenuRow("−250 ms") { subtitleDelayMs -= 250; menu = null }
-                        PlayerMenuRow("+250 ms") { subtitleDelayMs += 250; menu = null }
-                        PlayerMenuRow("Reset") { subtitleDelayMs = 0; menu = null }
-                    }
+
                 }
             },
             confirmButton = { TextButton(onClick = { menu = null }) { Text("Close", color = PlayerRose) } }
