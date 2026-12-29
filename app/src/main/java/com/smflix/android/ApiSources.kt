@@ -321,7 +321,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
 }
 
 @Composable
-fun ApiSearchPanel(query: String, fg: Color) {
+fun ApiSearchPanel(query: String, searchType: String, searchYear: String, fg: Color) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var results by remember(query) { mutableStateOf<List<Film>>(emptyList()) }
     var loading by remember(query) { mutableStateOf(true) }
@@ -329,7 +329,13 @@ fun ApiSearchPanel(query: String, fg: Color) {
     LaunchedEffect(query) {
         if (query.isBlank()) return@LaunchedEffect
         delay(450)
-        results = searchMultiSource(context, query)
+        results = searchMultiSource(context, query).filter { film ->
+            val typeMatches = searchType == "All" ||
+                (searchType == "Movies" && film.type.startsWith("MOVIE")) ||
+                (searchType == "Series" && film.type.startsWith("SERIES")) ||
+                (searchType == "Anime" && film.type.startsWith("ANIME"))
+            typeMatches && (searchYear == "All years" || film.year == searchYear)
+        }
         loading = false
         attempted = true
     }
