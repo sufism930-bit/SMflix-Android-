@@ -190,6 +190,68 @@ class HybridMediaProviderTest {
         )
     }
 
+    @Test fun sandboxIpcRoundTripsOnlyVersionedBoundedRequests() {
+        val request = SandboxIpcRequest(
+            requestId = 42L,
+            operation = SandboxIpcProtocol.OP_STREAMS,
+            pluginId = "sample.plugin",
+            pluginUrl = "https://plugins.example/provider.js",
+            script = "export default {}",
+            argumentsJson = """{"id":"tt123"}"""
+        )
+        val decoded = SandboxIpcProtocol.decodeRequest(SandboxIpcProtocol.encode(request))
+        assertEquals(request, decoded)
+    }
+
+    @Test fun sandboxIpcRejectsUnknownOperationsAndNonHttpsPluginUrls() {
+        val base = SandboxIpcRequest(
+            requestId = 7L,
+            operation = SandboxIpcProtocol.OP_CATALOG,
+            pluginId = "sample.plugin",
+            pluginUrl = "https://plugins.example/provider.js",
+            script = "export default {}",
+            argumentsJson = "{}"
+        )
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(operation = "arbitraryHostCall"))
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(pluginUrl = "http://plugins.example/provider.js"))
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(pluginUrl = "https://user:pass@plugins.example/provider.js"))
+        }.isSuccess)
+    }
+
+    @Test fun sandboxIpcRejectsOversizedScriptArgumentsAndResults() {
+        val base = SandboxIpcRequest(
+            requestId = 8L,
+            operation = SandboxIpcProtocol.OP_SEARCH,
+            pluginId = "sample.plugin",
+            pluginUrl = "https://plugins.example/provider.js",
+            script = "x",
+            argumentsJson = "{}"
+        )
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(script = "x".repeat(SandboxIpcProtocol.MAX_SCRIPT_CHARS + 1)))
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(argumentsJson = "x".repeat(SandboxIpcProtocol.MAX_ARGUMENTS_CHARS + 1)))
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(SandboxIpcResponse(
+                requestId = 8L,
+                ok = true,
+                resultJson = "x".repeat(SandboxIpcProtocol.MAX_RESULT_CHARS + 1)
+            ))
+        }.isSuccess)
+    }
+
+    @Test fun sandboxIpcRejectsProtocolVersionMismatch() {
+        val invalid = """{"version":99,"requestId":1,"operation":"catalog","pluginId":"p","pluginUrl":"https://plugins.example/p.js","script":"x","argumentsJson":"{}"}"""
+        assertFalse(runCatching { SandboxIpcProtocol.decodeRequest(invalid) }.isSuccess)
+    }
+
     @Test fun externalSubtitlesMustShareThePlaybackOrigin() {
         assertTrue(isSameOriginSubtitleUrl(
             "https://cdn.example/video.m3u8",
