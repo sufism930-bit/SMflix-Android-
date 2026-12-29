@@ -235,7 +235,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     if (!entry.optBoolean("enabled", true)) continue
                     val url = entry.optString("url").trim()
                     if (url.isBlank()) continue
-                    runCatching { ExtensionEngine.install(url); ExtensionEngine.setProvidersEnabledByUrl(url, true) }
+                    runCatching {
+                        val imported = ExtensionEngine.install(url)
+                        // Direct manifests may be enabled from the user's saved source list.
+                        // Repository children remain opt-in and are never bulk-enabled here.
+                        imported.filter { it.format == ExtensionEngine.Format.MANIFEST && it.repositoryUrl == null }
+                            .forEach { ExtensionEngine.setProviderEnabled(it.id, true) }
+                    }
                 }
                 val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
                 val lookupId = resolveExternalStreamLookupId(context, film)
