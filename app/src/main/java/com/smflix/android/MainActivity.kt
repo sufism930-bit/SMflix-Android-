@@ -1,6 +1,20 @@
 package com.smflix.android
 
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -487,6 +501,11 @@ private fun EmptyState(title: String, subtitle: String, fg: Color) {
 private fun SettingsScreen(fg: Color, dark: Boolean, setDark: (Boolean) -> Unit, autoplay: Boolean, setAutoplay: (Boolean) -> Unit,
                            hapticIntensity: String, setHapticIntensity: (String) -> Unit, refresh: String, setRefresh: (String) -> Unit,
                            logo: String, setLogo: (String) -> Unit, appVersion: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var apiToken by remember { mutableStateOf(ApiTokenVault.read(context)) }
+    var apiStatus by remember { mutableStateOf(if (apiToken.isNullOrBlank()) "No API token saved" else "Saved token found • not verified yet") }
+    var verifying by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
         item {
             Text("Settings", color = fg, fontSize = 27.sp, fontWeight = FontWeight.Black)
@@ -505,7 +524,144 @@ private fun SettingsScreen(fg: Color, dark: Boolean, setDark: (Boolean) -> Unit,
             SettingsHeading("FEEDBACK")
             SettingChoice("Haptic intensity", "Touch feedback preference", listOf("Off", "Light", "Strong"), hapticIntensity, setHapticIntensity, fg)
         }
+        item {
+            SettingsHeading("API CONFIGURATION")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(14.dp)) {
+                Text("TMDB Read Access Token", color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Add your own TMDB token to enable movie and series catalogue access.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
+                OutlinedTextField(
+                    value = apiToken ?: "",
+                    onValueChange = { apiToken = it; apiStatus = "Unsaved changes" },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Paste TMDB access token") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Rose, unfocusedBorderColor = Muted.copy(alpha = .45f),
+                        focusedLabelColor = Rose, cursorColor = Rose
+                    )
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val token = apiToken?.trim().orEmpty()
+                            if (token.isEmpty()) apiStatus = "Please enter a token first."
+                            else try {
+                                ApiTokenVault.save(context, token)
+                                apiToken = token
+                                apiStatus = "Token saved securely on this device."
+                            } catch (_: Exception) {
+                                apiStatus = "Could not securely save token on this device."
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)
+                    ) { Text("Save Token", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = {
+                            val token = apiToken?.trim().orEmpty()
+                            if (token.isEmpty()) apiStatus = "Please enter a token first."
+                            else {
+                                verifying = true
+                                apiStatus = "Checking TMDB connection…"
+                                scope.launch {
+                                    val result = verifyTmdbToken(token)
+                                    verifying = false
+                                    apiStatus = result
+                                    if (result.startsWith("Connected")) {
+                                        try { ApiTokenVault.save(context, token) } catch (_: Exception) {
+                                            apiStatus = "Connected, but token could not be saved securely."
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !verifying
+                    ) {
+                        if (verifying) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                        else Text("Verify", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        ApiTokenVault.clear(context)
+                        apiToken = ""
+                        apiStatus = "API token removed from this device."
+                    }) { Text("Remove token", color = Rose, fontSize = 10.sp) }
+                }
+                Text(apiStatus, color = if (apiStatus.startsWith("Connected") || apiStatus.startsWith("Token saved")) Rose else Muted,
+                    fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                Text("Your token is encrypted on this device. Never share it in chats or screenshots.", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
         item { SettingsHeading("ABOUT"); SettingInfo("App version", "$appVersion • Native Android", fg); SettingInfo("SMflix", "Your cinematic universe", fg) }
+    }
+}
+
+private suspend fun verifyTmdbToken(token: String): String = withContext(Dispatchers.IO) {
+    var connection: HttpURLConnection? = null
+    try {
+        connection = (URL("https://api.themoviedb.org/3/configuration").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 12000
+            readTimeout = 12000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/json")
+        }
+        when (connection.responseCode) {
+            200 -> "Connected • TMDB token is valid."
+            401, 403 -> "Invalid token or access denied. Check your TMDB Read Access Token."
+            429 -> "TMDB rate limit reached. Please try again later."
+            else -> "TMDB verification failed (HTTP ${connection.responseCode})."
+        }
+    } catch (_: Exception) {
+        "Could not reach TMDB. Check your internet connection and try again."
+    } finally {
+        connection?.disconnect()
+    }
+}
+
+private object ApiTokenVault {
+    private const val PREFS = "smflix_api_secure"
+    private const val TOKEN_KEY = "tmdb_token_encrypted"
+    private const val KEY_ALIAS = "smflix_tmdb_token_key"
+
+    private fun secretKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    fun save(context: android.content.Context, token: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString(TOKEN_KEY, encoded).apply()
+    }
+
+    fun read(context: android.content.Context): String? = try {
+        val encoded = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(TOKEN_KEY, null) ?: return null
+        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+        val iv = bytes.copyOfRange(0, 12)
+        val encrypted = bytes.copyOfRange(12, bytes.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    } catch (_: Exception) { null }
+
+    fun clear(context: android.content.Context) {
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().remove(TOKEN_KEY).apply()
     }
 }
 @Composable
