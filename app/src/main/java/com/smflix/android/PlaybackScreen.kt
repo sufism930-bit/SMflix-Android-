@@ -92,6 +92,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var tracks by remember { mutableStateOf<List<PlayerTrackChoice>>(emptyList()) }
     var gestureEnabled by remember { mutableStateOf(prefs.getBoolean("gestures", true)) }
     var pipEnabled by remember { mutableStateOf(appPrefs.getBoolean("picture_in_picture", true)) }
+    var resumeEnabled by remember { mutableStateOf(appPrefs.getBoolean("resume_position", true)) }
+    var dataSaver by remember { mutableStateOf(appPrefs.getBoolean("playback_data_saver", false)) }
     var keepAwake by remember { mutableStateOf(prefs.getBoolean("keep_awake", true)) }
     var repeat by remember { mutableStateOf(prefs.getBoolean("loop_video", false)) }
 
@@ -161,6 +163,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 }
                 val mediaSource = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory).createMediaSource(itemBuilder.build())
                 player.setMediaSource(mediaSource)
+                if (resumeEnabled) player.seekTo(appPrefs.getLong("resume_position_" + film.externalId, 0L))
                 player.prepare()
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
@@ -179,6 +182,11 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             position = player.currentPosition.coerceAtLeast(0L)
             duration = player.duration.takeIf { it > 0 } ?: 0L
             buffered = player.bufferedPosition.coerceAtLeast(0L)
+            if (resumeEnabled && position > 0L && player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+                appPrefs.edit().putLong("resume_position_" + film.externalId, position).apply()
+            } else if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                appPrefs.edit().remove("resume_position_" + film.externalId).apply()
+            }
             if (abStart >= 0 && abEnd > abStart && position >= abEnd) player.seekTo(abStart)
             delay(400)
         }
@@ -199,7 +207,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     }
 
     LaunchedEffect(quality, dataSaver) {
-        val maxSize = when (quality) {
+        val maxSize = if (dataSaver) 1280 to 720 else when (quality) {
             "4K" -> 3840 to 2160
             "1080p" -> 1920 to 1080
             "720p" -> 1280 to 720
@@ -387,6 +395,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         }
                         else -> {
                             PlayerMenuRow("Aspect ratio: $aspect") { menu = "aspect" }
+                            PlayerMenuRow("Resume position: ${if (resumeEnabled) "On" else "Off"}") { resumeEnabled = !resumeEnabled; appPrefs.edit().putBoolean("resume_position", resumeEnabled).apply(); menu = null }
+                            PlayerMenuRow("Data saver: ${if (dataSaver) "On" else "Off"}") { dataSaver = !dataSaver; appPrefs.edit().putBoolean("playback_data_saver", dataSaver).apply(); menu = null }
                             PlayerMenuRow("A–B repeat: set A / set B / clear") {
                                 if (abStart < 0L) { abStart = player.currentPosition; abEnd = -1L }
                                 else if (abEnd < 0L) abEnd = player.currentPosition
