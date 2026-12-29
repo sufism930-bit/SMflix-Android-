@@ -102,8 +102,9 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             ExtensionEngine.refreshRepository(sourceUrl) else ExtensionEngine.install(sourceUrl)
                         val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
                         if(active.isNotEmpty()) ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
-                        else error(if(installed.isEmpty())"No provider entries were installed from this source"
-                            else "Source indexed, but it contains no supported declarative manifest providers; executable packages remain quarantined.")
+                        else if(!(entry.optBoolean("trust_unverified",false) && ExtensionEngine.state().repositories.any{it.url==sourceUrl}))
+                            error(if(installed.isEmpty())"No provider entries were installed from this source"
+                                else "Repository indexed. Turn on Trust / Allow unverified packages to keep this index active; executable code remains quarantined.")
                     }.onFailure{ExtensionEngine.recordFailure(sourceUrl,it)}
                 }
             }
@@ -269,7 +270,8 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 val repository=engineState.repositories.firstOrNull{it.url==sourceUrl}
                 val repositoryPresent=repository!=null
                 val isSyncing=sourceUrl in syncingUrls
-                val sourceEnabled=item.optBoolean("enabled",false) && manifestProviders.any{it.enabled}
+                val sourceEnabled=item.optBoolean("enabled",false) &&
+                    (manifestProviders.any{it.enabled} || (repositoryPresent && item.optBoolean("trust_unverified",false)))
                 val caps=manifestProviders.flatMap{it.categories}.distinct().map{it.name}
                 val matches=filter=="All"||caps.any{it.equals(filter,true)}||item.optString("category").contains(filter,true)
                 if(matches) Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(12.dp)) {
@@ -300,18 +302,26 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                             ExtensionEngine.refreshRepository(sourceUrl) else ExtensionEngine.install(sourceUrl)
                                         val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
                                         if(active.isEmpty()) {
+                                            val indexed=ExtensionEngine.state().repositories.any{it.url==sourceUrl}
                                             val quarantined=installed.count{it.format!=ExtensionEngine.Format.MANIFEST}
-                                            error(if(quarantined>0)"Repository indexed, but all $quarantined package(s) are quarantined/unsupported; no declarative manifest provider can be enabled."
-                                                else "Repository sync completed but returned no installable manifest providers.")
+                                            check(indexed && item.optBoolean("trust_unverified",false)) {
+                                                if(quarantined>0) "Repository indexed with $quarantined unverified package(s). Enable Trust / Allow unverified packages to keep the index active."
+                                                else "Repository sync completed but returned no installable manifest providers."
+                                            }
+                                            0
+                                        } else {
+                                            val enabledCount=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                                            check(enabledCount>0){"Provider install completed but no linked manifest provider could be enabled."}
+                                            enabledCount
                                         }
-                                        val enabledCount=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
-                                        check(enabledCount>0){"Provider install completed but no linked manifest provider could be enabled."}
-                                        enabledCount
                                     }}
                                     result.onSuccess{count->
                                         sources=sources.toMutableList().also{it[i].put("enabled",true)};persist()
                                         refreshTick++
-                                        Toast.makeText(context,"Sync complete • $count provider(s) enabled",Toast.LENGTH_LONG).show()
+                                        val hasManifest=ExtensionEngine.state().providers.any{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
+                                        val note=if(hasManifest) "Sync complete • $count provider(s) enabled"
+                                            else "Repository trusted for indexing • unverified packages remain non-executable"
+                                        Toast.makeText(context,note,Toast.LENGTH_LONG).show()
                                     }.onFailure{failure->
                                         sources=sources.toMutableList().also{it[i].put("enabled",false)};persist()
                                         ExtensionEngine.recordFailure(sourceUrl,failure)
@@ -323,6 +333,20 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 Toast.makeText(context,"Turn Safe Mode OFF to sync online providers.",Toast.LENGTH_LONG).show()
                             }
                         })
+                    }
+                    if(repositoryPresent) {
+                        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().padding(top=6.dp)) {
+                            Column(Modifier.weight(1f).padding(end=8.dp)) {
+                                Text("Trust / Allow unverified packages",color=fg,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+                                Text("Allows repository indexing and manual checks only. JS / ZIP / CS3 code is never executed.",color=Color.LightGray,fontSize=9.sp)
+                            }
+                            Switch(checked=item.optBoolean("trust_unverified",false),onCheckedChange={trusted->
+                                sources=sources.toMutableList().also{it[i].put("trust_unverified",trusted);if(!trusted && manifestProviders.isEmpty())it[i].put("enabled",false)}
+                                persist()
+                                if(trusted) Toast.makeText(context,"Repository trust enabled • executable packages remain quarantined",Toast.LENGTH_LONG).show()
+                                refreshTick++
+                            })
+                        }
                     }
                     val h=UniversalProviderEngine.health(sourceUrl)
                     val successRate=if(h.total>0) (h.ok*100)/h.total else 0
