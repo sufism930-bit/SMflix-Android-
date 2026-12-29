@@ -386,37 +386,13 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
         }
         if (homeMode == "Explore") {
             item { SectionHeader("Smart Collections", "CURATED", fg) }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("4K Ultra HD", "Dual Audio", "Top Rated 9+", "Weekend Binge").forEach { name ->
-                        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).clickable { openCollection(name) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                            Text(name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
+            item { ExplorePosterStrip(listOf("4K Ultra HD", "Dual Audio", "Top Rated 9+", "Weekend Binge"), catalogue, fg, openCollection) }
             item { SectionHeader("Genres", "BROWSE", fg) }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Sci-Fi", "Thriller", "Romance").forEach { genre ->
-                        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).clickable { openCollection(genre) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                            Text(genre, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
+            item { ExplorePosterStrip(listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Sci-Fi", "Thriller", "Romance"), catalogue, fg, openCollection) }
             item { SectionHeader("Years", "BROWSE", fg) }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (2026 downTo 1980).forEach { year ->
-                        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).clickable { openCollection(if (category == "Anime") "$year Anime" else year.toString()) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                            Text(year.toString(), color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
+            item { ExplorePosterStrip((2026 downTo 1980).map { if (category == "Anime") "$it Anime" else it.toString() }, catalogue, fg, openCollection) }
             item { SectionHeader("Universes", "COLLECTIONS", fg) }
-            items(universes, key = { it }) { name -> FolderRow(name, "Films • Series • Related titles", fg) { openCollection(name) } }
+            items(universes, key = { it }) { name -> ExploreUniverseTile(name, catalogue, fg) { openCollection(name) } }
             item { SectionHeader("All Titles", "BROWSE", fg) }
             if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
             else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
@@ -517,7 +493,59 @@ private fun FolderTile(title: String, subtitle: String, fg: Color, click: () -> 
 }
 
 @Composable
+private fun ExplorePosterStrip(names: List<String>, catalogue: List<Film>, fg: Color, open: (String) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(names, key = { it }) { name ->
+            val year = Regex("(19|20)\\d{2}").find(name)?.value
+            val preview = when {
+                year != null -> catalogue.firstOrNull { it.year == year }
+                name in listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Sci-Fi", "Thriller", "Romance") ->
+                    catalogue.firstOrNull { it.type.contains(name, true) || it.description.contains(name, true) }
+                else -> catalogue.firstOrNull()
+            }
+            Column(Modifier.width(112.dp).clickable { open(name) }) {
+                Box(Modifier.fillMaxWidth().height(142.dp).clip(RoundedCornerShape(13.dp)).background(Panel)) {
+                    if (preview != null) FilmArtwork(preview, Modifier.fillMaxSize(), 13)
+                    else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Burgundy, Panel, Ink))), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.CollectionsBookmark, null, tint = Rose, modifier = Modifier.size(28.dp))
+                    }
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.78f)))))
+                    Text(name, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp), maxLines = 2)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreUniverseTile(name: String, catalogue: List<Film>, fg: Color, click: () -> Unit) {
+    val preview = catalogue.firstOrNull { it.title.contains(name.substringBefore(" "), true) } ?: catalogue.firstOrNull()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).clip(RoundedCornerShape(15.dp))
+        .background(Panel).clickable { click() }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(58.dp, 68.dp).clip(RoundedCornerShape(9.dp)).background(Brush.linearGradient(listOf(Burgundy, Panel, Ink)))) {
+            if (preview != null) FilmArtwork(preview, Modifier.fillMaxSize(), 9)
+            else Icon(Icons.Default.Folder, null, tint = Rose, modifier = Modifier.align(Alignment.Center))
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(name, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Films • Series • Related titles", color = Muted, fontSize = 10.sp)
+        }
+        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+    }
+}
+
+@Composable
 private fun CollectionScreen(name: String, fg: Color, back: () -> Unit, open: (Film) -> Unit) {
+    val context = LocalContext.current
+    val category = remember(name) { if (name.endsWith(" Anime")) "Anime" else "Cinema" }
+    var results by remember(name, category) { mutableStateOf<List<Film>>(emptyList()) }
+    var loading by remember(name, category) { mutableStateOf(true) }
+    LaunchedEffect(name, category) {
+        loading = true
+        results = loadExploreCollection(context, name, category)
+        loading = false
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -526,7 +554,9 @@ private fun CollectionScreen(name: String, fg: Color, back: () -> Unit, open: (F
             }
             Text("Explore stories from $name", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
-        items(films) { film ->
+        if (loading) item { Row(Modifier.fillMaxWidth().padding(30.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(color = Rose, strokeWidth = 2.dp) } }
+        else if (results.isEmpty()) item { EmptyState("No matching titles", "Connect the relevant catalogue source or try another collection.", fg) }
+        else items(results, key = { it.title + it.source }) { film ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Panel).clickable { open(film) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilmArtwork(film, Modifier.size(58.dp, 76.dp), 10)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
