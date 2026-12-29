@@ -134,12 +134,18 @@ object ExtensionEngine {
         log("INFO",id,"Manifest installed, version "+p.version); return p
     }
 
-    private fun installRepository(url:String,json:JSONObject):List<Provider>{
+    /** Returns the first supported repository entry array, including common nested data wrappers. */
+    internal fun repositoryEntries(json:JSONObject):JSONArray {
         val data=json.optJSONObject("data")
-        val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:
+        return json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:
             json.optJSONArray("extensions")?:json.optJSONArray("items")?:json.optJSONArray("sources")?:json.optJSONArray("packages")?:
             data?.optJSONArray("plugins")?:data?.optJSONArray("providers")?:data?.optJSONArray("addons")?:
-            data?.optJSONArray("extensions")?:data?.optJSONArray("items")?:data?.optJSONArray("packages")?:JSONArray()
+            data?.optJSONArray("extensions")?:data?.optJSONArray("items")?:data?.optJSONArray("sources")?:
+            data?.optJSONArray("packages")?:JSONArray()
+    }
+
+    private fun installRepository(url:String,json:JSONObject):List<Provider>{
+        val list=repositoryEntries(json)
         require(list.length()>0) {
             "Repository JSON has no provider entries. Expected plugins, providers, addons, extensions, items, sources or packages array."
         }
@@ -182,7 +188,11 @@ object ExtensionEngine {
                     "Repository package URLs cannot contain credential query parameters"
                 }
                 val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
-                seenIds.add(id)
+                if(!seenIds.add(id)) {
+                    failed++
+                    log("WARN",url,"Duplicate repository provider ID '$id' at entry #${i+1}; duplicate skipped")
+                    continue
+                }
                 val lower=resolved.substringBefore('?').lowercase()
                 val candidate:Provider = when {
                     lower.endsWith(".js")||lower.endsWith(".mjs") ->
@@ -259,7 +269,9 @@ object ExtensionEngine {
                 UniversalProviderEngine.record(url,false,null,reason)
             }
         }
-        synchronized(lock){providers.removeAll{it.repositoryUrl==url && it.id !in seenIds}}
+        // A partial refresh must not delete previously indexed providers whose entries failed.
+        // Prune stale children only after every entry was processed successfully.
+        if(failed==0) synchronized(lock){providers.removeAll{it.repositoryUrl==url && it.id !in seenIds}}
         val repositoryId=json.optString("id").ifBlank{"repository_"+url.hashCode().toUInt().toString(16)}
         val repository=Repository(repositoryId,json.optString("name").ifBlank{url.substringAfterLast('/')},
             url,json.optString("version","unknown"),list.length(),System.currentTimeMillis())
