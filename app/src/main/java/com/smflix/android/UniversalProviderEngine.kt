@@ -53,10 +53,12 @@ object UniversalProviderEngine {
         val out= mutableListOf<NormalizedStream>(); var title="Playlist item"
         text.lineSequence().map{it.trim()}.filter{it.isNotEmpty()}.forEach { line ->
             if(line.startsWith("#EXTINF",true)) title=line.substringAfter(',',"Playlist item").trim()
-            else if(!line.startsWith("#") && (line.startsWith("http",true) || line.startsWith("/"))) {
+            else if(!line.startsWith("#")) {
                 val resolved=runCatching{URL(URL(base),line).toString()}.getOrDefault(line)
-                out.add(NormalizedStream("Playlist",title,resolved,null,if(resolved.contains(".m3u8"))"HLS" else "MP4"))
-                title="Playlist item"
+                if(resolved.startsWith("http://",true)||resolved.startsWith("https://",true)) {
+                    out.add(NormalizedStream("Playlist",title,resolved,null,if(resolved.substringBefore('?').endsWith(".m3u8",true))"HLS" else "HTTP"))
+                    title="Playlist item"
+                }
             }
         }
         return out
