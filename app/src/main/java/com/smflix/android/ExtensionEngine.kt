@@ -95,6 +95,7 @@ object ExtensionEngine {
     private fun installRepository(url:String,json:JSONObject):List<Provider>{
         val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:json.optJSONArray("extensions")?:JSONArray()
         val added= mutableListOf<Provider>()
+        val seenIds= mutableSetOf<String>()
         for(i in 0 until list.length()){
             val entry=list.optJSONObject(i)?:continue
             val child=entry.optString("url").ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
@@ -102,17 +103,19 @@ object ExtensionEngine {
             val resolved=URL(URL(url),child).toString()
             validateRemoteUrl(resolved)
             val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
+            seenIds.add(id)
             val candidate=Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
                 if(resolved.endsWith(".js",true))Format.JS_QUARANTINED else Format.PACKAGE_QUARANTINED,
                 setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
             synchronized(lock){
                 val old=providers.firstOrNull{it.id==id}
-                if(old==null||compareVersions(candidate.version,old.version)>0){
+                if(old==null||compareVersions(candidate.version,old.version)>=0){
                     providers.removeAll{it.id==id};providers.add(candidate.copy(priority=providers.size))
                 }
             }
             added.add(candidate)
         }
+        synchronized(lock){providers.removeAll{it.repositoryUrl==url && it.id !in seenIds}}
         val repositoryId=json.optString("id").ifBlank{"repository_"+url.hashCode().toUInt().toString(16)}
         val repository=Repository(repositoryId,json.optString("name").ifBlank{url.substringAfterLast('/')},
             url,json.optString("version","unknown"),added.size,System.currentTimeMillis())
