@@ -1,0 +1,82 @@
+package com.smflix.android
+
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+internal object StreamInspector {
+    enum class Format { HLS, DASH, PROGRESSIVE }
+
+    data class Result(
+        val format: Format,
+        val httpStatus: Int,
+        val contentType: String,
+        val finalUrl: String
+    ) {
+        val formatLabel: String get() = when (format) {
+            Format.HLS -> "HLS"
+            Format.DASH -> "DASH"
+            Format.PROGRESSIVE -> "MP4 / Progressive"
+        }
+    }
+
+    fun inspect(url: String, headers: Map<String, String>): Result {
+        var current = URL(UniversalProviderEngine.validateRemoteUrl(url).toString())
+        repeat(6) { redirectCount ->
+            val connection = (current.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                requestMethod = "GET"
+                setRequestProperty("Range", "bytes=0-1023")
+                setRequestProperty("Accept", "*/*")
+                headers.forEach { (name, value) ->
+                    if (name.isNotBlank() && value.isNotBlank()) setRequestProperty(name, value)
+                }
+            }
+            try {
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                        ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
+                    if (redirectCount == 5) throw IllegalStateException("Too many stream redirects")
+                    val next = URL(current, location)
+                    current = URL(UniversalProviderEngine.validateRemoteUrl(next.toString()).toString())
+                    continue
+                }
+                val contentType = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
+                val body = runCatching {
+                    val input = if (status >= 400) connection.errorStream else connection.inputStream
+                    input?.use { stream -> ByteArray(1024).also { buffer ->
+                        val count = stream.read(buffer)
+                        if (count <= 0) byteArrayOf() else buffer.copyOf(count)
+                    } } ?: byteArrayOf()
+                }.getOrDefault(byteArrayOf())
+                val prefix = body.toString(Charsets.UTF_8).trimStart().take(256).lowercase(Locale.ROOT)
+                val format = detectFormat(current.toString(), contentType, prefix)
+                return Result(format, status, contentType.ifBlank { "unknown" }, current.toString())
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IllegalStateException("Too many stream redirects")
+    }
+
+    internal fun detectFormat(url: String, contentType: String, bodyPrefix: String = ""): Format {
+        val path = runCatching { URL(url).path.lowercase(Locale.ROOT) }
+            .getOrDefault(url.substringBefore('?').lowercase(Locale.ROOT))
+        val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        return when {
+            path.endsWith(".m3u8") ||
+                mime in setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl") ||
+                bodyPrefix.startsWith("#extm3u") -> Format.HLS
+            path.endsWith(".mpd") ||
+                mime == "application/dash+xml" ||
+                (bodyPrefix.startsWith("<") && bodyPrefix.contains("<mpd")) -> Format.DASH
+            else -> Format.PROGRESSIVE
+        }
+    }
+
+    fun diagnostic(streamName: String, result: Result): String =
+        "$streamName • HTTP ${result.httpStatus} • Content-Type: ${result.contentType} • ${result.formatLabel}"
+}
