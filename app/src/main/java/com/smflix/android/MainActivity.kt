@@ -56,13 +56,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-private val Ink = Color(0xFF050507)
-private val Panel = Color(0xFF151419)
-private val Muted = Color(0xFF9B969F)
-private val Rose = Color(0xFFF2A7B8)
-private val Burgundy = Color(0xFF7C1D34)
+val Ink = Color(0xFF050507)
+val Panel = Color(0xFF151419)
+val Muted = Color(0xFF9B969F)
+val Rose = Color(0xFFF2A7B8)
+val Burgundy = Color(0xFF7C1D34)
 
-private data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String)
+data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String)
 private val films = listOf(
     Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything."),
     Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost."),
@@ -324,10 +324,10 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 }
             }
         } else {
-            item { SectionHeader(if (query.isBlank()) "Continue Watching" else "Search Results", "VIEW ALL", fg) }
-            if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
-            else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
             if (query.isBlank()) {
+                item { SectionHeader("Continue Watching", "VIEW ALL", fg) }
+                if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
+                else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
                 item { SectionHeader("Trending Now", "EXPLORE", fg) }
                 item { FilmRow(films.reversed(), fg, openFilm, toggleSave, saved) }
                 if (category == "For You" || category == "Anime") {
@@ -348,6 +348,8 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 item { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     universes.take(5).forEach { FolderTile(it, "Collection", fg) { openCollection(it) } }
                 } }
+            } else {
+                item { ApiSearchPanel(query, fg) }
             }
         }
     }
@@ -524,77 +526,7 @@ private fun SettingsScreen(fg: Color, dark: Boolean, setDark: (Boolean) -> Unit,
             SettingsHeading("FEEDBACK")
             SettingChoice("Haptic intensity", "Touch feedback preference", listOf("Off", "Light", "Strong"), hapticIntensity, setHapticIntensity, fg)
         }
-        item {
-            SettingsHeading("API CONFIGURATION")
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(14.dp)) {
-                Text("TMDB Read Access Token", color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("Add your own TMDB token to enable movie and series catalogue access.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-                OutlinedTextField(
-                    value = apiToken ?: "",
-                    onValueChange = { apiToken = it; apiStatus = "Unsaved changes" },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Paste TMDB access token") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Rose, unfocusedBorderColor = Muted.copy(alpha = .45f),
-                        focusedLabelColor = Rose, cursorColor = Rose
-                    )
-                )
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            val token = apiToken?.trim().orEmpty()
-                            if (token.isEmpty()) apiStatus = "Please enter a token first."
-                            else try {
-                                ApiTokenVault.save(context, token)
-                                apiToken = token
-                                apiStatus = "Token saved securely on this device."
-                            } catch (_: Exception) {
-                                apiStatus = "Could not securely save token on this device."
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)
-                    ) { Text("Save Token", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                    OutlinedButton(
-                        onClick = {
-                            val token = apiToken?.trim().orEmpty()
-                            if (token.isEmpty()) apiStatus = "Please enter a token first."
-                            else {
-                                verifying = true
-                                apiStatus = "Checking TMDB connection…"
-                                scope.launch {
-                                    val result = verifyTmdbToken(token)
-                                    verifying = false
-                                    apiStatus = result
-                                    if (result.startsWith("Connected")) {
-                                        try { ApiTokenVault.save(context, token) } catch (_: Exception) {
-                                            apiStatus = "Connected, but token could not be saved securely."
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = !verifying
-                    ) {
-                        if (verifying) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                        else Text("Verify", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = {
-                        ApiTokenVault.clear(context)
-                        apiToken = ""
-                        apiStatus = "API token removed from this device."
-                    }) { Text("Remove token", color = Rose, fontSize = 10.sp) }
-                }
-                Text(apiStatus, color = if (apiStatus.startsWith("Connected") || apiStatus.startsWith("Token saved")) Rose else Muted,
-                    fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
-                Text("Your token is encrypted on this device. Never share it in chats or screenshots.", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
+        item { SettingsHeading("API CONFIGURATION"); ApiManagerSection(fg) }
         item { SettingsHeading("ABOUT"); SettingInfo("App version", "$appVersion • Native Android", fg); SettingInfo("SMflix", "Your cinematic universe", fg) }
     }
 }
