@@ -554,6 +554,54 @@ private fun saveHomeCatalogue(context: Context, category: String, films: List<Fi
     } catch (_: Exception) { }
 }
 
+private suspend fun loadManifestProviderFilms(category: String, query: String? = null): List<Film> {
+    val state = ExtensionEngine.state()
+    if (state.safeMode) return emptyList()
+    val mediaType = when (category) {
+        "Anime" -> "anime"
+        "Series" -> "series"
+        else -> "movie"
+    }
+    val providers = state.providers
+        .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST }
+        .sortedBy { it.priority }
+    return providers.flatMap { provider ->
+        runCatching {
+            kotlinx.coroutines.withTimeout(8_000L) {
+                val adapter = ManifestAdapter(provider, mediaType)
+                val items = if (query.isNullOrBlank()) {
+                    adapter.getCatalog(mediaType, "", 0)
+                } else {
+                    adapter.search(query.trim())
+                }
+                items.map { item ->
+                    val normalizedType = when {
+                        item.type.equals("series", true) || item.type.equals("tv", true) -> "SERIES • STREMIO"
+                        item.type.equals("anime", true) -> "ANIME • STREMIO"
+                        mediaType == "anime" -> "ANIME • STREMIO"
+                        mediaType == "series" -> "SERIES • STREMIO"
+                        else -> "MOVIE • STREMIO"
+                    }
+                    Film(
+                        title = item.title,
+                        type = normalizedType,
+                        year = item.year?.toString() ?: "—",
+                        tint = Color(0xFF354A5C),
+                        description = "Catalogue information from ${provider.name}.",
+                        contentRating = item.rating?.toString() ?: "NR",
+                        source = provider.name,
+                        externalId = item.id,
+                        posterUrl = item.poster.orEmpty()
+                    )
+                }
+            }
+        }.onFailure { error ->
+            UniversalProviderEngine.record(provider.id, false, null,
+                "Catalog integration failed: ${error.message ?: error.javaClass.simpleName}")
+        }.getOrDefault(emptyList())
+    }.distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(48)
+}
+
 suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = withContext(Dispatchers.IO) {
     val results = if (category == "Anime") {
         try {
@@ -623,7 +671,8 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
                 externalId=item.id,posterUrl=item.poster.orEmpty())
         }}.getOrDefault(emptyList())
     }
-    val unique = (results+restFilms).distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(60)
+    val manifestFilms = loadManifestProviderFilms(category)
+    val unique = (results+restFilms+manifestFilms).distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(60)
     if (unique.isNotEmpty()) saveHomeCatalogue(context, category, unique)
     unique
 }
@@ -632,13 +681,15 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
 suspend fun searchRestCatalogue(context: Context, query: String): List<Film> = withContext(Dispatchers.IO) {
     if(query.trim().length<2) return@withContext emptyList()
     val profile=context.getSharedPreferences("smflix_settings",Context.MODE_PRIVATE).getString("active_profile","Main Profile")?:"Main Profile"
-    ExtensionRestRuntime.configs(context,profile).filter{it.enabled}.flatMap { cfg ->
+    val restResults = ExtensionRestRuntime.configs(context,profile).filter{it.enabled}.flatMap { cfg ->
         runCatching { ExtensionRestRuntime.getCatalog(context,cfg,query,profile).map { item ->
             Film(item.title,item.type?.uppercase()?.let{if(it.contains("MOVIE")) "MOVIE • REST" else if(it.contains("ANIME")) "ANIME • REST" else "SERIES • REST"}?:"MOVIE • REST",
                 item.year?.toString()?:"—",Color(0xFF354A5C),"",item.rating?.toString()?:"NR",source=cfg.name,
                 externalId=item.id,posterUrl=item.poster.orEmpty())
         }}.getOrDefault(emptyList())
-    }.distinctBy{it.title.lowercase().replace(Regex("[^a-z0-9]"),"")}.take(48)
+    }
+    val manifestResults = loadManifestProviderFilms("Cinema", query)
+    (restResults + manifestResults).distinctBy{it.title.lowercase().replace(Regex("[^a-z0-9]"),"")}.take(48)
 }
 
 private data class PosterCacheEntry(val value: String?, val savedAt: Long)
