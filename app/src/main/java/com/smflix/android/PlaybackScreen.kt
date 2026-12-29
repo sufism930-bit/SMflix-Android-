@@ -419,6 +419,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         }
                         else -> {
                             PlayerMenuRow("Aspect ratio: $aspect") { menu = "aspect" }
+                            PlayerMenuRow("Subtitle size: ${subtitleSize.toInt()} sp") { menu = "subtitle_size" }
                             PlayerMenuRow("Resume position: ${if (resumeEnabled) "On" else "Off"}") { resumeEnabled = !resumeEnabled; appPrefs.edit().putBoolean("resume_position", resumeEnabled).apply(); menu = null }
                             PlayerMenuRow("Data saver: ${if (dataSaver) "On" else "Off"}") { dataSaver = !dataSaver; appPrefs.edit().putBoolean("playback_data_saver", dataSaver).apply(); menu = null }
                             PlayerMenuRow("A–B repeat: set A / set B / clear") {
@@ -436,6 +437,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         }
                     }
                     if (currentMenu == "aspect") listOf("Fit", "Fill", "Zoom").forEach { value -> PlayerMenuRow(value, aspect == value) { aspect = value; menu = null } }
+                    if (currentMenu == "subtitle_size") listOf(14f, 18f, 22f, 26f).forEach { value ->
+                        PlayerMenuRow("${value.toInt()} sp", subtitleSize == value) { subtitleSize = value; menu = null }
+                    }
                     if (currentMenu == "sleep") listOf(0, 15, 30, 45, 60, 90).forEach { value -> PlayerMenuRow(if (value == 0) "Off" else "$value minutes", sleepMinutes == value) { sleepMinutes = value; menu = null } }
 
                 }
