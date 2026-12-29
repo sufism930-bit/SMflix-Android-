@@ -159,7 +159,8 @@ object ExtensionRestRuntime {
         return (0 until array.length()).mapNotNull { index ->
             val obj = array.optJSONObject(index) ?: return@mapNotNull null
             val url = textAt(obj, config.streamUrlField)
-            if (url.isBlank() || runCatching { UniversalProviderEngine.validateRemoteUrl(url) }.isFailure) return@mapNotNull null
+            if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return@mapNotNull null
+            if (url.equals("kotlin.Unit", true) || runCatching { UniversalProviderEngine.validateRemoteUrl(url) }.isFailure) return@mapNotNull null
             val headers = runCatching { JSONObject(config.headersJson) }.getOrNull()
             val map = mutableMapOf<String, String>()
             headers?.keys()?.forEach { map[it] = headers.optString(it) }
@@ -177,7 +178,11 @@ object ExtensionRestRuntime {
                 textAt(obj, config.titleField).ifBlank { config.name },
                 url,
                 textAt(obj, config.qualityField).ifBlank { null },
-                if (url.substringBefore('?').endsWith(".m3u8", true)) "HLS" else "HTTP",
+                when {
+                    url.substringBefore('?').endsWith(".mpd", true) -> "DASH"
+                    url.substringBefore('?').endsWith(".m3u8", true) -> "HLS"
+                    else -> "HTTP"
+                },
                 map,subtitles
             )
         }
