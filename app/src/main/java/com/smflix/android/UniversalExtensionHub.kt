@@ -44,6 +44,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var error by remember{mutableStateOf<String?>(null)}
     var filter by remember{mutableStateOf("All")}
     var safe by remember{mutableStateOf(prefs.getBoolean("addons_safe_mode",true))}
+    var tracking by remember{mutableStateOf(prefs.getBoolean("addons_tracking_enabled",true))}
     val sourcePrefsKey=remember(profile) { if(profile=="Main Profile") "smflix_addons" else "smflix_addons_profile_"+profile.lowercase().replace(Regex("[^a-z0-9]+"),"_") }
     var sources by remember(profile){mutableStateOf(loadHubSources(prefs,sourcePrefsKey))}
     var restName by remember{mutableStateOf("")}
@@ -83,6 +84,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             titleField=restTitleField,posterField=restPosterField,typeField=restTypeField,yearField=restYearField,ratingField=restRatingField,genreField=restGenreField,streamUrlField=restStreamField,headersJson=restHeaders)
     }
     LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
+    LaunchedEffect(tracking){UniversalProviderEngine.setDiagnosticsEnabled(tracking)}
     LaunchedEffect(profile,safe) {
         ExtensionEngine.deactivateAllProviders()
         val profileSources=sources.toList()
@@ -368,6 +370,19 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         Switch(safe,onCheckedChange = {safe=it;prefs.edit().putBoolean("addons_safe_mode",it).apply();ExtensionEngine.setSafeMode(it)})
                     }
                     Text("Remote executable packages remain quarantined. Network requests use an 8-second timeout and reject private/local hosts.",color=Color.LightGray,fontSize=10.sp)
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(13.dp)) {
+                    Text("TRACKING & PRIVACY",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Local provider diagnostics",color=fg,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+                            Text("Health, latency and errors stay on this device; no analytics are uploaded.",color=Color.LightGray,fontSize=10.sp)
+                        }
+                        Switch(tracking,onCheckedChange={tracking=it;prefs.edit().putBoolean("addons_tracking_enabled",it).apply();UniversalProviderEngine.setDiagnosticsEnabled(it)})
+                    }
+                    TextButton(onClick={UniversalProviderEngine.clearDiagnostics();refreshTick++}){Text("Clear local diagnostics",color=HubCoral)}
                 }
             }
             item { Text("API MANAGER",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold);ApiManagerSection(fg) }
