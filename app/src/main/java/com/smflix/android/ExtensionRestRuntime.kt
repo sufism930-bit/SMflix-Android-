@@ -236,7 +236,9 @@ object ExtensionRestRuntime {
                 val code = connection.responseCode
                 if (code in 300..399) {
                     require(hop < 3) { "Too many redirects" }
-                    current = URL(parsed, connection.getHeaderField("Location") ?: error("Redirect has no Location")).toString()
+                    val redirect = URL(parsed, connection.getHeaderField("Location") ?: error("Redirect has no Location"))
+                    require(redirect.host.equals(parsed.host,true)) { "Cross-host redirects are blocked for credential safety" }
+                    current = redirect.toString()
                     return@repeat
                 }
                 require(code in 200..299) { "HTTP $code" }
