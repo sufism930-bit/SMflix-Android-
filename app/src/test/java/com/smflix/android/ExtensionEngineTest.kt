@@ -76,5 +76,14 @@ class ExtensionEngineTest {
         assertEquals("keep-secret", ExtensionEngine.state().apis.first { it.id == "omdb" }.key)
     }
 
+    @Test
+    fun privateNetworkManifestUrlsAreRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ExtensionEngine.install("http://127.0.0.1/manifest.json")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ExtensionEngine.install("http://192.168.1.10/manifest.json")
+        }
+    }
 }
 }
