@@ -31,6 +31,8 @@ jobs:
           java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+      - name: Run JVM unit tests
+        run: gradle :app:testDebugUnitTest
       - name: Build debug APK (validation only)
         run: gradle :app:assembleDebug
 
