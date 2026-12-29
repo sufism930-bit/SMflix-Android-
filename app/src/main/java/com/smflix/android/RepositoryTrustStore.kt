@@ -39,7 +39,7 @@ object RepositoryTrustStore {
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(key(repositoryUrl = entry.repositoryUrl ?: error("Missing repository URL"), providerId), allowed)
+            .putBoolean(key(repositoryUrl = entry.repositoryUrl ?: error("Missing repository URL"), providerId = providerId), allowed)
             .apply()
         ExtensionEngine.setProviderEnabled(providerId, allowed)
     }
