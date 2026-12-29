@@ -195,8 +195,13 @@ object ExtensionEngine {
             try{
                 val start=System.nanoTime();val value=call(p);val elapsed=(System.nanoTime()-start)/1_000_000
                 setHealth(p.id,if(value==null)Health.OFFLINE else Health.ONLINE,elapsed)
+                UniversalProviderEngine.record(p.repositoryUrl?:p.url,value!=null,elapsed,if(value==null)"Empty provider response" else "")
                 if(value!=null)return value
-            }catch(e:Exception){setHealth(p.id,Health.OFFLINE,null);log("ERROR",p.id,e.message?:"Provider failed")}
+            }catch(e:Exception){
+                setHealth(p.id,Health.OFFLINE,null)
+                UniversalProviderEngine.record(p.repositoryUrl?:p.url,false,null,e.message?:"Provider failed")
+                log("ERROR",p.id,e.message?:"Provider failed")
+            }
         }
         return null
     }
