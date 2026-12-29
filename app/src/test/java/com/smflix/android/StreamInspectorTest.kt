@@ -51,6 +51,13 @@ class StreamInspectorTest {
             StreamInspector.detectFormat("https://cdn.example/manifest.mpd", "application/dash+xml", hint = "MP4"))
     }
 
+    @Test fun detectsHtmlLandingPagesEvenWhenContentTypeIsIncorrect() {
+        assertEquals(true, StreamInspector.looksLikeHtml("<!doctype html><html><body>Access denied</body></html>"))
+        assertEquals(true, StreamInspector.looksLikeHtml("  <html><head></head><body>Not found</body></html>"))
+        assertEquals(false, StreamInspector.looksLikeHtml("#EXTM3U\\n#EXT-X-VERSION:3"))
+        assertEquals(false, StreamInspector.looksLikeHtml("<MPD xmlns=\\\"urn:mpeg:dash:schema:mpd:2011\\\"></MPD>"))
+    }
+
     @Test fun mimeTypeWinsOverIncorrectProviderHint() {
         assertEquals(StreamInspector.Format.PROGRESSIVE,
             StreamInspector.detectFormat("https://cdn.example/movie.mp4", "video/mp4", hint = "HLS"))

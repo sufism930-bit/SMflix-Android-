@@ -251,19 +251,57 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         ExtensionEngine.Category.STREAMS in it.categories }
                     .map { ManifestAdapter(it, type) }
                 val manifestStream = if (providerSnapshot.safeMode) null else {
-                    MediaProviderRouter({ manifestProviders }).firstSuccessful("streams") { provider ->
-                        provider.getStreams(lookupId).firstOrNull()?.let { normalized ->
-                            val streamType = when (normalized.mimeType) {
-                                StreamMime.DASH -> "DASH"
-                                StreamMime.HLS -> "HLS"
-                                else -> "MP4"
+                    MediaProviderRouter({ manifestProviders }).firstSuccessful("playable streams") { provider ->
+                        val candidates = provider.getStreams(lookupId)
+                        var lastFailure: Exception? = null
+                        var playable: ExtensionEngine.StreamSource? = null
+                        for (normalized in candidates) {
+                            try {
+                                val safeUrl = normalized.validatedUrl()
+                                val streamType = when (normalized.mimeType) {
+                                    StreamMime.DASH -> "DASH"
+                                    StreamMime.HLS -> "HLS"
+                                    StreamMime.MATROSKA -> "MKV"
+                                    StreamMime.MP4 -> "MP4"
+                                    else -> "HTTP"
+                                }
+                                val candidate = ExtensionEngine.StreamSource(
+                                    normalized.name, normalized.name, safeUrl, null, streamType,
+                                    normalized.headers,
+                                    normalized.subtitles.map {
+                                        ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
+                                    }
+                                )
+                                // Probe candidates before accepting a provider so HTTP errors or
+                                // HTML landing pages trigger fallback to the next stream/provider.
+                                val probe = StreamInspector.inspect(
+                                    safeUrl,
+                                    normalized.headers,
+                                    "$streamType $safeUrl",
+                                    connectTimeoutMs = 3_000,
+                                    readTimeoutMs = 3_000,
+                                    maxRedirects = 2
+                                )
+                                if (probe.httpStatus !in 200..299) {
+                                    throw IllegalStateException("HTTP ${probe.httpStatus}: stream probe failed")
+                                }
+                                if (probe.isHtml || probe.contentType.equals("text/html", true) ||
+                                    probe.contentType.equals("application/xhtml+xml", true)) {
+                                    throw IllegalStateException("HTTP ${probe.httpStatus}: provider returned an HTML page, not media")
+                                }
+                                playable = candidate
+                                break
+                            } catch (failure: Exception) {
+                                lastFailure = failure
                             }
-                            ExtensionEngine.StreamSource(
-                                normalized.name, normalized.name, normalized.validatedUrl(), null, streamType,
-                                normalized.headers,
-                                normalized.subtitles.map { ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label) }
+                        }
+                        if (playable == null && lastFailure != null) {
+                            throw IllegalStateException(
+                                "Provider ${provider.displayName} returned no playable stream: ${lastFailure.message}",
+                                lastFailure
                             )
                         }
+                        playable
                     }
                 }
                 manifestStream ?: ExtensionRestRuntime.configs(context,activeProfile).asSequence().filter{it.enabled}.mapNotNull { cfg ->
@@ -310,7 +348,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 if (inspection.httpStatus !in 200..299) {
                     throw IllegalStateException("$playbackDiagnostic • server did not return a successful response")
                 }
-                if (inspection.contentType.equals("text/html", true) ||
+                if (inspection.isHtml || inspection.contentType.equals("text/html", true) ||
                     inspection.contentType.equals("application/xhtml+xml", true)) {
                     throw IllegalStateException("$playbackDiagnostic • server returned a web page instead of a media stream")
                 }

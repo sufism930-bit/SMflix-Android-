@@ -11,7 +11,8 @@ internal object StreamInspector {
         val format: Format,
         val httpStatus: Int,
         val contentType: String,
-        val finalUrl: String
+        val finalUrl: String,
+        val isHtml: Boolean = false
     ) {
         val formatLabel: String get() = when (format) {
             Format.HLS -> "HLS"
@@ -20,14 +21,22 @@ internal object StreamInspector {
         }
     }
 
-    fun inspect(url: String, headers: Map<String, String>, hint: String = ""): Result {
+    fun inspect(
+        url: String,
+        headers: Map<String, String>,
+        hint: String = "",
+        connectTimeoutMs: Int = 10_000,
+        readTimeoutMs: Int = 10_000,
+        maxRedirects: Int = 5
+    ): Result {
+        require(connectTimeoutMs > 0 && readTimeoutMs > 0 && maxRedirects >= 0)
         var current = URL(UniversalProviderEngine.validateRemoteUrl(url).toString())
         var redirectCount = 0
-        while (redirectCount <= 5) {
+        while (redirectCount <= maxRedirects) {
             val connection = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = 10_000
-                readTimeout = 10_000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 requestMethod = "GET"
                 setRequestProperty("Range", "bytes=0-1023")
                 setRequestProperty("Accept", "*/*")
@@ -40,7 +49,7 @@ internal object StreamInspector {
                 if (status in 300..399) {
                     val location = connection.getHeaderField("Location")
                         ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
-                    if (redirectCount == 5) throw IllegalStateException("Too many stream redirects")
+                    if (redirectCount == maxRedirects) throw IllegalStateException("Too many stream redirects")
                     val next = URL(current, location)
                     current = URL(UniversalProviderEngine.validateRemoteUrl(next.toString()).toString())
                     redirectCount++
@@ -56,12 +65,25 @@ internal object StreamInspector {
                 }.getOrDefault(byteArrayOf())
                 val prefix = body.toString(Charsets.UTF_8).trimStart().take(256).lowercase(Locale.ROOT)
                 val format = detectFormat(current.toString(), contentType, prefix, hint)
-                return Result(format, status, contentType.ifBlank { "unknown" }, current.toString())
+                return Result(
+                    format,
+                    status,
+                    contentType.ifBlank { "unknown" },
+                    current.toString(),
+                    looksLikeHtml(prefix)
+                )
             } finally {
                 connection.disconnect()
             }
         }
         throw IllegalStateException("Too many stream redirects")
+    }
+
+    internal fun looksLikeHtml(bodyPrefix: String): Boolean {
+        val body = bodyPrefix.trimStart().lowercase(Locale.ROOT)
+        return body.startsWith("<!doctype html") || body.startsWith("<html") ||
+            (body.startsWith("<head") && body.contains("</head>")) ||
+            (body.startsWith("<body") && body.contains("</body>"))
     }
 
     internal fun detectFormat(url: String, contentType: String, bodyPrefix: String = "", hint: String = ""): Format {
