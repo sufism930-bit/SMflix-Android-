@@ -12,8 +12,8 @@ android {
         applicationId = "com.myapp.streamingapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 479
-        versionName = "1.0.479"
+        versionCode = 480
+        versionName = "1.0.480"
     }
 
     signingConfigs {
