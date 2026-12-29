@@ -316,9 +316,12 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                         }
                                     }}
                                     result.onSuccess{count->
-                                        sources=sources.toMutableList().also{it[i].put("enabled",true)};persist()
-                                        refreshTick++
                                         val hasManifest=ExtensionEngine.state().providers.any{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
+                                        sources=sources.toMutableList().also{
+                                            it[i].put("enabled",true)
+                                            if(hasManifest) it[i].put("category","MANIFEST")
+                                        };persist()
+                                        refreshTick++
                                         val note=if(hasManifest) "Sync complete • $count provider(s) enabled"
                                             else "Repository trusted for indexing • unverified packages remain non-executable"
                                         Toast.makeText(context,note,Toast.LENGTH_LONG).show()
@@ -371,6 +374,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 result.onSuccess{installed->
                                     val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
                                     if(item.optBoolean("enabled",false)&&active.isNotEmpty()) ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                                    if(active.isNotEmpty()) {
+                                        sources=sources.toMutableList().also{it[i].put("category","MANIFEST")}
+                                        persist()
+                                    }
                                     val after=active.maxByOrNull{it.version}?.version?:"—"
                                     Toast.makeText(context,"Refreshed • v$before → v$after • ${active.size} manifest provider(s)",Toast.LENGTH_LONG).show()
                                 }.onFailure{failure->
