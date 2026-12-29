@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +64,7 @@ val Muted = Color(0xFF9B969F)
 val Rose = Color(0xFFF2A7B8)
 val Burgundy = Color(0xFF7C1D34)
 
-data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR", val language: String = "", val source: String = "", val externalId: String = "")
+data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR", val language: String = "", val source: String = "", val externalId: String = "", val posterUrl: String = "")
 private val films = listOf(
     Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything.", "PG-13"),
     Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost.", "16+"),
@@ -714,6 +716,18 @@ private fun SettingInfo(title: String, value: String, fg: Color) {
 }
 
 @Composable
+private fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
+    Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Brush.linearGradient(listOf(film.tint, Panel, Ink))), contentAlignment = Alignment.Center) {
+        if (film.posterUrl.isNotBlank()) {
+            AsyncImage(model = film.posterUrl, contentDescription = film.title, modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop)
+        } else {
+            Text("SM", color = Color.White.copy(.18f), fontSize = 34.sp, fontWeight = FontWeight.Black)
+        }
+    }
+}
+
+@Composable
 private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
         item {
@@ -721,23 +735,43 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                 Icon(Icons.Default.ArrowBack, "Back", tint = Rose, modifier = Modifier.clickable { back() })
                 Text("DETAILS", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.padding(start = 12.dp))
             }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(310.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(film.tint, Panel, Ink))), contentAlignment = Alignment.Center) {
-                Text("SM", color = Color.White.copy(.18f), fontSize = 90.sp, fontWeight = FontWeight.Black)
-            }
+            FilmArtwork(film, Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(310.dp), 24)
             Text(film.title, color = fg, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 20.dp, top = 18.dp))
-            Text(film.type + " • " + film.year, color = Rose, fontSize = 10.sp, modifier = Modifier.padding(start = 20.dp, top = 5.dp))
-            Text(film.description, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.clip(CircleShape).background(Rose).clickable { }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PlayArrow, null, tint = Ink); Text("  Play", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                OutlinedButton(onClick = save, shape = CircleShape) {
-                    Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
-                    Text(if (isSaved) " Saved" else " Watchlist", color = fg)
-                }
-                OutlinedButton(onClick = markWatched, enabled = !isWatched, shape = CircleShape) {
-                    Icon(Icons.Default.CheckCircle, null, tint = Rose)
-                    Text(if (isWatched) " Watched" else " Mark watched", color = fg)
+            Text(film.type + " • " + film.source.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty() + film.year, color = Rose, fontSize = 10.sp, modifier = Modifier.padding(start = 20.dp, top = 5.dp))
+            Text(film.description, color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                if (maxWidth < 390.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Button(onClick = { }, modifier = Modifier.weight(0.85f).height(52.dp), shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                                Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("Play", maxLines = 1)
+                            }
+                            OutlinedButton(onClick = save, modifier = Modifier.weight(1.15f).height(52.dp), shape = CircleShape) {
+                                Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
+                                Spacer(Modifier.width(5.dp)); Text(if (isSaved) "Saved" else "Watchlist", color = fg, maxLines = 1)
+                            }
+                        }
+                        OutlinedButton(onClick = markWatched, enabled = !isWatched, modifier = Modifier.fillMaxWidth().height(48.dp), shape = CircleShape) {
+                            Icon(Icons.Default.CheckCircle, null, tint = Rose)
+                            Spacer(Modifier.width(7.dp)); Text(if (isWatched) "Watched" else "Mark as watched", color = fg, maxLines = 1)
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { }, modifier = Modifier.weight(0.9f).height(50.dp), shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                            Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(3.dp)); Text("Play", maxLines = 1)
+                        }
+                        OutlinedButton(onClick = save, modifier = Modifier.weight(1.15f).height(50.dp), shape = CircleShape) {
+                            Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
+                            Spacer(Modifier.width(3.dp)); Text(if (isSaved) "Saved" else "Watchlist", color = fg, maxLines = 1)
+                        }
+                        OutlinedButton(onClick = markWatched, enabled = !isWatched, modifier = Modifier.weight(1.25f).height(50.dp), shape = CircleShape) {
+                            Icon(Icons.Default.CheckCircle, null, tint = Rose)
+                            Spacer(Modifier.width(3.dp)); Text(if (isWatched) "Watched" else "Mark watched", color = fg, maxLines = 1)
+                        }
+                    }
                 }
             }
             SectionHeader("About this title", "INFO", fg)
