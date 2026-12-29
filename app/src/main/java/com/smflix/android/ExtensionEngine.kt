@@ -114,7 +114,8 @@ object ExtensionEngine {
                 val manifestJson=fetchJson(resolved)
                 if(manifestJson.has("resources")||(manifestJson.has("id")&&manifestJson.has("version")&&manifestJson.has("types"))){
                     val installed=installManifest(resolved,manifestJson,url)
-                    installed.copy(id=id.ifBlank{installed.id},name=entry.optString("name").ifBlank{installed.name},
+                    if(installed.id!=id) synchronized(lock){providers.removeAll{it.id==installed.id}}
+                    installed.copy(id=id,name=entry.optString("name").ifBlank{installed.name},
                         version=entry.optString("version").ifBlank{installed.version},repositoryUrl=url,repoEntry=entry)
                 }else Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
                     Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
