@@ -143,12 +143,24 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             }}
             result.onSuccess{backup->
                 runCatching {
-                    ExtensionEngine.importBackup(backup.optJSONObject("engine")?:backup)
+                    val engineBackup=backup.optJSONObject("engine")?:backup
+                    ExtensionEngine.importBackup(engineBackup)
+                    val restoredSafe=engineBackup.optBoolean("safeMode",true)
+                    safe=restoredSafe
+                    prefs.edit().putBoolean("addons_safe_mode",restoredSafe).apply()
                     val imported=backup.optJSONArray("hubSources")
                     if(imported!=null) sources=(0 until imported.length()).mapNotNull{imported.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
                     persist()
                     backup.optJSONArray("restProviders")?.let{ExtensionRestRuntime.importConfigs(context,it,profile)}
-                    restConfigs=ExtensionRestRuntime.configs(context,profile);refresh()
+                    restConfigs=ExtensionRestRuntime.configs(context,profile)
+                    ExtensionEngine.deactivateAllProviders()
+                    if(!restoredSafe) withContext(Dispatchers.IO) {
+                        sources.filter{it.optBoolean("enabled",true)}.forEach { entry ->
+                            val sourceUrl=entry.optString("url").trim()
+                            if(sourceUrl.isNotBlank()) runCatching { ExtensionEngine.install(sourceUrl);ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true) }
+                        }
+                    }
+                    refresh()
                 }.onSuccess{Toast.makeText(context,"Backup restored • secrets stay on this device",Toast.LENGTH_LONG).show()}
                     .onFailure{Toast.makeText(context,"Restore failed: ${it.message}",Toast.LENGTH_LONG).show()}
             }.onFailure{Toast.makeText(context,"Import failed: ${it.message}",Toast.LENGTH_LONG).show()}
