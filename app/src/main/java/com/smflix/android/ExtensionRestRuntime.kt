@@ -226,9 +226,9 @@ object ExtensionRestRuntime {
         val scopeKey=profile+"::"+config.id
         val started=System.nanoTime()
         return try {
-            val result=JSONObject(fetch(full, headers).let { body ->
-                if (body.trimStart().startsWith("[")) JSONObject("{}").put("items", JSONArray(body)) else body
-            })
+            val result=fetch(full, headers).let { body ->
+                if (body.trimStart().startsWith("[")) JSONObject("{}").put("items", JSONArray(body)) else JSONObject(body)
+            }
             consecutiveFailures[scopeKey]=0
             UniversalProviderEngine.record("rest:"+config.id,true,(System.nanoTime()-started)/1_000_000)
             result
