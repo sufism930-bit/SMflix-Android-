@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -481,7 +482,7 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
             val endpoints = listOf("movie" to "https://api.themoviedb.org/3/trending/movie/week",
                 "tv" to "https://api.themoviedb.org/3/trending/tv/week")
             val jobs = endpoints.map { (kind, endpoint) ->
-                kotlinx.coroutines.async(Dispatchers.IO) {
+                async(Dispatchers.IO) {
                     try {
                         val raw = try { requestApi(endpoint, headers = auth) }
                             catch (_: Exception) { requestApi("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
