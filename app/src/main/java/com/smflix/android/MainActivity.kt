@@ -34,6 +34,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +79,24 @@ private fun SMflixApp(appVersion: String) {
     var selected by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    val recentSearches = remember(settingsPrefs) {
+        mutableStateListOf<String>().apply {
+            addAll((settingsPrefs.getString("recent_searches", "") ?: "").split("\\n").filter { it.isNotBlank() }.take(8))
+        }
+    }
+    val recordSearch: (String) -> Unit = { raw ->
+        val term = raw.trim()
+        if (term.isNotEmpty()) {
+            recentSearches.removeAll { it.equals(term, ignoreCase = true) }
+            recentSearches.add(0, term)
+            while (recentSearches.size > 8) recentSearches.removeAt(recentSearches.lastIndex)
+            settingsPrefs.edit().putString("recent_searches", recentSearches.joinToString("\\n")).apply()
+        }
+    }
+    val clearRecentSearches: () -> Unit = {
+        recentSearches.clear()
+        settingsPrefs.edit().remove("recent_searches").apply()
+    }
     var dark by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("dark_appearance", true)) }
     var autoplay by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("hero_autoplay", true)) }
     var hapticIntensity by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("haptic_intensity", "Strong") ?: "Strong") }
@@ -138,7 +159,7 @@ private fun SMflixApp(appVersion: String) {
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }, removeSaved)
                             dest.first == "Settings" -> SettingsScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion)
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
-                                { selected = it }, { collection = it }, toggleSaved, saved.toList())
+                                { selected = it }, { collection = it }, toggleSaved, saved.toList(), recentSearches.toList(), recordSearch, clearRecentSearches)
                         }
                     }
                     if (selected == null && collection == null) BottomNavigation(tab, fg) { tab = it; category = "For You" }
@@ -151,7 +172,7 @@ private fun SMflixApp(appVersion: String) {
 @Composable
 private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeMode: String, setHomeMode: (String) -> Unit, query: String, setQuery: (String) -> Unit,
                        hero: Int, setHero: (Int) -> Unit, openFilm: (Film) -> Unit, openCollection: (String) -> Unit,
-                       toggleSave: (Film) -> Unit, saved: List<Film>) {
+                       toggleSave: (Film) -> Unit, saved: List<Film>, recentSearches: List<String>, onSearchSubmit: (String) -> Unit, clearRecentSearches: () -> Unit) {
     val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
     var searchType by remember { mutableStateOf("All") }
     var searchYear by remember { mutableStateOf("All years") }
@@ -192,9 +213,29 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Search, null, tint = Muted)
                 Spacer(Modifier.width(10.dp))
-                BasicTextField(query, setQuery, Modifier.weight(1f), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontSize = 14.sp),
+                BasicTextField(query, setQuery, Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit(query) }), textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontSize = 14.sp),
                     decorationBox = { inner -> if (query.isEmpty()) Text("Search movies, series, anime…", color = Muted, fontSize = 14.sp); inner() })
                 if (query.isNotEmpty()) Icon(Icons.Default.Close, "Clear", tint = Muted, modifier = Modifier.clickable { setQuery("") })
+                Icon(Icons.Default.Search, "Save search", tint = Rose, modifier = Modifier.padding(start = 10.dp).clickable { onSearchSubmit(query) })
+            }
+        }
+        if (query.isBlank() && recentSearches.isNotEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("RECENT SEARCHES", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        Text("CLEAR", color = Rose, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { clearRecentSearches() })
+                    }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        items(recentSearches, key = { it }) { term ->
+                            Row(Modifier.clip(CircleShape).background(Panel).clickable { setQuery(term) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.History, null, tint = Muted, modifier = Modifier.size(13.dp))
+                                Text("  $term", color = fg, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
         if (query.isNotBlank()) {
