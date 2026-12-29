@@ -105,6 +105,16 @@ class HybridMediaProviderTest {
         assertEquals(0, ExtensionEngine.repositoryEntries(JSONObject().put("name", "not a repo")).length())
     }
 
+    @Test fun catalogNormalizationPreservesDescriptionAndBackground() {
+        val item = ExtensionEngine.normalizeCatalog(
+            JSONObject().put("id", "tt123").put("name", "Example")
+                .put("overview", "A sample synopsis")
+                .put("fanart", "https://cdn.example/backdrop.jpg")
+        )
+        assertEquals("A sample synopsis", item.description)
+        assertEquals("https://cdn.example/backdrop.jpg", item.background)
+    }
+
     @Test fun mimeResolverHandlesCommonMediaProtocols() {
         assertEquals(StreamMime.DASH, StreamMime.resolve("https://cdn.example/video.mpd"))
         assertEquals(StreamMime.HLS, StreamMime.resolve("https://cdn.example/master.m3u8?token=x"))
