@@ -65,7 +65,7 @@ class HybridMediaProviderTest {
         val first = FakeProvider("first", 0)
         val second = FakeProvider("second", 1)
         val attempts = mutableListOf<ProviderAttempt>()
-        val router = MediaProviderRouter({ listOf(second, first) }, onAttempt = attempts::add)
+        val router = MediaProviderRouter({ listOf(second, first) }, onAttempt = { attempts.add(it) })
         val result = router.firstSuccessful("catalog") { provider ->
             if (provider.providerId == "first") null else "ok"
         }
