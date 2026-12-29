@@ -78,8 +78,7 @@ object ExtensionFormatDetector {
         if (json != null && ExtensionEngine.isManifestPayload(url, json)) return ExtensionFormat.MANIFEST
         if (path.endsWith(".js") || path.endsWith(".mjs")) return ExtensionFormat.JAVASCRIPT
         if (path.endsWith("/repo.json") || path.endsWith("/index.json")) return ExtensionFormat.REPOSITORY
-        if (json != null && (json.has("plugins") || json.has("providers") ||
-                json.has("addons") || json.has("extensions") || json.has("packages"))) {
+        if (json != null && ExtensionEngine.repositoryEntries(json).length() > 0) {
             return ExtensionFormat.REPOSITORY
         }
         return ExtensionFormat.UNKNOWN
@@ -280,6 +279,9 @@ class MediaProviderRouter(
                 val reason = "Timeout after ${timeoutMs}ms"
                 onAttempt(ProviderAttempt(provider.providerId, null, elapsed, false, reason))
                 UniversalProviderEngine.record(provider.providerId, false, elapsed, reason)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // Preserve caller cancellation; only this router's own timeout is a fallback event.
+                throw cancelled
             } catch (error: Exception) {
                 val elapsed = (System.nanoTime() - started) / 1_000_000
                 val message = error.message ?: error.javaClass.simpleName
