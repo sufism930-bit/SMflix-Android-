@@ -129,7 +129,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 testing=false
                             }
                         },modifier=Modifier.weight(1f)){Text(if(testing)"Testing…" else "Test URL")}
-                        Button(enabled=detection!=null&&!installing&&detection?.kind!=UniversalProviderEngine.Kind.QUARANTINED,onClick={
+                        Button(enabled=detection!=null&&!installing&&detection?.kind in setOf(UniversalProviderEngine.Kind.MANIFEST,UniversalProviderEngine.Kind.REPOSITORY),onClick={
                             installing=true
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{ExtensionEngine.install(url)}}
@@ -153,7 +153,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         if(d.capabilities.isNotEmpty()) Text("Capabilities: ${d.capabilities.joinToString()}",color=HubCyan,fontSize=10.sp)
                         if(d.endpoints.isNotEmpty()) Text("Routes: ${d.endpoints.joinToString()}",color=fg,fontSize=10.sp)
                         if(d.kind==UniversalProviderEngine.Kind.QUARANTINED) Text("Executable module imported as quarantined only; it will not run in the app.",color=HubCoral,fontSize=10.sp)
-                        if(d.kind==UniversalProviderEngine.Kind.DIRECT_MEDIA||d.kind==UniversalProviderEngine.Kind.PLAYLIST) Text("Direct media/playlist detected. Player hand-off is not connected in this build, so it cannot be installed as a provider yet.",color=HubCoral,fontSize=10.sp)
+                        if(d.kind==UniversalProviderEngine.Kind.DIRECT_MEDIA||d.kind==UniversalProviderEngine.Kind.PLAYLIST) {
+                            Text("Direct media/playlist detected. Open it in the SMflix player.",color=HubCyan,fontSize=10.sp)
+                            Button(onClick={onPlayDirect(url.trim())},modifier=Modifier.fillMaxWidth()){Text("Play in SMflix Player")}
+                        }
                     }
                     error?.let{Text(it,color=HubCoral,fontSize=11.sp)}
                 }
@@ -161,10 +164,29 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             item {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("INSTALLED SOURCES (${sources.size})",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                    TextButton(onClick={
-                        val result=runCatching{ExtensionEngine.exportBackup().toString(2)}
-                        result.onSuccess{val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager;cm?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix backup",it));Toast.makeText(context,"Credential-free backup copied",Toast.LENGTH_SHORT).show()}
-                    }){Text("Backup")}
+                    TextButton(onClick={exportLauncher.launch("SMflix-backup.json")}){Text("Export")}
+                    TextButton(onClick={importLauncher.launch(arrayOf("application/json","text/json"))}){Text("Import")}
+                    TextButton(enabled=!testingAll,onClick={
+                        testingAll=true
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                sources.forEach { src ->
+                                    val sourceUrl=src.optString("url")
+                                    if(sourceUrl.isNotBlank()) {
+                                        val result=runCatching{UniversalProviderEngine.testUrl(sourceUrl)}
+                                        result.onSuccess{UniversalProviderEngine.record(sourceUrl,true,it.elapsedMs)}
+                                            .onFailure{UniversalProviderEngine.record(sourceUrl,false,null,it.message?: "Test All failed")}
+                                    }
+                                }
+                                ExtensionRestRuntime.configs(context).forEach { cfg ->
+                                    val result=runCatching{ExtensionRestRuntime.test(context,cfg)}
+                                    UniversalProviderEngine.record("rest:${cfg.id}",result.isSuccess,null,result.exceptionOrNull()?.message?: "")
+                                }
+                            }
+                            testingAll=false;refresh()
+                            Toast.makeText(context,"Test All completed",Toast.LENGTH_SHORT).show()
+                        }
+                    }){Text(if(testingAll)"Testing…" else "Test All")}
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                     listOf("All","Streams","Catalogs","Subtitles","Metadata").forEach{f->FilterChip(filter==f,{filter=f},label={Text(f,fontSize=9.sp)})}
