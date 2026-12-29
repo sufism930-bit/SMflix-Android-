@@ -576,48 +576,49 @@ suspend fun loadManifestProviderMeta(film: Film): MediaMeta? = withContext(Dispa
 private suspend fun loadManifestProviderFilms(category: String, query: String? = null): List<Film> {
     val state = ExtensionEngine.state()
     if (state.safeMode) return emptyList()
-    val mediaType = when (category) {
-        "Anime" -> "anime"
-        "Series" -> "series"
-        else -> "movie"
+    val mediaTypes = when (category) {
+        "Anime" -> listOf("anime")
+        "Series" -> listOf("series")
+        "Cinema" -> listOf("movie", "series")
+        else -> listOf("movie")
     }
     val providers = state.providers
         .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST }
         .sortedBy { it.priority }
     return providers.flatMap { provider ->
-        runCatching {
-            kotlinx.coroutines.withTimeout(8_000L) {
-                val adapter = ManifestAdapter(provider, mediaType)
-                val items = if (query.isNullOrBlank()) {
-                    adapter.getCatalog(mediaType, "", 0)
-                } else {
-                    adapter.search(query.trim())
-                }
-                items.map { item ->
-                    val normalizedType = when {
-                        item.type.equals("series", true) || item.type.equals("tv", true) -> "SERIES • STREMIO"
-                        item.type.equals("anime", true) -> "ANIME • STREMIO"
-                        mediaType == "anime" -> "ANIME • STREMIO"
-                        mediaType == "series" -> "SERIES • STREMIO"
-                        else -> "MOVIE • STREMIO"
+        mediaTypes.flatMap { mediaType ->
+            runCatching {
+                kotlinx.coroutines.withTimeout(8_000L) {
+                    val adapter = ManifestAdapter(provider, mediaType)
+                    val items = if (query.isNullOrBlank()) {
+                        adapter.getCatalog(mediaType, "", 0)
+                    } else {
+                        adapter.search(query.trim())
                     }
-                    Film(
-                        title = item.title,
-                        type = normalizedType,
-                        year = item.year?.toString() ?: "—",
-                        tint = Color(0xFF354A5C),
-                        description = "Catalogue information from ${provider.name}.",
-                        contentRating = item.rating?.toString() ?: "NR",
-                        source = provider.name,
-                        externalId = item.id,
-                        posterUrl = item.poster.orEmpty()
-                    )
+                    items.map { item ->
+                        val normalizedType = when {
+                            item.type.equals("series", true) || item.type.equals("tv", true) || mediaType == "series" -> "SERIES • STREMIO"
+                            item.type.equals("anime", true) || mediaType == "anime" -> "ANIME • STREMIO"
+                            else -> "MOVIE • STREMIO"
+                        }
+                        Film(
+                            title = item.title,
+                            type = normalizedType,
+                            year = item.year?.toString() ?: "—",
+                            tint = Color(0xFF354A5C),
+                            description = "Catalogue information from ${provider.name}.",
+                            contentRating = item.rating?.toString() ?: "NR",
+                            source = provider.name,
+                            externalId = item.id,
+                            posterUrl = item.poster.orEmpty()
+                        )
+                    }
                 }
-            }
-        }.onFailure { error ->
-            UniversalProviderEngine.record(provider.id, false, null,
-                "Catalog integration failed: ${error.message ?: error.javaClass.simpleName}")
-        }.getOrDefault(emptyList())
+            }.onFailure { error ->
+                UniversalProviderEngine.record(provider.id, false, null,
+                    "Catalog integration failed: ${error.message ?: error.javaClass.simpleName}")
+            }.getOrDefault(emptyList())
+        }
     }.distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(48)
 }
 
