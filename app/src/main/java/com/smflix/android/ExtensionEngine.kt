@@ -184,7 +184,8 @@ object ExtensionEngine {
         val root=p.url.substringBeforeLast('/').trimEnd('/')
         return buildString{append(root).append('/').append(resource).append('/').append(enc(type))
             if(!id.isNullOrBlank())append('/').append(enc(id))
-            if(extra.isNotEmpty())append('.').append(extra.entries.joinToString("."){enc(it.key)+"="+enc(it.value)})}
+            if(extra.isNotEmpty())append('.').append(extra.entries.joinToString("."){enc(it.key)+"="+enc(it.value)})
+            append(".json")}
     }
     private fun requestJson(p:Provider,url:String):JSONObject{
         val start=System.nanoTime()
