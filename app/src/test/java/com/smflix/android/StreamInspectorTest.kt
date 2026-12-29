@@ -8,9 +8,11 @@ class StreamInspectorTest {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             validatePlayableStreamUrl("kotlin.Unit")
         }
-        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            validatePlayableStreamUrl("file:///storage/video.mp4")
+        val invalid = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            validatePlayableStreamUrl("file:///storage/video.mp4", "provider='TestProvider', film='Sample', variable=selected.url")
         }
+        org.junit.Assert.assertTrue(invalid.message.orEmpty().contains("TestProvider"))
+        org.junit.Assert.assertTrue(invalid.message.orEmpty().contains("selected.url"))
         org.junit.Assert.assertEquals("https://cdn.example/movie.mp4",
             validatePlayableStreamUrl(" https://cdn.example/movie.mp4 "))
     }
@@ -29,6 +31,12 @@ class StreamInspectorTest {
             StreamInspector.detectFormat("https://cdn.example/manifest.mpd", "application/octet-stream"))
         assertEquals(StreamInspector.Format.DASH,
             StreamInspector.detectFormat("https://cdn.example/play", "application/dash+xml"))
+    }
+
+    @Test fun detectsDashAfterExtensionlessRedirectWhenOriginalUrlIsPreservedAsHint() {
+        assertEquals(StreamInspector.Format.DASH,
+            StreamInspector.detectFormat("https://cdn.example/tokenized/stream", "application/octet-stream",
+                hint = "DASH https://cdn.example/manifest.mpd"))
     }
 
     @Test fun detectsProgressiveMp4AndMatroska() {
