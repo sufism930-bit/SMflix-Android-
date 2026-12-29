@@ -7,6 +7,11 @@
         android:label="SMflix"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <service
+            android:name=".IsolatedJsSandboxService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:stopWithTask="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
