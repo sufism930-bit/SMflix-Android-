@@ -198,23 +198,23 @@ private fun PlaybackSettings(fg: androidx.compose.ui.graphics.Color, prefs: andr
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
         item {
             SettingsGroup("Video quality")
-            PrefChoice("Preferred quality", "Saved preference for a future connected player.", "playback_quality", listOf("Auto", "1080p", "4K", "720p", "480p"), "Auto", prefs, fg)
+            PrefChoice("Preferred quality", "Applied by the Media3 player when a matching stream track is available.", "playback_quality", listOf("Auto", "1080p", "4K", "720p", "480p"), "Auto", prefs, fg)
             SettingsGroup("Automatic playback")
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(13.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text("Hero autoplay", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold); Text("Advance featured titles on Home.", color = Muted, fontSize = 10.sp) }
                 Switch(autoplay, setAutoplay)
             }
         }
-        item { PrefSwitch("Auto-play next episode", "Preference saved; episodic player is not connected.", "autoplay_next_episode", true, prefs, fg) }
+        item { PrefSwitch("Auto-play next episode", "Requires a verified next-episode stream and episode mapping.", "autoplay_next_episode", true, prefs, fg) }
         item { PrefSwitch("Auto-play trailers", "Preference saved for supported title pages.", "autoplay_trailers", false, prefs, fg) }
         item { PrefSwitch("Skip intro automatically", "Requires episode markers from a playback provider.", "skip_intro", false, prefs, fg) }
         item { PrefSwitch("Skip recap automatically", "Requires episode markers from a playback provider.", "skip_recap", false, prefs, fg) }
-        item { PrefSwitch("Resume playback position", "Remember position when a player is connected.", "resume_position", true, prefs, fg) }
-        item { PrefSwitch("Picture-in-picture", "Requires a compatible video player.", "picture_in_picture", true, prefs, fg) }
+        item { PrefSwitch("Resume playback position", "Save and restore the last playback timestamp for this title.", "resume_position", true, prefs, fg) }
+        item { PrefSwitch("Picture-in-picture", "Allow the player to enter Android floating-window mode.", "picture_in_picture", true, prefs, fg) }
         item { PrefSwitch("Background audio", "Preference saved; background playback is not connected.", "background_audio", false, prefs, fg) }
         item { PrefSwitch("HDR / Dolby Vision", "Actual HDR depends on source and device.", "hdr_preference", true, prefs, fg) }
-        item { PrefSwitch("Data saver mode", "Saved preference for future streaming integrations.", "playback_data_saver", false, prefs, fg) }
-        item { InfoPanel("SMflix's current catalogue build does not include a licensed video playback engine. Player-only preferences are saved for a future player integration.") }
+        item { PrefSwitch("Data saver mode", "Limit the player resolution to 720p when enabled.", "playback_data_saver", false, prefs, fg) }
+        item { InfoPanel("SMflix uses AndroidX Media3 for actual stream playback. Auto-next and automatic intro/recap skipping still require episode mapping and provider markers; background audio requires a MediaSession service.") }
     }
 }
 @Composable
@@ -236,9 +236,9 @@ private fun AudioSubtitleSettings(fg: androidx.compose.ui.graphics.Color, prefs:
         item { PrefSwitch("Prefer original audio", "Use original-language audio when supported.", "prefer_original_audio", false, prefs, fg) }
         item { SettingsGroup("Subtitles") }
         item { PrefChoice("Subtitle language", "Preferred subtitle language.", "subtitle_language", listOf("Off", "English", "Hindi", "Auto"), "Off", prefs, fg) }
-        item { PrefChoice("Subtitle size", "Saved display preference for a future player.", "subtitle_size", listOf("Small", "Medium", "Large", "Extra large"), "Medium", prefs, fg) }
+        item { PrefChoice("Subtitle size", "Applied to subtitles exposed by the active stream.", "subtitle_size", listOf("Small", "Medium", "Large", "Extra large"), "Medium", prefs, fg) }
         item { PrefChoice("Subtitle style", "Saved preference for a future player.", "subtitle_style", listOf("Default", "High contrast", "Yellow text", "Dark background"), "Default", prefs, fg) }
-        item { InfoPanel("Audio track selection and subtitle rendering require a connected video player. Your choices are saved locally.") }
+        item { InfoPanel("The player applies preferred audio language, subtitle language and subtitle size when the stream exposes matching tracks. Subtitle style and subtitle timing offset are not yet supported.") }
     }
 }
 @Composable
