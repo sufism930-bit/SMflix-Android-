@@ -77,6 +77,38 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             titleField=restTitleField,posterField=restPosterField,streamUrlField=restStreamField)
     }
     LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
+    val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri:Uri? ->
+        if(uri!=null) scope.launch {
+            val backup=JSONObject().put("schemaVersion",1).put("profile",profile)
+                .put("engine",ExtensionEngine.exportBackup())
+                .put("hubSources",JSONArray().apply{sources.forEach{put(it)}})
+                .put("restProviders",ExtensionRestRuntime.exportConfigs(context))
+            val result=withContext(Dispatchers.IO){runCatching{
+                context.contentResolver.openOutputStream(uri)?.use{it.write(backup.toString(2).toByteArray(Charsets.UTF_8))}
+                    ?:error("Could not open backup destination")
+            }}
+            Toast.makeText(context,if(result.isSuccess)"Backup exported" else "Export failed: ${result.exceptionOrNull()?.message}",Toast.LENGTH_LONG).show()
+        }
+    }
+    val importLauncher=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri:Uri? ->
+        if(uri!=null) scope.launch {
+            val result=withContext(Dispatchers.IO){runCatching{
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use{JSONObject(it.readText())}
+                    ?:error("Could not read selected backup")
+            }}
+            result.onSuccess{backup->
+                runCatching {
+                    ExtensionEngine.importBackup(backup.optJSONObject("engine")?:backup)
+                    val imported=backup.optJSONArray("hubSources")
+                    if(imported!=null) sources=(0 until imported.length()).mapNotNull{imported.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
+                    persist()
+                    backup.optJSONArray("restProviders")?.let{ExtensionRestRuntime.importConfigs(context,it)}
+                    restConfigs=ExtensionRestRuntime.configs(context);refresh()
+                }.onSuccess{Toast.makeText(context,"Backup restored • secrets stay on this device",Toast.LENGTH_LONG).show()}
+                    .onFailure{Toast.makeText(context,"Restore failed: ${it.message}",Toast.LENGTH_LONG).show()}
+            }.onFailure{Toast.makeText(context,"Import failed: ${it.message}",Toast.LENGTH_LONG).show()}
+        }
+    }
     Column(Modifier.fillMaxSize().background(HubBg)) {
         LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             item {
