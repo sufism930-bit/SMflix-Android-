@@ -150,7 +150,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             ExtensionEngine.deactivateAllProviders()
             val savedSources = runCatching { JSONArray(sourcePrefs.getString(profileSourcesKey, if(activeProfile=="Main Profile") "[]" else "[]")) }.getOrDefault(JSONArray())
             val directUrl = film.externalId.takeIf { (it.startsWith("https://",true)||it.startsWith("http://",true)) && UniversalProviderEngine.isDirectMedia(it) }
-            if(directUrl!=null) {
+            if(directUrl!=null) runCatching {
+                UniversalProviderEngine.validateRemoteUrl(directUrl)
                 if(directUrl.substringBefore('?').endsWith(".m3u",true)) {
                     val playlist=UniversalProviderEngine.testUrl(directUrl)
                     UniversalProviderEngine.parsePlaylist(playlist.raw,directUrl).firstOrNull()?.let { entry ->
@@ -158,7 +159,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     }
                 } else ExtensionEngine.StreamSource("Direct link",film.title,directUrl,null,
                     if(directUrl.substringBefore('?').endsWith(".m3u8",true)) "HLS" else "HTTP")
-            } else {
+            }.getOrNull() else {
                 for (i in 0 until savedSources.length()) {
                     val entry = savedSources.optJSONObject(i) ?: continue
                     if (!entry.optBoolean("enabled", true)) continue
