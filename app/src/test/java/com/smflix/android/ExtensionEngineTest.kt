@@ -93,4 +93,44 @@ class ExtensionEngineTest {
         }
         assertTrue(privateLan.cause is IllegalArgumentException)
     }
+    @Test
+    fun apertureManifestMapsDeclaredCapabilitiesButKeepsScriptUrlAsMetadata() {
+        val entry = JSONObject(
+            """{"id":"aperture.anime","name":"Aperture Anime","version":"1.4","ecosystem":"aperture","type":"PROVIDER_REPO","providerUrl":"https://cdn.example.org/provider.js","types":["anime"],"languages":["en"],"capabilities":["catalog","meta","stream","subtitles"]}"""
+        )
+        val manifest = JSONObject(
+            """{"id":"aperture.anime","ecosystem":"aperture","providers":[{"url":"https://cdn.example.org/provider.js"}]}"""
+        )
+
+        val descriptor = ApertureAddonAdapter.parse(entry, manifest)
+
+        assertEquals("aperture.anime", descriptor?.id)
+        assertEquals("https://cdn.example.org/provider.js", descriptor?.providerUrl)
+        assertEquals(setOf("anime"), descriptor?.mediaTypes)
+        assertEquals(setOf("en"), descriptor?.languages)
+        assertEquals(
+            setOf(
+                ExtensionEngine.Category.CATALOGS,
+                ExtensionEngine.Category.METADATA,
+                ExtensionEngine.Category.STREAMS,
+                ExtensionEngine.Category.SUBTITLES
+            ),
+            descriptor?.categories
+        )
+    }
+
+    @Test
+    fun apertureAdapterRejectsNonApertureMetadata() {
+        val entry = JSONObject("""{"id":"other","type":"stremio","providerUrl":"https://example.org/provider.js"}""")
+        val manifest = JSONObject("""{"id":"other","resources":["catalog"]}""")
+        assertNull(ApertureAddonAdapter.parse(entry, manifest))
+    }
+
+    @Test
+    fun apertureAdapterRequiresADeclaredProviderScriptUrl() {
+        val entry = JSONObject("""{"id":"aperture.missing","ecosystem":"aperture","type":"PROVIDER_REPO"}""")
+        val manifest = JSONObject("""{"id":"aperture.missing","ecosystem":"aperture","providers":[]}""")
+        assertNull(ApertureAddonAdapter.parse(entry, manifest))
+    }
+
 }
