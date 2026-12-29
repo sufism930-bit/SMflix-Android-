@@ -2,6 +2,7 @@ package com.smflix.android
 
 import org.json.JSONObject
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Versioned, JSON-only contract crossing the app / isolated-process boundary.
@@ -13,7 +14,8 @@ data class SandboxIpcRequest(
     val pluginId: String,
     val pluginUrl: String,
     val script: String,
-    val argumentsJson: String
+    val argumentsJson: String,
+    val scriptSha256: String = SandboxIpcProtocol.sha256(script)
 )
 
 data class SandboxIpcResponse(
@@ -30,6 +32,7 @@ object SandboxIpcProtocol {
     const val MAX_ARGUMENTS_CHARS = 64 * 1024
     const val MAX_PLUGIN_ID_CHARS = 160
     const val MAX_RESULT_CHARS = 256 * 1024
+    private val SHA256_PATTERN = Regex("^[a-f0-9]{64}$")
 
     const val OP_CATALOG = "catalog"
     const val OP_SEARCH = "search"
@@ -50,6 +53,8 @@ object SandboxIpcProtocol {
         require(request.argumentsJson.length <= MAX_ARGUMENTS_CHARS) {
             "Sandbox arguments exceed the IPC limit"
         }
+        require(SHA256_PATTERN.matches(request.scriptSha256)) { "Invalid plugin script digest" }
+        require(sha256(request.script) == request.scriptSha256) { "Plugin script digest mismatch" }
         val parsed = URL(request.pluginUrl)
         require(parsed.protocol.equals("https", true) && parsed.host.isNotBlank() && parsed.userInfo == null) {
             "Sandbox plugin URL must be HTTPS without embedded credentials"
@@ -66,6 +71,7 @@ object SandboxIpcProtocol {
             .put("pluginUrl", request.pluginUrl)
             .put("script", request.script)
             .put("argumentsJson", request.argumentsJson)
+            .put("scriptSha256", request.scriptSha256)
             .toString()
     }
 
@@ -81,9 +87,14 @@ object SandboxIpcProtocol {
             pluginId = json.getString("pluginId"),
             pluginUrl = json.getString("pluginUrl"),
             script = json.getString("script"),
-            argumentsJson = json.optString("argumentsJson", "{}")
+            argumentsJson = json.optString("argumentsJson", "{}"),
+            scriptSha256 = json.getString("scriptSha256")
         ).also(::validate)
     }
+
+    fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte) }
 
     fun encode(response: SandboxIpcResponse): String {
         require(response.requestId > 0L) { "Invalid sandbox response ID" }
