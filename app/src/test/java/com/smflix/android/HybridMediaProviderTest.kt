@@ -47,6 +47,32 @@ class HybridMediaProviderTest {
         )
     }
 
+    @Test fun repositoryIndexReadsNestedDataArrays() {
+        val entries = ExtensionEngine.repositoryEntries(
+            JSONObject().put("data", JSONObject().put("packages",
+                JSONArray().put(JSONObject().put("id", "one").put("url", "one.json"))
+                    .put(JSONObject().put("id", "two").put("url", "two.json"))
+            ))
+        )
+        assertEquals(2, entries.length())
+        assertEquals("one", entries.getJSONObject(0).getString("id"))
+        assertEquals("two", entries.getJSONObject(1).getString("id"))
+    }
+
+    @Test fun repositoryIndexPrefersTopLevelSupportedArray() {
+        val topLevel = JSONArray().put(JSONObject().put("id", "top"))
+        val nested = JSONArray().put(JSONObject().put("id", "nested"))
+        val entries = ExtensionEngine.repositoryEntries(
+            JSONObject().put("plugins", topLevel)
+                .put("data", JSONObject().put("packages", nested))
+        )
+        assertEquals("top", entries.getJSONObject(0).getString("id"))
+    }
+
+    @Test fun repositoryIndexReturnsEmptyArrayForUnsupportedShape() {
+        assertEquals(0, ExtensionEngine.repositoryEntries(JSONObject().put("name", "not a repo")).length())
+    }
+
     @Test fun mimeResolverHandlesCommonMediaProtocols() {
         assertEquals(StreamMime.DASH, StreamMime.resolve("https://cdn.example/video.mpd"))
         assertEquals(StreamMime.HLS, StreamMime.resolve("https://cdn.example/master.m3u8?token=x"))
