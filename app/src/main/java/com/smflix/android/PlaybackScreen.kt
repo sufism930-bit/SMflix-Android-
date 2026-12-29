@@ -37,9 +37,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -56,6 +58,30 @@ private val PlayerInk = Color(0xFF050507)
 private val PlayerPanel = Color(0xE617161B)
 private val PlayerRose = Color(0xFFF2A7B8)
 private val PlayerMuted = Color(0xFFAAA3AD)
+
+private fun describePlaybackError(playbackError: PlaybackException): String {
+    val httpError = generateSequence<Throwable>(playbackError) { it.cause }
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+        .firstOrNull()
+    if (httpError != null) {
+        val explanation = when (httpError.responseCode) {
+            401 -> "provider authentication is required"
+            403 -> "provider denied access (check Referer/token/headers)"
+            404 -> "stream URL was not found or has expired"
+            408, 504 -> "provider request timed out"
+            429 -> "provider rate limit was reached"
+            in 500..599 -> "provider server error"
+            else -> "HTTP request failed"
+        }
+        return "HTTP ${httpError.responseCode}: $explanation"
+    }
+    val detail = playbackError.cause?.message
+        ?.takeIf { it.isNotBlank() }
+        ?: playbackError.message?.takeIf { it.isNotBlank() }
+        ?: "The selected source could not be decoded."
+    return "${playbackError.errorCodeName}: $detail"
+}
+
 
 private data class PlayerTrackChoice(
     val group: androidx.media3.common.TrackGroup,
@@ -113,9 +139,19 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == androidx.media3.common.Player.STATE_READY) {
-                    duration = player.duration.coerceAtLeast(0L)
+                when (state) {
+                    androidx.media3.common.Player.STATE_BUFFERING -> loading = true
+                    androidx.media3.common.Player.STATE_READY -> {
+                        loading = false
+                        error = null
+                        duration = player.duration.coerceAtLeast(0L)
+                    }
+                    androidx.media3.common.Player.STATE_ENDED -> loading = false
                 }
+            }
+            override fun onPlayerError(playbackError: PlaybackException) {
+                loading = false
+                error = describePlaybackError(playbackError)
             }
             override fun onTracksChanged(value: androidx.media3.common.Tracks) {
                 tracks = buildList {
@@ -184,11 +220,17 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         }
         val selected = stream
         if (selected == null) {
+            loading = false
             error = if (ExtensionEngine.state().safeMode) "Safe Mode is enabled. External streams are paused."
             else "No playable stream was returned by an enabled provider for this title."
         } else {
             try {
-                val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+                player.stop()
+                player.clearMediaItems()
+                error = null
+                loading = true
+                val httpFactory = DefaultHttpDataSource.Factory()
+                    .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(selected.headers)
                 val itemBuilder = MediaItem.Builder().setUri(selected.url)
                 if (selected.url.substringBefore('?').endsWith(".m3u8", true)) {
@@ -217,13 +259,22 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
                 if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
-                loading = false
             } catch (e: Exception) {
                 error = "Could not prepare this stream: ${e.message ?: "unknown playback error"}"
                 loading = false
             }
         }
-        loading = false
+    }
+
+    LaunchedEffect(film, stream) {
+        if (stream != null && loading && error == null) {
+            delay(35_000L)
+            if (loading && player.playbackState != androidx.media3.common.Player.STATE_READY) {
+                player.stop()
+                loading = false
+                error = "Stream timed out before video became ready. Try another enabled source or check its URL, access headers and network."
+            }
+        }
     }
 
     LaunchedEffect(player) {
@@ -370,7 +421,15 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     Icon(Icons.Default.CloudOff, null, tint = PlayerRose, modifier = Modifier.size(38.dp))
                     Text("Playback unavailable", color = Color.White, fontSize = 16.sp)
                     Text(error.orEmpty(), color = PlayerMuted, fontSize = 11.sp)
-                    Text("Add and enable a compatible Stream manifest in Extensions & APIs.", color = PlayerMuted, fontSize = 10.sp)
+                    Text("Check the provider stream URL, access headers and supported format.", color = PlayerMuted, fontSize = 10.sp)
+                    if (stream != null) {
+                        OutlinedButton(onClick = {
+                            error = null
+                            loading = true
+                            player.prepare()
+                            player.playWhenReady = true
+                        }) { Text("Retry stream") }
+                    }
                 }
             }
             if (showStats && stream != null) {
