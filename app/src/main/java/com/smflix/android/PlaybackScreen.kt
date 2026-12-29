@@ -106,6 +106,11 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var stream by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
+    var playbackDiagnostic by remember(film) { mutableStateOf<String?>(null) }
+    val streamDisplayName = stream?.let {
+        it.name.takeIf { name -> name.isNotBlank() && !name.equals("null", true) }
+            ?: it.title.takeIf { title -> title.isNotBlank() && !title.equals("null", true) }
+    } ?: film.title
     var controlsVisible by remember { mutableStateOf(true) }
     val hoverSource = remember { MutableInteractionSource() }
     val isHovered by hoverSource.collectIsHoveredAsState()
@@ -178,6 +183,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     LaunchedEffect(film) {
         loading = true
         error = null
+        playbackDiagnostic = null
         stream = withContext(Dispatchers.IO) {
             val sourcePrefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
             val safeMode=sourcePrefs.getBoolean("addons_safe_mode", true)
@@ -229,16 +235,28 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 player.clearMediaItems()
                 error = null
                 loading = true
+                val displayName = selected.name.takeIf { it.isNotBlank() && !it.equals("null", true) }
+                    ?: selected.title.takeIf { it.isNotBlank() && !it.equals("null", true) }
+                    ?: film.title
+                val inspection = withContext(Dispatchers.IO) {
+                    StreamInspector.inspect(selected.url, selected.headers, selected.type)
+                }
+                playbackDiagnostic = StreamInspector.diagnostic(displayName, inspection)
+                if (inspection.httpStatus !in 200..299) {
+                    throw IllegalStateException("$playbackDiagnostic • server did not return a successful response")
+                }
+                if (inspection.contentType.equals("text/html", true) ||
+                    inspection.contentType.equals("application/xhtml+xml", true)) {
+                    throw IllegalStateException("$playbackDiagnostic • server returned a web page instead of a media stream")
+                }
                 val httpFactory = DefaultHttpDataSource.Factory()
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(selected.headers)
                 val itemBuilder = MediaItem.Builder().setUri(selected.url)
-                val streamPath = selected.url.substringBefore('?').lowercase()
-                when {
-                    streamPath.endsWith(".m3u8") || selected.type.contains("HLS", true) ->
-                        itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-                    streamPath.endsWith(".mpd") || selected.type.contains("DASH", true) ->
-                        itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                when (inspection.format) {
+                    StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                    StreamInspector.Format.PROGRESSIVE -> Unit
                 }
                 val externalSubtitles = selected.subtitles.mapNotNull { subtitle ->
                     val uri = runCatching { Uri.parse(subtitle.url) }.getOrNull() ?: return@mapNotNull null
@@ -264,7 +282,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 player.setPlaybackSpeed(speed)
                 if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
             } catch (e: Exception) {
-                error = "Could not prepare this stream: ${e.message ?: "unknown playback error"}"
+                error = e.message ?: "Could not prepare this stream: unknown playback error"
                 loading = false
             }
         }
@@ -370,7 +388,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             IconButton(onClick = onClose) { Icon(Icons.Default.ArrowBack, "Close player", tint = PlayerRose) }
             Column(Modifier.weight(1f)) {
                 Text(film.title, color = Color.White, fontSize = 15.sp, maxLines = 1)
-                Text(stream?.let { "${it.name} • ${it.quality ?: it.type}" } ?: "SMflix Player", color = PlayerMuted, fontSize = 10.sp)
+                Text(stream?.let { "$streamDisplayName • ${it.quality ?: it.type}" } ?: "SMflix Player", color = PlayerMuted, fontSize = 10.sp)
             }
             IconButton(onClick = { showStats = !showStats }) { Icon(Icons.Default.Analytics, "Stats for Nerds", tint = if (showStats) PlayerRose else PlayerMuted) }
             IconButton(onClick = {
@@ -425,6 +443,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     Icon(Icons.Default.CloudOff, null, tint = PlayerRose, modifier = Modifier.size(38.dp))
                     Text("Playback unavailable", color = Color.White, fontSize = 16.sp)
                     Text(error.orEmpty(), color = PlayerMuted, fontSize = 11.sp)
+                    playbackDiagnostic?.let { Text(it, color = PlayerRose, fontSize = 10.sp) }
                     Text("Check the provider stream URL, access headers and supported format.", color = PlayerMuted, fontSize = 10.sp)
                     if (stream != null) {
                         OutlinedButton(onClick = {
