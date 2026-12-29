@@ -81,7 +81,7 @@ fun SettingsHubScreen(
             }
         } else {
             val title = page ?: "Extensions & APIs"
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { page = null; extensions = false }) { Icon(Icons.Default.ArrowBack, "Back", tint = Rose) }
                 Column(Modifier.weight(1f)) {
                     Text(title, color = fg, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
