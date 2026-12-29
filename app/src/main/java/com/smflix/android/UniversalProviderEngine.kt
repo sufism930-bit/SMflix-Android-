@@ -42,7 +42,7 @@ object UniversalProviderEngine {
         val total=old.total+1; val successes=old.ok+(if(ok)1 else 0)
         val status=if(ok){if((latency?:0)>2500)Status.SLOW else Status.ONLINE}else if(fail>=5)Status.PAUSED else Status.ERROR
         health[id]=Health(status,latency,System.currentTimeMillis(),successes,total,fail)
-        if(fail>=5) ExtensionEngine.setProvidersEnabledByUrl(id,false)
+        if(fail>=5) ExtensionEngine.setProviderEnabled(id,false)
         if(diagnosticsEnabled) {
             logs.add(0,Diagnostic(System.currentTimeMillis(),id,if(ok)"SUCCESS" else "ERROR",if(ok)"OK ${latency ?: 0}ms" else sanitize(reason)))
             while(logs.size>100)logs.removeAt(logs.lastIndex)
