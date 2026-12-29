@@ -83,10 +83,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             titleField=restTitleField,posterField=restPosterField,typeField=restTypeField,yearField=restYearField,ratingField=restRatingField,genreField=restGenreField,streamUrlField=restStreamField,headersJson=restHeaders)
     }
     LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
-    LaunchedEffect(profile) {
+    LaunchedEffect(profile,safe) {
         ExtensionEngine.deactivateAllProviders()
         val profileSources=sources.toList()
-        withContext(Dispatchers.IO) {
+        if(!safe) withContext(Dispatchers.IO) {
             profileSources.filter{it.optBoolean("enabled",true)}.forEach { entry ->
                 val sourceUrl=entry.optString("url").trim()
                 if(sourceUrl.isNotBlank()) runCatching {
@@ -161,7 +161,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     OutlinedTextField(name,{name=it},label={Text("Display name")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(url,{url=it;detection=null;error=null},label={Text("Manifest / repository / JSON / media URL")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled=url.isNotBlank()&&!testing,onClick={
+                        OutlinedButton(enabled=url.isNotBlank()&&!testing&&(!safe||detection?.kind==UniversalProviderEngine.Kind.DIRECT_MEDIA||detection?.kind==UniversalProviderEngine.Kind.PLAYLIST),onClick={
                             testing=true;error=null
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{UniversalProviderEngine.testUrl(url)}}
@@ -169,7 +169,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 testing=false
                             }
                         },modifier=Modifier.weight(1f)){Text(if(testing)"Testing…" else "Test URL")}
-                        Button(enabled=detection!=null&&!installing&&detection?.kind in setOf(UniversalProviderEngine.Kind.MANIFEST,UniversalProviderEngine.Kind.REPOSITORY),onClick={
+                        Button(enabled=detection!=null&&!installing&&!safe&&detection?.kind in setOf(UniversalProviderEngine.Kind.MANIFEST,UniversalProviderEngine.Kind.REPOSITORY),onClick={
                             installing=true
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{ExtensionEngine.install(url)}}
@@ -206,7 +206,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     Text("INSTALLED SOURCES (${sources.size})",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                     TextButton(onClick={exportLauncher.launch("SMflix-backup.json")}){Text("Export")}
                     TextButton(onClick={importLauncher.launch(arrayOf("application/json","text/json"))}){Text("Import")}
-                    TextButton(enabled=!testingAll,onClick={
+                    TextButton(enabled=!testingAll&&!safe,onClick={
                         testingAll=true
                         scope.launch {
                             withContext(Dispatchers.IO) {
