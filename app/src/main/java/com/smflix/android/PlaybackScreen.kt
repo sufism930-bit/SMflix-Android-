@@ -75,6 +75,7 @@ internal fun validatePlayableStreamUrl(rawUrl: String, caller: String = "unknown
         "Unsupported stream URL protocol. Only HTTP and HTTPS streams can be played."
     }
     require(parsed.host.isNotBlank()) { "Invalid stream URL: host is missing." }
+    require(parsed.userInfo == null) { "Invalid stream URL: embedded credentials are not allowed." }
     return parsed.toExternalForm()
 }
 
@@ -385,8 +386,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     }
                 }
                 val externalSubtitles = selected.subtitles.mapNotNull { subtitle ->
-                    val uri = runCatching { Uri.parse(subtitle.url) }.getOrNull() ?: return@mapNotNull null
-                    if (uri.scheme !in listOf("http", "https")) return@mapNotNull null
+                    // The stream's HTTP factory carries provider headers. Never let those
+                    // credentials/Referer values reach a third-party subtitle host.
+                    if (!isSameOriginSubtitleUrl(finalPlayableUrl, subtitle.url)) return@mapNotNull null
+                    val safeSubtitleUrl = runCatching {
+                        validatePlayableStreamUrl(subtitle.url, "external subtitle")
+                    }.getOrNull() ?: return@mapNotNull null
+                    val uri = runCatching { Uri.parse(safeSubtitleUrl) }.getOrNull() ?: return@mapNotNull null
                     val path = uri.path.orEmpty().lowercase()
                     val mime = when {
                         path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
@@ -407,6 +413,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
                 if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // Compose lifecycle cancellation must never become a visible playback error.
+                throw cancelled
             } catch (e: Exception) {
                 Log.e("SMflixPlayback", "Player launch rejected/failed for film='${film.title}', stream='${selected.name}', variable=selected.url, value='${selected.url}'", e)
                 error = e.message ?: "Could not prepare this stream: unknown playback error"
