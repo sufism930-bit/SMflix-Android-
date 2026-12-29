@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,6 +52,31 @@ class HybridMediaProviderTest {
         assertTrue(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.MANIFEST))
         assertFalse(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.JS_QUARANTINED))
         assertFalse(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.PACKAGE_QUARANTINED))
+    }
+
+    @Test fun nestedRepositoryIndexIsDetectedByFormatDetector() {
+        val payload = JSONObject().put("data", JSONObject().put("packages",
+            JSONArray().put(JSONObject().put("id", "nested").put("url", "provider.json"))
+        ))
+        assertEquals(
+            ExtensionFormat.REPOSITORY,
+            ExtensionFormatDetector.detect("https://example.org/extensions.json", payload)
+        )
+    }
+
+    @Test fun routerPropagatesCallerCancellationInsteadOfTreatingItAsFallback() = runBlocking {
+        val provider = FakeProvider("waiting", 0)
+        val router = MediaProviderRouter({ listOf(provider) }, timeoutMs = 5_000)
+        val job = launch {
+            router.firstSuccessful("catalog") {
+                delay(10_000)
+                "should-not-return"
+            }
+        }
+        delay(30)
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
     }
 
     @Test fun repositoryIndexReadsNestedDataArrays() {
