@@ -32,7 +32,9 @@ data class CatalogItem(
     val type: String? = null,
     val year: Int? = null,
     val rating: Double? = null,
-    val genres: List<String> = emptyList()
+    val genres: List<String> = emptyList(),
+    val description: String? = null,
+    val background: String? = null
 )
 
 data class MediaMeta(
@@ -87,7 +89,7 @@ object ExtensionFormatDetector {
 
 private fun ExtensionEngine.CatalogItem.toCommon() = CatalogItem(
     id = id, title = title, poster = poster, type = type, year = year,
-    rating = rating, genres = genre
+    rating = rating, genres = genre, description = description, background = background
 )
 
 private fun ExtensionEngine.StreamSource.toCommon() = StreamSource(
@@ -152,9 +154,10 @@ class ManifestAdapter(
         check(enabled) { "Manifest provider is disabled: $providerId" }
         val item = ExtensionEngine.meta(providerId, contentType, id)
             ?: throw IllegalStateException("Provider returned no metadata for $id")
-        MediaMeta(item.id, item.title, poster = item.poster, type = item.type,
-            year = item.year, rating = item.rating,
-            raw = JSONObject().put("id", item.id).put("title", item.title))
+        MediaMeta(item.id, item.title, description = item.description, poster = item.poster,
+            background = item.background, type = item.type, year = item.year, rating = item.rating,
+            raw = JSONObject().put("id", item.id).put("title", item.title)
+                .put("description", item.description).put("background", item.background))
     }
 
     override suspend fun getStreams(id: String): List<StreamSource> = withContext(Dispatchers.IO) {
