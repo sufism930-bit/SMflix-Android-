@@ -398,7 +398,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                     Text("v${child.version} • ${child.categories.joinToString { it.name }}",
                                         color=Color.LightGray,fontSize=9.sp)
                                 }
-                                Switch(checked=allowed,onCheckedChange={permit->
+                                Switch(checked=allowed,enabled=item.optBoolean("trust_unverified",false),onCheckedChange={permit->
                                     RepositoryTrustStore.setAllowed(context,RepoIndexAdapter(repository),child.id,permit)
                                     refreshTick++
                                     Toast.makeText(context,
