@@ -262,7 +262,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         })
                     }
                     val h=UniversalProviderEngine.health(sourceUrl)
-                    Text("Priority #${i+1} • ${h.status} • ${h.latencyMs?.let{"${it}ms"}?:"not checked"} • ${h.ok}/${h.total} OK",color=HubCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
+                    val successRate=if(h.total>0) (h.ok*100)/h.total else 0
+                    val lastCheck=if(h.checkedAt>0) java.text.SimpleDateFormat("dd MMM, HH:mm",java.util.Locale.getDefault()).format(java.util.Date(h.checkedAt)) else "not checked"
+                    Text("Priority #${i+1} • ${h.status} • ${h.latencyMs?.let{"${it}ms"}?:"—"} • $successRate% success",color=HubCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
+                    Text("Last check: $lastCheck • ${h.ok}/${h.total} successful",color=Color.LightGray,fontSize=9.sp)
                     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick={selected=item}){Text("View")}
                         TextButton(enabled=provider!=null,onClick={
