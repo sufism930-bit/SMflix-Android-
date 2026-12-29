@@ -52,9 +52,9 @@ object ExtensionRestRuntime {
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val TIMEOUT = 8000
 
-    fun save(context: Context, config: Config, secret: String) {
+    fun save(context: Context, config: Config, secret: String, profile: String = "Main Profile") {
         require(config.id.isNotBlank() && config.baseUrl.startsWith("http", true)) { "Provider ID and HTTP(S) base URL are required" }
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = preferences(context, profile)
         val list = JSONArray(prefs.getString("configs", "[]"))
         val next = JSONArray()
         for (i in 0 until list.length()) {
@@ -63,29 +63,29 @@ object ExtensionRestRuntime {
         }
         next.put(toJson(config))
         prefs.edit().putString("configs", next.toString()).apply()
-        if (secret.isNotBlank()) saveSecret(context, config.id, secret)
+        if (secret.isNotBlank()) saveSecret(context, config.id, secret, profile)
     }
 
-    fun configs(context: Context): List<Config> = runCatching {
-        val a = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("configs", "[]"))
+    fun configs(context: Context, profile: String = "Main Profile"): List<Config> = runCatching {
+        val a = JSONArray(preferences(context, profile).getString("configs", "[]"))
         (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::fromJson) }
     }.getOrDefault(emptyList())
 
     /** Exports configuration only; secrets are intentionally excluded. */
-    fun exportConfigs(context: Context): JSONArray = JSONArray().apply {
-        configs(context).forEach { put(toJson(it)) }
+    fun exportConfigs(context: Context, profile: String = "Main Profile"): JSONArray = JSONArray().apply {
+        configs(context, profile).forEach { put(toJson(it)) }
     }
 
     /** Restores non-secret configuration while preserving any locally stored secrets. */
-    fun importConfigs(context: Context, array: JSONArray) {
+    fun importConfigs(context: Context, array: JSONArray, profile: String = "Main Profile") {
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            runCatching { save(context, fromJson(item), "") }
+            runCatching { save(context, fromJson(item), "", profile) }
         }
     }
 
-    fun remove(context: Context, id: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun remove(context: Context, id: String, profile: String = "Main Profile") {
+        val prefs = preferences(context, profile)
         val old = JSONArray(prefs.getString("configs", "[]"))
         val next = JSONArray()
         for (i in 0 until old.length()) {
@@ -95,24 +95,24 @@ object ExtensionRestRuntime {
         prefs.edit().putString("configs", next.toString()).remove("secret_$id").apply()
     }
 
-    fun test(context: Context, config: Config): String {
+    fun test(context: Context, config: Config, profile: String = "Main Profile"): String {
         val path = config.healthPath.ifBlank { config.catalogPath }
         require(path.isNotBlank()) { "Set a health or catalog endpoint before testing" }
-        val json = request(context, config, path, emptyMap())
+        val json = request(context, config, path, emptyMap(), profile)
         val count = rows(json, config.itemsPath).length()
         return "Connected • HTTP 2xx • $count sample item(s)"
     }
 
-    fun getCatalog(context: Context, config: Config, query: String = ""): List<UniversalProviderEngine.NormalizedItem> {
+    fun getCatalog(context: Context, config: Config, query: String = "", profile: String = "Main Profile"): List<UniversalProviderEngine.NormalizedItem> {
         val path = if (query.isBlank()) config.catalogPath else config.searchPath.ifBlank { config.catalogPath }
         require(path.isNotBlank()) { "Catalog/search endpoint is not configured" }
-        val json = request(context, config, path, if (query.isBlank()) emptyMap() else mapOf("q" to query))
+        val json = request(context, config, path, if (query.isBlank()) emptyMap() else mapOf("q" to query), profile)
         return mapItems(rows(json, config.itemsPath), config)
     }
 
-    fun getMeta(context: Context, config: Config, id: String): UniversalProviderEngine.NormalizedItem? {
+    fun getMeta(context: Context, config: Config, id: String, profile: String = "Main Profile"): UniversalProviderEngine.NormalizedItem? {
         require(config.metaPath.isNotBlank()) { "Metadata endpoint is not configured" }
-        val json = request(context, config, config.metaPath, mapOf("id" to id))
+        val json = request(context, config, config.metaPath, mapOf("id" to id), profile)
         val direct = valueAt(json, config.itemsPath)
         val item = when (direct) {
             is JSONObject -> direct
@@ -122,9 +122,9 @@ object ExtensionRestRuntime {
         return item?.let { mapItem(it, config) }
     }
 
-    fun getStreams(context: Context, config: Config, id: String): List<UniversalProviderEngine.NormalizedStream> {
+    fun getStreams(context: Context, config: Config, id: String, profile: String = "Main Profile"): List<UniversalProviderEngine.NormalizedStream> {
         require(config.streamsPath.isNotBlank()) { "Streams endpoint is not configured" }
-        val json = request(context, config, config.streamsPath, mapOf("id" to id))
+        val json = request(context, config, config.streamsPath, mapOf("id" to id), profile)
         val array = rows(json, config.itemsPath)
         return (0 until array.length()).mapNotNull { index ->
             val obj = array.optJSONObject(index) ?: return@mapNotNull null
@@ -164,9 +164,9 @@ object ExtensionRestRuntime {
         )
     }
 
-    private fun request(context: Context, config: Config, path: String, query: Map<String, String>): JSONObject {
+    private fun request(context: Context, config: Config, path: String, query: Map<String, String>, profile: String): JSONObject {
         check(config.enabled) { "REST provider is disabled" }
-        val secret = readSecret(context, config.id).orEmpty()
+        val secret = readSecret(context, config.id, profile).orEmpty()
         val base = config.baseUrl.trimEnd('/') + "/" + path.trimStart('/')
         val params = query.toMutableMap()
         val headers = mutableMapOf("Accept" to "application/json", "User-Agent" to "SMflix-REST-Provider/1.0")
@@ -277,6 +277,12 @@ object ExtensionRestRuntime {
         o.optString("qualityField", "quality"), o.optString("headersJson", "{}"), o.optBoolean("enabled", true)
     )
 
+    private fun preferences(context: Context, profile: String) =
+        context.getSharedPreferences(
+            if (profile == "Main Profile") PREFS else PREFS + "_" + profile.lowercase().replace(Regex("[^a-z0-9]+"), "_"),
+            Context.MODE_PRIVATE
+        )
+
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
@@ -287,16 +293,16 @@ object ExtensionRestRuntime {
         return generator.generateKey()
     }
 
-    private fun saveSecret(context: Context, id: String, secret: String) {
+    private fun saveSecret(context: Context, id: String, secret: String, profile: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val blob = cipher.iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        preferences(context, profile).edit()
             .putString("secret_$id", Base64.encodeToString(blob, Base64.NO_WRAP)).apply()
     }
 
-    private fun readSecret(context: Context, id: String): String? {
-        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("secret_$id", null) ?: return null
+    private fun readSecret(context: Context, id: String, profile: String): String? {
+        val encoded = preferences(context, profile).getString("secret_$id", null) ?: return null
         return runCatching {
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
