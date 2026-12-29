@@ -389,12 +389,12 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
     if (query.isBlank()) return@withContext emptyList()
     val q = URLEncoder.encode(query, "UTF-8")
     val results = mutableListOf<Film>()
-    fun add(title: String, type: String, year: String, description: String, language: String = "", source: String, externalId: String = "") {
+    fun add(title: String, type: String, year: String, description: String, language: String = "", source: String, externalId: String = "", posterUrl: String = "") {
         if (title.isBlank()) return
         results.add(Film(title.trim(), type, year.take(4).ifBlank { "—" }, Color(0xFF394052),
             description.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
                 .ifBlank { "Catalogue information from connected provider." }.take(420),
-            language = language, source = source, externalId = externalId))
+            language = language, source = source, externalId = externalId, posterUrl = posterUrl))
     }
     val tmdbCredential = ApiCredentialVault.read(context, "tmdb").orEmpty()
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
@@ -411,7 +411,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
             val date = item.optString(if (kind == "movie") "release_date" else "first_air_date")
             add(item.optString("title").ifBlank { item.optString("name") },
                 if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB", date,
-                item.optString("overview"), item.optString("original_language"), "TMDB", item.optString("id"))
+                item.optString("overview"), item.optString("original_language"), "TMDB", item.optString("id"), posterUrl = item.optString("poster_path").takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w780$it" }.orEmpty())
         }
     } catch (_: Exception) { }
     for (provider in apiProviders.filter { ApiCredentialVault.enabled(context, it.id) }) {
@@ -422,7 +422,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                     for (i in 0 until minOf(arr.length(), 20)) {
                         val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
                         add(show.optString("name"), "SERIES • TVMAZE", show.optString("premiered"),
-                            show.optString("summary"), show.optString("language"), "TVmaze", show.optString("id"))
+                            show.optString("summary"), show.optString("language"), "TVmaze", show.optString("id"), posterUrl = show.optJSONObject("image")?.optString("original").orEmpty().ifBlank { show.optJSONObject("image")?.optString("medium").orEmpty() })
                     }
                 }
                 "mdblist" -> {
@@ -435,7 +435,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                             val kind = item.optString("type").lowercase()
                             val mediaType = if (kind in listOf("show", "series", "tv")) "SERIES • MDBLIST" else "MOVIE • MDBLIST"
                             add(item.optString("title"), mediaType, item.optString("year"), "MDBList catalogue metadata",
-                                source = "MDBList", externalId = item.optJSONObject("ids")?.optString("imdbid").orEmpty())
+                                source = "MDBList", externalId = item.optJSONObject("ids")?.optString("imdbid").orEmpty(), posterUrl = item.optString("poster").orEmpty())
                         }
                     }
                 }
@@ -448,13 +448,13 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                             val item = arr.optJSONObject(i) ?: continue
                             val kind = item.optString("Type")
                             add(item.optString("Title"), if (kind == "series") "SERIES • OMDB" else "MOVIE • OMDB",
-                                item.optString("Year"), "IMDb catalogue result", source = "OMDb", externalId = item.optString("imdbID"))
+                                item.optString("Year"), "IMDb catalogue result", source = "OMDb", externalId = item.optString("imdbID"), posterUrl = item.optString("Poster").takeIf { it.startsWith("http") }.orEmpty())
                         }
                     }
                 }
                 "anilist" -> {
                     val safeQuery = query.replace("\\", "\\\\").replace("\"", "\\\"")
-                    val gql = "query { Page(page:1, perPage:20) { media(search:\"$safeQuery\", type:ANIME) { id countryOfOrigin title { romaji english } startDate { year } description(asHtml:false) genres } } }"
+                    val gql = "query { Page(page:1, perPage:20) { media(search:\"$safeQuery\", type:ANIME) { id countryOfOrigin title { romaji english } startDate { year } description(asHtml:false) genres coverImage { extraLarge large } } } }"
                     val payload = JSONObject().put("query", gql).toString()
                     val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
                     val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
@@ -467,7 +467,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                         add(title?.optString("english").orEmpty().ifBlank { title?.optString("romaji").orEmpty() },
                             "ANIME • ANILIST", item.optJSONObject("startDate")?.optString("year").orEmpty(),
                             listOf(item.optString("description").take(320), genreText).filter { it.isNotBlank() }.joinToString(" • "),
-                            language, "AniList", item.optString("id"))
+                            language, "AniList", item.optString("id"), posterUrl = item.optJSONObject("coverImage")?.optString("extraLarge").orEmpty().ifBlank { item.optJSONObject("coverImage")?.optString("large").orEmpty() })
                     }
                 }
                 "kitsu" -> {
@@ -479,7 +479,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                         val titles = attrs.optJSONObject("titles")
                         add(attrs.optString("canonicalTitle").ifBlank { titles?.optString("en").orEmpty() },
                             "ANIME • KITSU", attrs.optString("startDate"), attrs.optString("synopsis").take(320),
-                            attrs.optString("originalLanguage"), "Kitsu", item.optString("id"))
+                            attrs.optString("originalLanguage"), "Kitsu", item.optString("id"), posterUrl = attrs.optJSONObject("posterImage")?.optString("original").orEmpty().ifBlank { attrs.optJSONObject("posterImage")?.optString("large").orEmpty() })
                     }
                 }
             }
@@ -564,11 +564,12 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
             else -> results.forEach { film ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
                     .background(Panel, RoundedCornerShape(13.dp)).clickable { openFilm(film) }.padding(11.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    FilmArtwork(film, Modifier.size(width = 48.dp, height = 68.dp), 8)
                     Column(Modifier.weight(1f)) {
-                        Text(film.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(film.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(listOf(film.type, film.year, film.language.takeIf { it.isNotBlank() }, film.source)
-                            .filter { !it.isNullOrBlank() }.joinToString(" • "), color = Rose, fontSize = 9.sp)
+                            .filter { !it.isNullOrBlank() }.joinToString(" • "), color = Rose, fontSize = 9.sp, maxLines = 1)
                         if (film.description.isNotBlank()) Text(film.description, color = Muted, fontSize = 10.sp, maxLines = 2)
                     }
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
