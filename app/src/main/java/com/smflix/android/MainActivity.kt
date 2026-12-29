@@ -721,10 +721,11 @@ private fun normalizedTitleKey(value: String): String =
 
 @Composable
 fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
+    val context = LocalContext.current
     var resolvedPoster by remember(film.title, film.posterUrl) { mutableStateOf(film.posterUrl) }
     LaunchedEffect(film.title, film.type, film.year, film.posterUrl) {
         if (resolvedPoster.isBlank()) {
-            resolvedPoster = resolveFilmPoster(LocalContext.current, film).orEmpty()
+            resolvedPoster = resolveFilmPoster(context, film).orEmpty()
         }
     }
     Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Brush.linearGradient(listOf(film.tint, Panel, Ink))), contentAlignment = Alignment.Center) {
