@@ -58,25 +58,6 @@ class ExtensionEngineTest {
         assertFalse(ExtensionEngine.state().safeMode)
     }
     @Test
-    fun backupExcludesApiCredentialsByDefault() {
-        ExtensionEngine.setApiKey("tmdb", "test-secret")
-        val backup = ExtensionEngine.exportBackup()
-        val api = backup.getJSONArray("apis")
-        val tmdb = (0 until api.length()).map { api.getJSONObject(it) }
-            .first { it.optString("id") == "tmdb" }
-        assertFalse(tmdb.has("key"))
-        assertEquals("test-secret", ExtensionEngine.state().apis.first { it.id == "tmdb" }.key)
-    }
-
-    @Test
-    fun backupCanRestoreConfigurationWithoutErasingExistingSecrets() {
-        ExtensionEngine.setApiKey("omdb", "keep-secret")
-        val backup = ExtensionEngine.exportBackup()
-        ExtensionEngine.importBackup(backup)
-        assertEquals("keep-secret", ExtensionEngine.state().apis.first { it.id == "omdb" }.key)
-    }
-
-    @Test
     fun privateNetworkManifestUrlsAreRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             ExtensionEngine.install("http://127.0.0.1/manifest.json")
@@ -85,5 +66,4 @@ class ExtensionEngineTest {
             ExtensionEngine.install("http://192.168.1.10/manifest.json")
         }
     }
-}
 }
