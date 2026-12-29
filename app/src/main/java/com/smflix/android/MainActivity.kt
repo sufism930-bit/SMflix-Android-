@@ -360,6 +360,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 }
             }
         }
+        if (homeMode == "Discover" && query.isBlank()) item { HeroBanner(sectionFilms, hero, setHero) { sectionFilms.getOrNull(hero % sectionFilms.size)?.let(openFilm) } }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(CircleShape).background(Panel).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Discover", "Explore").forEach { mode ->
@@ -370,7 +371,6 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 }
             }
         }
-        if (homeMode == "Discover" && query.isBlank()) item { HeroBanner(sectionFilms, hero, setHero) { sectionFilms.getOrNull(hero % sectionFilms.size)?.let(openFilm) } }
         if (homeMode == "Explore") {
             item { SectionHeader("Smart Collections", "CURATED", fg) }
             items(listOf("Top Rated", "Recently Added", "Movies", "Series", "Anime"), key = { it }) { name ->
@@ -395,20 +395,9 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
             item { SectionHeader("All Titles", "BROWSE", fg) }
             if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
             else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
-        } else if (category == "Universes") {
-            item { SectionHeader("Explore Universes", "9 COLLECTIONS", fg) }
-            items(universes) { name -> FolderRow(name, "Films • Series • Related titles", fg) { openCollection(name) } }
-            item { SectionHeader("Explore by year", "ANIME SERIES", fg) }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    listOf("2026", "2025", "2024", "2023").forEach { year -> FolderTile(year, "Anime series", fg) { openCollection("$year Anime") } }
-                }
-            }
         } else {
             if (query.isBlank()) {
-                item { SectionHeader("Continue Watching", "VIEW ALL", fg) }
                 if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
-                else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
                 if (sectionFilms.isNotEmpty()) {
                     item { SectionHeader("Trending Now", "EXPLORE", fg) }
                     item { FilmRow(sectionFilms, fg, openFilm, toggleSave, saved) }
