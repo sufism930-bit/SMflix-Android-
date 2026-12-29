@@ -134,7 +134,7 @@ object ExtensionRestRuntime {
         return (0 until array.length()).mapNotNull { index ->
             val obj = array.optJSONObject(index) ?: return@mapNotNull null
             val url = textAt(obj, config.streamUrlField)
-            if (url.isBlank()) return@mapNotNull null
+            if (url.isBlank() || runCatching { UniversalProviderEngine.validateRemoteUrl(url) }.isFailure) return@mapNotNull null
             val headers = runCatching { JSONObject(config.headersJson) }.getOrNull()
             val map = mutableMapOf<String, String>()
             headers?.keys()?.forEach { map[it] = headers.optString(it) }
