@@ -138,7 +138,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
                 Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(13.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)){Text("Safe Mode",color=fg,fontWeight=FontWeight.SemiBold);Text("Temporarily blocks external provider requests",color=Color.LightGray,fontSize=10.sp)}
-                        Switch(safe,onCheckedChange{safe=it;prefs.edit().putBoolean("addons_safe_mode",it).apply();ExtensionEngine.setSafeMode(it)})
+                        Switch(safe,onCheckedChange = {safe=it;prefs.edit().putBoolean("addons_safe_mode",it).apply();ExtensionEngine.setSafeMode(it)})
                     }
                     Text("Remote executable packages remain quarantined. Network requests use an 8-second timeout and reject private/local hosts.",color=Color.LightGray,fontSize=10.sp)
                 }
