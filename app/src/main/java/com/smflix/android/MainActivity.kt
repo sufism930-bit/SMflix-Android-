@@ -1026,6 +1026,14 @@ fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
 @Composable
 private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit) {
     val isSeries = film.type.startsWith("SERIES", true)
+    val context = LocalContext.current
+    var detailData by remember(film.source, film.externalId) { mutableStateOf(FilmDetailData()) }
+    var detailLoading by remember(film.source, film.externalId) { mutableStateOf(true) }
+    LaunchedEffect(film.source, film.externalId) {
+        detailLoading = true
+        detailData = loadFilmDetailData(context, film)
+        detailLoading = false
+    }
     val metaItems = listOfNotNull(
         film.year.takeIf { it.isNotBlank() && it != "—" },
         film.contentRating.takeIf { it.isNotBlank() && it != "NR" },
@@ -1109,19 +1117,70 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
         if (isSeries) item {
             Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
                 SectionHeader("Episodes", "SEASONS", fg)
-                Text("Season and episode listings will appear when the connected provider supplies episode-level data.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                when {
+                    detailLoading -> CircularProgressIndicator(Modifier.padding(horizontal = 20.dp).size(18.dp), color = Rose, strokeWidth = 2.dp)
+                    detailData.episodes.isEmpty() -> Text("Episode information is not available from this catalogue source.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                    else -> {
+                        val grouped = detailData.episodes.groupBy { it.season }.toSortedMap()
+                        grouped.forEach { (season, episodes) ->
+                            Text(if (season == 0) "Specials" else "Season " + season, color = Rose, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                            episodes.forEach { episode ->
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp)) {
+                                    Text("E" + episode.episode + " • " + episode.title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    if (episode.airDate.isNotBlank()) Text(episode.airDate, color = Rose, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp))
+                                    if (episode.overview.isNotBlank()) Text(episode.overview, color = Muted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 5.dp))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
             Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
                 SectionHeader("Cast & crew", "PEOPLE", fg)
-                Text("Cast information is not included in this catalogue result yet.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                when {
+                    detailLoading -> CircularProgressIndicator(Modifier.padding(horizontal = 20.dp).size(18.dp), color = Rose, strokeWidth = 2.dp)
+                    detailData.cast.isEmpty() && detailData.crew.isEmpty() -> Text("Cast information is not available from this catalogue source.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                    else -> {
+                        if (detailData.cast.isNotEmpty()) {
+                            Text("CAST", color = Rose, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                            detailData.cast.forEach { person ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(person.name, color = fg, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                    Text(person.role, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                                }
+                            }
+                        }
+                        if (detailData.crew.isNotEmpty()) {
+                            Text("CREW", color = Rose, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                            detailData.crew.forEach { person ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(person.name, color = fg, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                    Text(person.role, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
             Column(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp)) {
                 SectionHeader("More Like This", "DISCOVER", fg)
-                Text("Related titles will be shown here as soon as the provider returns recommendations for this title.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                when {
+                    detailLoading -> CircularProgressIndicator(Modifier.padding(horizontal = 20.dp).size(18.dp), color = Rose, strokeWidth = 2.dp)
+                    detailData.recommendations.isEmpty() -> Text("Recommendations are not available from this catalogue source yet.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                    else -> LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(detailData.recommendations) { related ->
+                            Column(Modifier.width(112.dp)) {
+                                FilmArtwork(related, Modifier.fillMaxWidth().height(150.dp), 12)
+                                Text(related.title, color = fg, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                                Text(related.year, color = Muted, fontSize = 9.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
