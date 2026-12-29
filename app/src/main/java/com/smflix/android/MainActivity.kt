@@ -149,7 +149,7 @@ private fun SMflixApp(appVersion: String) {
     }
     val hideWatched = settingsPrefs.getBoolean(profileKey("hide_watched_content"), settingsPrefs.getBoolean("hide_watched_content", false))
     val markWatched: (Film) -> Unit = { film ->
-        if (!watched.contains(film.title)) watched.add(film.title)
+        if (watched.contains(film.title)) watched.remove(film.title) else watched.add(film.title)
         settingsPrefs.edit().putStringSet(profileKey("watched_titles"), watched.toSet()).apply()
     }
     val toggleSaved: (Film) -> Unit = { film ->
@@ -474,7 +474,7 @@ private fun FilmRow(list: List<Film>, fg: Color, open: (Film) -> Unit, save: (Fi
         items(list, key = { it.title }) { film ->
             Column(Modifier.width(126.dp)) {
                 Box(Modifier.fillMaxWidth().height(174.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(film.tint, Panel))).clickable { open(film) }) {
-                    Text("SM", color = Color.White.copy(.16f), fontSize = 42.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
+                    FilmArtwork(film, Modifier.fillMaxSize(), 15)
                     Box(Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(.55f)).padding(horizontal = 6.dp, vertical = 4.dp)) { Text(film.year, color = Color.White, fontSize = 9.sp) }
                     Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(25.dp).clip(CircleShape).background(Color.Black.copy(.65f)).clickable { save(film) }, contentAlignment = Alignment.Center) {
                         Icon(if (saved.contains(film)) Icons.Default.Bookmark else Icons.Default.Add, null, tint = if (saved.contains(film)) Rose else Color.White, modifier = Modifier.size(15.dp))
@@ -752,9 +752,9 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                                 Spacer(Modifier.width(5.dp)); Text(if (isSaved) "Saved" else "Watchlist", color = fg, maxLines = 1)
                             }
                         }
-                        OutlinedButton(onClick = markWatched, enabled = !isWatched, modifier = Modifier.fillMaxWidth().height(48.dp), shape = CircleShape) {
+                        OutlinedButton(onClick = markWatched, modifier = Modifier.fillMaxWidth().height(48.dp), shape = CircleShape) {
                             Icon(Icons.Default.CheckCircle, null, tint = Rose)
-                            Spacer(Modifier.width(7.dp)); Text(if (isWatched) "Watched" else "Mark as watched", color = fg, maxLines = 1)
+                            Spacer(Modifier.width(7.dp)); Text(if (isWatched) "Mark as unwatched" else "Mark as watched", color = fg, maxLines = 1)
                         }
                     }
                 } else {
@@ -767,9 +767,9 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                             Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
                             Spacer(Modifier.width(3.dp)); Text(if (isSaved) "Saved" else "Watchlist", color = fg, maxLines = 1)
                         }
-                        OutlinedButton(onClick = markWatched, enabled = !isWatched, modifier = Modifier.weight(1.25f).height(50.dp), shape = CircleShape) {
+                        OutlinedButton(onClick = markWatched, modifier = Modifier.weight(1.25f).height(50.dp), shape = CircleShape) {
                             Icon(Icons.Default.CheckCircle, null, tint = Rose)
-                            Spacer(Modifier.width(3.dp)); Text(if (isWatched) "Watched" else "Mark watched", color = fg, maxLines = 1)
+                            Spacer(Modifier.width(3.dp)); Text(if (isWatched) "Unwatched" else "Mark watched", color = fg, maxLines = 1)
                         }
                     }
                 }
