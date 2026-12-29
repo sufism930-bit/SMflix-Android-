@@ -323,9 +323,9 @@ object ExtensionEngine {
         if(o.has("imdbRating"))o.optString("imdbRating").toDoubleOrNull() else o.optDouble("rating").takeIf{it>0},
         when(val g=o.opt("genre")){is JSONArray->(0 until g.length()).map{g.optString(it)};is String->g.split(",").map{it.trim()}.filter{it.isNotEmpty()};else->emptyList()})
     private fun normalizeStream(o:JSONObject,provider:String):StreamSource?{
-        val url=o.optString("url").ifBlank{o.optString("externalUrl")};if(url.isBlank())return null
+        val url=o.optString("url").ifBlank{o.optString("externalUrl")};if(url.isBlank()||runCatching{validateRemoteUrl(url)}.isFailure)return null
         val subs=o.optJSONArray("subtitles")?:JSONArray()
-        val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->s.optString("url").takeIf{it.isNotBlank()}?.let{Subtitle(s.optString("id").ifBlank{null},it,s.optString("lang").ifBlank{null},s.optString("label").ifBlank{null})}}}
+        val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->s.optString("url").takeIf{it.isNotBlank()}?.takeIf{runCatching{validateRemoteUrl(it)}.isSuccess}?.let{Subtitle(s.optString("id").ifBlank{null},it,s.optString("lang").ifBlank{null},s.optString("label").ifBlank{null})}}}
         val headers= mutableMapOf<String,String>()
         o.optJSONObject("headers")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
         o.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
