@@ -230,6 +230,65 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 }
             }
             item {
+                Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(13.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Text("CUSTOM REST PROVIDER",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold)
+                    OutlinedTextField(restName,{restName=it},label={Text("Provider name")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restBase,{restBase=it},label={Text("Base URL (HTTPS recommended)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restCatalog,{restCatalog=it},label={Text("Catalog endpoint path")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restSearch,{restSearch=it},label={Text("Search endpoint path")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restMeta,{restMeta=it},label={Text("Metadata endpoint path")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restStreams,{restStreams=it},label={Text("Streams endpoint path")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restItemsPath,{restItemsPath=it},label={Text("Items JSON path (e.g. data.items)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(restIdField,{restIdField=it},label={Text("ID field")},modifier=Modifier.weight(1f),singleLine=true)
+                        OutlinedTextField(restTitleField,{restTitleField=it},label={Text("Title field")},modifier=Modifier.weight(1f),singleLine=true)
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(restPosterField,{restPosterField=it},label={Text("Poster field")},modifier=Modifier.weight(1f),singleLine=true)
+                        OutlinedTextField(restStreamField,{restStreamField=it},label={Text("Stream URL field")},modifier=Modifier.weight(1f),singleLine=true)
+                    }
+                    Text("Authentication",color=fg,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        listOf("NONE","BEARER","API_KEY_QUERY","API_KEY_HEADER").forEach { mode ->
+                            FilterChip(restAuthMode==mode,{restAuthMode=mode},label={Text(mode.replace("_"," "),fontSize=8.sp)})
+                        }
+                    }
+                    OutlinedTextField(restAuthName,{restAuthName=it},label={Text("Auth header / query parameter name")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restSecret,{restSecret=it},label={Text("API secret (encrypted on device)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled=restBase.isNotBlank()&&!restBusy,onClick={
+                            restBusy=true;restMessage=null
+                            val cfg=currentRestConfig()
+                            scope.launch {
+                                val result=withContext(Dispatchers.IO){runCatching{
+                                    ExtensionRestRuntime.save(context,cfg,restSecret)
+                                    ExtensionRestRuntime.test(context,cfg)
+                                }}
+                                restMessage=result.getOrElse{"Test failed • ${it.message}"}
+                                restConfigs=ExtensionRestRuntime.configs(context);restBusy=false;refreshTick++
+                            }
+                        },modifier=Modifier.weight(1f)){Text(if(restBusy)"Testing…" else "Save & Test")}
+                        OutlinedButton(onClick={restName="";restBase="";restSecret="";restMessage=null},modifier=Modifier.weight(1f)){Text("Clear")}
+                    }
+                    restMessage?.let{Text(it,color=if(it.startsWith("Connected"))HubCyan else HubCoral,fontSize=10.sp)}
+                    restConfigs.forEach { cfg ->
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(cfg.name,color=fg,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+                                Text(cfg.baseUrl,color=Color.LightGray,fontSize=9.sp,maxLines=1)
+                            }
+                            TextButton(onClick={
+                                scope.launch {
+                                    val result=withContext(Dispatchers.IO){runCatching{ExtensionRestRuntime.getCatalog(context,cfg).take(5)}}
+                                    restMessage=result.fold({"Loaded ${it.size} normalized item(s)"},{"Catalog failed • ${it.message}"})
+                                }
+                            }){Text("Preview")}
+                            TextButton(onClick={ExtensionRestRuntime.remove(context,cfg.id);restConfigs=ExtensionRestRuntime.configs(context)}){Text("Remove",color=HubCoral)}
+                        }
+                    }
+                }
+            }
+            item {
                 Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(13.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)){Text("Safe Mode",color=fg,fontWeight=FontWeight.SemiBold);Text("Temporarily blocks external provider requests",color=Color.LightGray,fontSize=10.sp)}
