@@ -184,7 +184,7 @@ object ExtensionEngine {
     }
 
     /** Configuration export excludes credentials by default. Secrets must use Android Keystore storage. */
-    fun exportBackup(includeApiKeys:Boolean=false):JSONObject=synchronized(lock){
+    fun exportBackup():JSONObject=synchronized(lock){
         JSONObject().put("schemaVersion",1).put("safeMode",safeMode)
             .put("providers",JSONArray().apply{providers.forEach{p->put(JSONObject().put("id",p.id).put("name",p.name).put("version",p.version)
                 .put("url",p.url).put("format",p.format.name).put("enabled",p.enabled).put("priority",p.priority)
@@ -192,7 +192,7 @@ object ExtensionEngine {
                 .put("categories",JSONArray().apply{p.categories.forEach{put(it.name)}}))}})
             .put("apis",JSONArray().apply{apis.forEach{slot->
                 put(JSONObject().put("id",slot.id).put("name",slot.name).put("enabled",slot.enabled)
-                    .apply{if(includeApiKeys && slot.key.isNotBlank()) put("key",slot.key)})
+                    )})
             }})
     }
     fun importBackup(json:JSONObject){
@@ -212,12 +212,16 @@ object ExtensionEngine {
             providers.clear();restored.sortedBy{it.priority}.forEachIndexed{i,p->providers.add(p.copy(priority=i))}
             val apiArr=json.optJSONArray("apis")?:JSONArray()
             for(i in 0 until apiArr.length()){val a=apiArr.optJSONObject(i)?:continue;val n=apis.indexOfFirst{it.id==a.optString("id")}
-                if(n>=0)apis[n]=apis[n].copy(
-                    key=if(a.has("key")) a.optString("key") else apis[n].key,
-                    enabled=a.optBoolean("enabled",true)
-                )}
+                if(n>=0)apis[n]=apis[n].copy(enabled=a.optBoolean("enabled",true))}
+            repositories.clear()
+            val repoArr=json.optJSONArray("repositories")?:JSONArray()
+            for(i in 0 until repoArr.length()){
+                val r=repoArr.optJSONObject(i)?:continue
+                repositories.add(Repository(r.optString("id"),r.optString("name"),r.optString("url"),
+                    r.optString("version","unknown"),r.optInt("packageCount"),r.optLong("updatedAt")))
+            }
         }
-        setSafeMode(json.optBoolean("safeMode"));log("INFO","backup","Configuration restored")
+        setSafeMode(json.optBoolean("safeMode",true));log("INFO","backup","Configuration restored")
     }
 
     private fun activeManifest(id:String,category:Category):Provider{
