@@ -171,8 +171,9 @@ private fun SMflixApp(appVersion: String) {
     val bg = if (highContrast) { if (dark) Color.Black else Color.White } else if (dark) Ink else Color(0xFFF4F1F3)
     val fg = if (highContrast) { if (dark) Color.White else Color.Black } else if (dark) Color.White else Color(0xFF171318)
 
-    BackHandler(selected != null || collection != null || tab != "Home" || category != "Cinema") {
+    BackHandler(activePlayback != null || selected != null || collection != null || tab != "Home" || category != "Cinema") {
         when {
+            activePlayback != null -> activePlayback = null
             selected != null -> selected = null
             collection != null -> collection = null
             tab != "Home" -> tab = "Home"
@@ -203,7 +204,8 @@ private fun SMflixApp(appVersion: String) {
                         }, label = "screen"
                     ) { dest ->
                         when {
-                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }, { toggleSaved(dest.second!!) }) { related ->
+                            activePlayback != null -> SMflixPlaybackScreen(activePlayback!!) { activePlayback = null }
+                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }, { toggleSaved(dest.second!!) }, { activePlayback = dest.second!! }) { related ->
                                 selected = related
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, category, fg, { collection = null }) { selected = it }
