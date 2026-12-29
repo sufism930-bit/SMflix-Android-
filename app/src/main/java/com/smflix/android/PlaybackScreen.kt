@@ -59,6 +59,29 @@ private val PlayerPanel = Color(0xE617161B)
 private val PlayerRose = Color(0xFFF2A7B8)
 private val PlayerMuted = Color(0xFFAAA3AD)
 
+private fun validatePlayableStreamUrl(rawUrl: String): String {
+    val candidate = rawUrl.trim()
+    require(candidate.isNotBlank() && !candidate.equals("kotlin.Unit", true)) {
+        "Provider returned an empty or invalid stream URL. Please choose another source."
+    }
+    val parsed = runCatching { java.net.URL(candidate) }.getOrElse {
+        throw IllegalArgumentException("Invalid stream URL: expected a complete HTTP(S) URL.", it)
+    }
+    require(parsed.protocol.equals("http", true) || parsed.protocol.equals("https", true)) {
+        "Unsupported stream URL protocol. Only HTTP and HTTPS streams can be played."
+    }
+    require(parsed.host.isNotBlank()) { "Invalid stream URL: host is missing." }
+    return parsed.toExternalForm()
+}
+
+private fun cleanStreamName(value: String?): String {
+    val cleaned = value.orEmpty().trim()
+    val withoutTag = listOf("[HLS]", "[DASH]", "[MP4]", "[PROGRESSIVE]")
+        .firstOrNull { cleaned.startsWith(it, true) }
+        ?.let { cleaned.removePrefix(it).trimStart(' ', '-', '•', ':') } ?: cleaned
+    return withoutTag.takeIf { it.isNotBlank() && !it.equals("null", true) }.orEmpty()
+}
+
 private fun describePlaybackError(playbackError: PlaybackException): String {
     val httpError = generateSequence<Throwable>(playbackError) { it.cause }
         .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
@@ -107,10 +130,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
     var playbackDiagnostic by remember(film) { mutableStateOf<String?>(null) }
-    val streamDisplayName = stream?.let {
-        it.name.takeIf { name -> name.isNotBlank() && !name.equals("null", true) }
-            ?: it.title.takeIf { title -> title.isNotBlank() && !title.equals("null", true) }
-    } ?: film.title
+    val streamDisplayName = stream?.let { cleanStreamName(it.name).ifBlank { cleanStreamName(it.title) } }
+        ?.takeIf { it.isNotBlank() } ?: film.title
+    var detectedFormatLabel by remember(film) { mutableStateOf<String?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     val hoverSource = remember { MutableInteractionSource() }
     val isHovered by hoverSource.collectIsHoveredAsState()
@@ -184,6 +206,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         loading = true
         error = null
         playbackDiagnostic = null
+        detectedFormatLabel = null
         stream = withContext(Dispatchers.IO) {
             val sourcePrefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
             val safeMode=sourcePrefs.getBoolean("addons_safe_mode", true)
@@ -238,8 +261,15 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 val displayName = selected.name.takeIf { it.isNotBlank() && !it.equals("null", true) }
                     ?: selected.title.takeIf { it.isNotBlank() && !it.equals("null", true) }
                     ?: film.title
+                // Validate the provider URL before any request or Media3 MediaItem creation.
+                val playableUrl = validatePlayableStreamUrl(selected.url)
                 val inspection = withContext(Dispatchers.IO) {
-                    StreamInspector.inspect(selected.url, selected.headers, selected.type)
+                    StreamInspector.inspect(playableUrl, selected.headers, selected.type)
+                }
+                detectedFormatLabel = when (inspection.format) {
+                    StreamInspector.Format.HLS -> "HLS"
+                    StreamInspector.Format.DASH -> "DASH"
+                    StreamInspector.Format.PROGRESSIVE -> "MP4 / Progressive"
                 }
                 playbackDiagnostic = StreamInspector.diagnostic(displayName, inspection)
                 if (inspection.httpStatus !in 200..299) {
@@ -252,11 +282,18 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 val httpFactory = DefaultHttpDataSource.Factory()
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(selected.headers)
-                val itemBuilder = MediaItem.Builder().setUri(selected.url)
+                // Use the inspected redirect target and match Media3 MIME type to detected format.
+                val itemBuilder = MediaItem.Builder().setUri(validatePlayableStreamUrl(inspection.finalUrl))
                 when (inspection.format) {
                     StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
                     StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-                    StreamInspector.Format.PROGRESSIVE -> Unit
+                    StreamInspector.Format.PROGRESSIVE -> {
+                        val path = runCatching { java.net.URL(inspection.finalUrl).path.lowercase(Locale.ROOT) }.getOrDefault("")
+                        if (inspection.contentType.equals("video/mp4", true) ||
+                            inspection.contentType.equals("application/mp4", true) || path.endsWith(".mp4") || path.endsWith(".m4v")) {
+                            itemBuilder.setMimeType(MimeTypes.VIDEO_MP4)
+                        }
+                    }
                 }
                 val externalSubtitles = selected.subtitles.mapNotNull { subtitle ->
                     val uri = runCatching { Uri.parse(subtitle.url) }.getOrNull() ?: return@mapNotNull null
@@ -389,7 +426,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(film.title, color = Color.White, fontSize = 15.sp, maxLines = 1)
                 Text(stream?.let {
-                    val streamKind = it.quality?.takeIf { value -> value.isNotBlank() && !value.equals("null", true) }
+                    val streamKind = detectedFormatLabel
                         ?: it.type.takeIf { value -> value.isNotBlank() && !value.equals("null", true) }
                         ?: "Auto-detected"
                     "$streamDisplayName • $streamKind"
