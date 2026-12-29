@@ -262,21 +262,6 @@ private fun ContentRatingSettings(fg: androidx.compose.ui.graphics.Color, prefs:
     var confirmPin by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
 
-    fun requestProtectedAction(action: String) {
-        pendingAction = action
-        pin = ""
-        confirmPin = ""
-        status = ""
-        if (hasPin) {
-            dialogMode = "verify"
-        } else if (action == "change") {
-            dialogMode = "setup"
-        } else {
-            applyProtectedAction(action)
-            dialogMode = null
-        }
-    }
-
     fun applyProtectedAction(action: String) {
         when {
             action == "filter_on" || action == "filter_off" -> {
@@ -294,6 +279,22 @@ private fun ContentRatingSettings(fg: androidx.compose.ui.graphics.Color, prefs:
             }
         }
     }
+    fun requestProtectedAction(action: String) {
+        pendingAction = action
+        pin = ""
+        confirmPin = ""
+        status = ""
+        if (hasPin) {
+            dialogMode = "verify"
+        } else if (action == "change") {
+            dialogMode = "setup"
+        } else {
+            applyProtectedAction(action)
+            dialogMode = null
+        }
+    }
+
+
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
         item {
