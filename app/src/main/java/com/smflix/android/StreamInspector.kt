@@ -20,7 +20,7 @@ internal object StreamInspector {
         }
     }
 
-    fun inspect(url: String, headers: Map<String, String>): Result {
+    fun inspect(url: String, headers: Map<String, String>, hint: String = ""): Result {
         var current = URL(UniversalProviderEngine.validateRemoteUrl(url).toString())
         var redirectCount = 0
         while (redirectCount <= 5) {
@@ -55,7 +55,7 @@ internal object StreamInspector {
                     } } ?: byteArrayOf()
                 }.getOrDefault(byteArrayOf())
                 val prefix = body.toString(Charsets.UTF_8).trimStart().take(256).lowercase(Locale.ROOT)
-                val format = detectFormat(current.toString(), contentType, prefix)
+                val format = detectFormat(current.toString(), contentType, prefix, hint)
                 return Result(format, status, contentType.ifBlank { "unknown" }, current.toString())
             } finally {
                 connection.disconnect()
