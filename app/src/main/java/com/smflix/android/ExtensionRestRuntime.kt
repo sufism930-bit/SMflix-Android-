@@ -147,7 +147,7 @@ object ExtensionRestRuntime {
         val item = when (direct) {
             is JSONObject -> direct
             is JSONArray -> direct.optJSONObject(0)
-            else -> json.optJSONObject("data") ?: json
+            else -> json.optJSONObject("meta") ?: json.optJSONObject("data") ?: json
         }
         return item?.let { mapItem(it, config) }
     }
