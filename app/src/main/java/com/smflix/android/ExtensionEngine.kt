@@ -85,7 +85,7 @@ object ExtensionEngine {
             if(lower.substringBefore('?').endsWith(".zip")||lower.substringBefore('?').endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
             validateRemoteUrl(url)
             val json=fetchJson(url)
-            return if(json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")))
+            return if(isManifestPayload(url,json))
                 listOf(installManifest(url,json)) else installRepository(url,json)
         } catch(e:Exception) {
             val reason=technicalReason(e)
@@ -95,14 +95,24 @@ object ExtensionEngine {
         }
     }
 
+    /** URL and payload-aware Stremio manifest detection shared by install and refresh. */
+    internal fun isManifestPayload(url:String,json:JSONObject):Boolean {
+        val path=runCatching{URL(url).path.lowercase()}.getOrDefault(url.substringBefore('?').lowercase())
+        return path.endsWith("/manifest.json") ||
+            (json.has("id") && (json.has("resources") || json.has("catalogs"))) ||
+            (json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")))
+    }
+
     private fun installManifest(url:String,json:JSONObject,repositoryUrl:String?=null):Provider{
         val id=json.optString("id").ifBlank{"manifest_"+url.hashCode().toUInt().toString(16)}
         val resources=json.optJSONArray("resources")?:JSONArray()
+        val catalogs=json.optJSONArray("catalogs")?:JSONArray()
         val cats=buildSet{
             for(i in 0 until resources.length()){
                 val item=resources.opt(i); val name=if(item is JSONObject)item.optString("name") else item.toString()
                 when(name.lowercase()){"stream"->add(Category.STREAMS);"catalog"->add(Category.CATALOGS);"meta"->add(Category.METADATA);"subtitles"->add(Category.SUBTITLES)}
             }
+            if(catalogs.length()>0) add(Category.CATALOGS)
         }.ifEmpty{setOf(Category.OTHER)}
         val p=Provider(id,json.optString("name",id),json.optString("version","0.0.0"),url,Format.MANIFEST,cats,manifest=json,repositoryUrl=repositoryUrl)
         synchronized(lock){providers.removeAll{it.id==id};providers.add(p.copy(priority=providers.size))}
@@ -171,7 +181,7 @@ object ExtensionEngine {
                     else -> {
                         // Do not rely on filename extensions: many repositories publish extensionless manifest URLs.
                         val manifestJson=fetchJson(resolved)
-                        if(manifestJson.has("resources")||(manifestJson.has("id")&&manifestJson.has("version")&&manifestJson.has("types"))){
+                        if(isManifestPayload(resolved,manifestJson)){
                             val newVersion=entry.optString("version").ifBlank{manifestJson.optString("version","0.0.0")}
                             val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
                             if(previous!=null&&compareVersions(newVersion,previous.version)<0) {
@@ -236,7 +246,7 @@ object ExtensionEngine {
         try {
             validateRemoteUrl(url)
             val json=fetchJson(url)
-            require(!json.has("resources")){"This URL is a manifest, not a repository"}
+            if(isManifestPayload(url,json)) return listOf(installManifest(url,json))
             return installRepository(url,json)
         } catch(e:Exception) {
             recordFailure(url,e)
