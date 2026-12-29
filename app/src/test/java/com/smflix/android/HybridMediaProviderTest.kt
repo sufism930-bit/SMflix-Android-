@@ -201,6 +201,7 @@ class HybridMediaProviderTest {
         )
         val decoded = SandboxIpcProtocol.decodeRequest(SandboxIpcProtocol.encode(request))
         assertEquals(request, decoded)
+        assertEquals(SandboxIpcProtocol.sha256(request.script), decoded.scriptSha256)
     }
 
     @Test fun sandboxIpcRejectsUnknownOperationsAndNonHttpsPluginUrls() {
@@ -244,6 +245,20 @@ class HybridMediaProviderTest {
                 ok = true,
                 resultJson = "x".repeat(SandboxIpcProtocol.MAX_RESULT_CHARS + 1)
             ))
+        }.isSuccess)
+    }
+
+    @Test fun sandboxIpcRejectsTamperedPluginScriptDigest() {
+        val request = SandboxIpcRequest(
+            requestId = 91L,
+            operation = SandboxIpcProtocol.OP_SEARCH,
+            pluginId = "sample.plugin",
+            pluginUrl = "https://plugins.example/provider.js",
+            script = "export default {}",
+            argumentsJson = "{}"
+        )
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(request.copy(scriptSha256 = "0".repeat(64)))
         }.isSuccess)
     }
 
