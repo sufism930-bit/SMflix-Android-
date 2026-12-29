@@ -541,8 +541,8 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
     var addonUrl by remember { mutableStateOf("") }
     var addonName by remember { mutableStateOf("") }
     var installing by remember { mutableStateOf(false) }
-    var engineProviders by remember { mutableStateOf(ExtensionEngine.state().providers) }
-    var repositories by remember { mutableStateOf(ExtensionEngine.state().repositories) }
+    var engineProviders by remember { mutableStateOf(runCatching { ExtensionEngine.state().providers }.getOrDefault(emptyList())) }
+    var repositories by remember { mutableStateOf(runCatching { ExtensionEngine.state().repositories }.getOrDefault(emptyList())) }
     var safeMode by remember { mutableStateOf(prefs.getBoolean("addons_safe_mode", true)) }
     var addons by remember {
         mutableStateOf(runCatching {
@@ -612,7 +612,9 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                     }
                     SettingsGroup("Installed sources (${addons.size})")
                 }
-                items(addons.indices.toList(), key = { addons[it].optString("url") }) { index ->
+                // URL alone is not a safe LazyColumn key: duplicate saved URLs crash Compose.
+                // Include the row index so legacy/duplicated entries still receive unique keys.
+                items(addons.indices.toList(), key = { index -> "${index}:${addons[index].optString("url")}" }) { index ->
                     val addon = addons[index]
                     val url = addon.optString("url")
                     val engineMatch = engineProviders.filter { it.url == url }
@@ -672,7 +674,8 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                             ExtensionEngine.setSafeMode(it)
                         })
                     }
-                    Text("Loaded providers: ${engineProviders.size} • Repositories: ${repositories.size} • Logs: ${ExtensionEngine.state().logs.size}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    val logCount = runCatching { ExtensionEngine.state().logs.size }.getOrDefault(0)
+                    Text("Loaded providers: ${engineProviders.size} • Repositories: ${repositories.size} • Logs: $logCount", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 8.dp))
                     OutlinedButton(onClick = {
                         val json = JSONArray().apply { addons.forEach { put(it) } }.toString(2)
                         clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix add-on backup", json))
