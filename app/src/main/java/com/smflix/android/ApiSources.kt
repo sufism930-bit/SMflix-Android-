@@ -44,6 +44,7 @@ private data class ApiProvider(
 
 private val apiProviders = listOf(
     ApiProvider("tvmaze", "TVmaze", "TV shows, episodes and schedules", false, "No key required"),
+    ApiProvider("mdblist", "MDBList", "Movie and show search and catalogue metadata", true, "MDBList API Key"),
     ApiProvider("omdb", "OMDb", "Movie and series details, IMDb IDs and ratings", true, "OMDb API Key"),
     ApiProvider("anilist", "AniList", "Anime search, seasons, genres and scores", false, "Public GraphQL API"),
     ApiProvider("kitsu", "Kitsu", "Anime catalogue and discovery", false, "Public API")
@@ -134,6 +135,12 @@ private suspend fun verifyProvider(context: Context, provider: ApiProvider, cred
                 "tvmaze" -> {
                     requestApi("https://api.tvmaze.com/search/shows?q=office")
                     "Connected • TVmaze public API available"
+                }
+                "mdblist" -> {
+                    val q = URLEncoder.encode("Batman", "UTF-8")
+                    val json = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(credential, "UTF-8")}&query=$q&limit=1"))
+                    if (json.has("search")) "Connected • MDBList API key verified"
+                    else "MDBList responded, but search format was unexpected"
                 }
                 "omdb" -> {
                     val q = URLEncoder.encode("Batman", "UTF-8")
@@ -317,7 +324,7 @@ fun ApiManagerSection(fg: Color) {
                     fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        Text("TMDB and TVmaze attribution/licence notices must be retained. Provider access and rate limits can change.", color = Muted, fontSize = 9.sp)
+        Text("TMDB, TVmaze and MDBList attribution/licence notices must be retained. MDBList ratings are not displayed here. Provider access and rate limits can change.", color = Muted, fontSize = 9.sp)
     }
 }
 
@@ -361,6 +368,20 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                     for (i in 0 until minOf(root.length(), 10)) {
                         val show = root.getJSONObject(i).optJSONObject("show") ?: continue
                         add(show.optString("name"), "SERIES • TVMAZE", show.optString("premiered").take(4), show.optString("summary").replace(Regex("<[^>]*>"), ""))
+                    }
+                }
+                "mdblist" -> {
+                    val key = ApiCredentialVault.read(context, "mdblist").orEmpty()
+                    if (key.isNotBlank()) {
+                        val root = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=10"))
+                        val arr = root.optJSONArray("search") ?: org.json.JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val item = arr.getJSONObject(i)
+                            val kind = item.optString("type").lowercase()
+                            val mediaType = if (kind == "show" || kind == "series" || kind == "tv") "SERIES • MDBLIST" else "MOVIE • MDBLIST"
+                            add(item.optString("title"), mediaType, item.optString("year").take(4),
+                                "MDBList catalogue • IDs: " + (item.optJSONObject("ids")?.optString("imdbid").orEmpty().ifBlank { "metadata available" }))
+                        }
                     }
                 }
                 "omdb" -> {
