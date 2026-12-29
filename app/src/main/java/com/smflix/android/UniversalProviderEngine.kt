@@ -65,7 +65,8 @@ object UniversalProviderEngine {
             if(line.startsWith("#EXTINF",true)) title=line.substringAfter(',',"Playlist item").trim()
             else if(!line.startsWith("#")) {
                 val resolved=runCatching{URL(URL(base),line).toString()}.getOrDefault(line)
-                if(resolved.startsWith("http://",true)||resolved.startsWith("https://",true)) {
+                val safe=runCatching{validateRemoteUrl(resolved)}.isSuccess
+                if(safe&&(resolved.startsWith("http://",true)||resolved.startsWith("https://",true))) {
                     out.add(NormalizedStream("Playlist",title,resolved,null,if(resolved.substringBefore('?').endsWith(".m3u8",true))"HLS" else "HTTP"))
                     title="Playlist item"
                 }
@@ -80,6 +81,7 @@ object UniversalProviderEngine {
         val lower=url.substringBefore('?').lowercase()
         if(lower.endsWith(".js")||lower.endsWith(".mjs")||lower.endsWith(".zip")||lower.endsWith(".cs3"))
             return Detection(Kind.QUARANTINED,0,0,"","Executable package quarantined",emptySet(),emptyList())
+        validateRemoteUrl(url)
         if(isDirectMedia(url) && !lower.endsWith(".m3u")) return Detection(Kind.DIRECT_MEDIA,0,0,"","Direct media URL",setOf("Streams"),emptyList())
         val body=fetch(url)
         val elapsed=(System.nanoTime()-started)/1_000_000
