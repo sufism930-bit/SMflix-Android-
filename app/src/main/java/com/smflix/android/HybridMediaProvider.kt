@@ -66,6 +66,20 @@ data class StreamSource(
     fun validatedUrl(): String = validatePlayableStreamUrl(url, "StreamSource(name=$name)")
 }
 
+/**
+ * External subtitles share the playback HTTP data source, including provider headers.
+ * Only same-origin subtitle URLs are accepted so credentials/Referer headers cannot
+ * accidentally be forwarded to an unrelated subtitle host.
+ */
+internal fun isSameOriginSubtitleUrl(streamUrl: String, subtitleUrl: String): Boolean = runCatching {
+    val stream = URL(validatePlayableStreamUrl(streamUrl, "subtitle stream origin"))
+    val subtitle = URL(validatePlayableStreamUrl(subtitleUrl, "external subtitle"))
+    fun effectivePort(url: URL): Int = if (url.port >= 0) url.port else url.defaultPort
+    stream.protocol.equals(subtitle.protocol, true) &&
+        stream.host.equals(subtitle.host, true) &&
+        effectivePort(stream) == effectivePort(subtitle)
+}.getOrDefault(false)
+
 enum class ExtensionFormat { MANIFEST, REPOSITORY, JAVASCRIPT, UNKNOWN }
 
 /**
