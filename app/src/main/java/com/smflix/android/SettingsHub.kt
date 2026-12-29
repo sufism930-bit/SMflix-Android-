@@ -49,7 +49,8 @@ fun SettingsHubScreen(
     hapticIntensity: String, setHapticIntensity: (String) -> Unit,
     refresh: String, setRefresh: (String) -> Unit,
     logo: String, setLogo: (String) -> Unit,
-    appVersion: String
+    appVersion: String,
+    activeProfile: String, onProfileChanged: (String) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
@@ -86,7 +87,7 @@ fun SettingsHubScreen(
             }
             when {
                 extensions -> ExtensionsAndApisScreen(fg, prefs)
-                page == "Account & Profile" -> AccountProfileSettings(fg, prefs)
+                page == "Account & Profile" -> AccountProfileSettings(fg, prefs, activeProfile, onProfileChanged)
                 page == "Playback Settings" -> PlaybackSettings(fg, prefs, autoplay, setAutoplay)
                 page == "Download Settings" -> DownloadSettings(fg, prefs)
                 page == "Audio & Subtitles" -> AudioSubtitleSettings(fg, prefs)
@@ -153,9 +154,9 @@ private fun InfoPanel(text: String) {
     Text(text, color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp))
 }
 @Composable
-private fun AccountProfileSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
+private fun AccountProfileSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences, activeProfile: String, onProfileChanged: (String) -> Unit) {
     var profiles by remember { mutableStateOf(prefs.getStringSet("profile_names", setOf("Main Profile"))?.toList()?.sorted() ?: listOf("Main Profile")) }
-    var active by remember { mutableStateOf(prefs.getString("active_profile", "Main Profile") ?: "Main Profile") }
+    var active by remember(activeProfile) { mutableStateOf(activeProfile) }
     var addDialog by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
@@ -163,7 +164,7 @@ private fun AccountProfileSettings(fg: androidx.compose.ui.graphics.Color, prefs
             SettingsGroup("Profiles", "Create and switch local app profiles on this device.")
             profiles.forEach { name ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Panel, RoundedCornerShape(13.dp)).clickable {
-                    active = name; prefs.edit().putString("active_profile", name).apply()
+                    active = name; prefs.edit().putString("active_profile", name).apply(); onProfileChanged(name)
                 }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.AccountCircle, null, tint = Rose)
                     Text(name, color = fg, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 10.dp))
@@ -185,7 +186,7 @@ private fun AccountProfileSettings(fg: androidx.compose.ui.graphics.Color, prefs
             if (clean.isNotEmpty() && profiles.none { it.equals(clean, true) }) {
                 profiles = (profiles + clean).sorted()
                 prefs.edit().putStringSet("profile_names", profiles.toSet()).putString("active_profile", clean).apply()
-                active = clean
+                active = clean; onProfileChanged(clean)
             }
             newName = ""; addDialog = false
         }) { Text("Add") } },
@@ -252,15 +253,59 @@ private fun AppLanguageSettings(fg: androidx.compose.ui.graphics.Color, prefs: a
 }
 @Composable
 private fun ContentRatingSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
+    var enabled by remember { mutableStateOf(prefs.getBoolean("rating_filter_enabled", false)) }
+    var hasPin by remember { mutableStateOf(prefs.contains("rating_pin_hash") && prefs.contains("rating_pin_salt")) }
+    var pinDialog by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
         item {
             SettingsGroup("Content preferences")
-            PrefSwitch("Enable rating filter", "Save a preferred maximum content rating.", "rating_filter_enabled", false, prefs, fg)
-            PrefChoice("Maximum rating", "Preference only; catalogue filtering is not yet connected.", "maximum_content_rating", listOf("G", "PG", "PG-13", "16+", "18+"), "PG-13", prefs, fg)
+            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(13.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Enable rating filter", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Only titles with known ratings at or below your limit appear.", color = Muted, fontSize = 10.sp)
+                }
+                Switch(enabled, { enabled = it; prefs.edit().putBoolean("rating_filter_enabled", it).apply() })
+            }
+            PrefChoice("Maximum rating", "G → PG → PG-13 → 16+ → 18+", "maximum_content_rating", listOf("G", "PG", "PG-13", "16+", "18+"), "PG-13", prefs, fg)
             SettingsGroup("PIN protection")
-            InfoPanel("A secure PIN-protected content gate is not implemented yet. This screen does not store a plain-text PIN or claim protected access is active.")
+            SettingInfo("PIN status", if (hasPin) "PIN configured" else "No PIN configured", fg)
+            Button(onClick = { pin = ""; confirmPin = ""; status = ""; pinDialog = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                Text(if (hasPin) "Change PIN" else "Set PIN")
+            }
+            if (hasPin) TextButton(onClick = { prefs.edit().remove("rating_pin_hash").remove("rating_pin_salt").apply(); hasPin = false }) { Text("Remove PIN", color = Rose) }
+            if (status.isNotBlank()) Text(status, color = Rose, fontSize = 10.sp)
+            InfoPanel("PIN is stored as a salted PBKDF2 hash, not plain text. Rating filtering only works for metadata sources that provide a known content rating; unsupported/unrated records are excluded when the filter is enabled. This PIN protects these content settings only, not the whole app.")
         }
     }
+    if (pinDialog) AlertDialog(
+        onDismissRequest = { pinDialog = false },
+        title = { Text(if (hasPin) "Change content PIN" else "Set content PIN") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text("PIN (4–8 digits)") }, singleLine = true)
+                OutlinedTextField(confirmPin, { confirmPin = it.filter(Char::isDigit).take(8) }, label = { Text("Confirm PIN") }, singleLine = true)
+                if (status.isNotBlank()) Text(status, color = Rose, fontSize = 10.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            if (pin.length !in 4..8) status = "PIN must contain 4–8 digits"
+            else if (pin != confirmPin) status = "PINs do not match"
+            else try {
+                val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+                val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, 120000, 256)
+                val hash = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+                prefs.edit()
+                    .putString("rating_pin_salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+                    .putString("rating_pin_hash", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
+                    .apply()
+                hasPin = true; pinDialog = false; status = "PIN saved securely"
+            } catch (_: Exception) { status = "Secure PIN setup failed" }
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { pinDialog = false }) { Text("Cancel") } }
+    )
 }
 @Composable
 private fun NetworkSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
@@ -341,7 +386,7 @@ private fun AccessibilitySettings(
             LiveSettingChoice("Refresh rate", listOf("Auto", "60 Hz", "120 Hz"), refresh, setRefresh, fg)
             LiveSettingChoice("Logo theme", listOf("Burgundy", "Ocean", "Violet", "Crimson", "Silver"), logo, setLogo, fg)
         }
-        item { InfoPanel("Dark appearance is applied immediately. Font size, contrast and reduced-motion preferences are saved; app-wide application is part of the accessibility integration. Refresh rate remains subject to Android and display support.") }
+        item { InfoPanel("Dark appearance is applied immediately. Font scaling and reduced-motion transitions are being connected app-wide; contrast remains a saved preference for the palette integration. Refresh rate depends on Android and display support.") }
     }
 }
 @Composable
