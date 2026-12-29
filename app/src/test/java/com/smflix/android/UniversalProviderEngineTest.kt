@@ -24,7 +24,7 @@ class UniversalProviderEngineTest {
 #EXTINF:-1,Absolute
 https://cdn.example/a.m3u8
 #EXTINF:-1,Relative
-streams/b.m3u8
+../streams/b.m3u8
 """
         val streams = UniversalProviderEngine.parsePlaylist(playlist, "https://cdn.example/lists/main.m3u")
         assertEquals(2, streams.size)
