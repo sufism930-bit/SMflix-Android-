@@ -1040,11 +1040,14 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
     val isSeries = film.type.startsWith("SERIES", true)
     val context = LocalContext.current
     var detailData by remember(film.source, film.externalId) { mutableStateOf(FilmDetailData()) }
+    var providerMeta by remember(film.source, film.externalId) { mutableStateOf<MediaMeta?>(null) }
     var detailLoading by remember(film.source, film.externalId) { mutableStateOf(true) }
     var selectedSeason by remember(film.source, film.externalId) { mutableStateOf(-1) }
     LaunchedEffect(film.source, film.externalId) {
         detailLoading = true
+        providerMeta = null
         detailData = loadFilmDetailData(context, film)
+        providerMeta = loadManifestProviderMeta(film)
         detailLoading = false
     }
     val metaItems = listOfNotNull(
@@ -1127,7 +1130,7 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
         item {
             Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
                 SectionHeader("Story", "OVERVIEW", fg)
-                Text(film.description.ifBlank { "Synopsis is not available from the connected catalogue source yet." }, color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp))
+                Text((providerMeta?.description?.takeIf { it.isNotBlank() } ?: film.description).ifBlank { "Synopsis is not available from the connected catalogue source yet." }, color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp))
             }
         }
         item {
