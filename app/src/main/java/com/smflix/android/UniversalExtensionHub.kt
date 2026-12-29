@@ -56,6 +56,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var restTitleField by remember{mutableStateOf("title")}
     var restIdField by remember{mutableStateOf("id")}
     var restPosterField by remember{mutableStateOf("poster")}
+    var restTypeField by remember{mutableStateOf("type")}
+    var restYearField by remember{mutableStateOf("year")}
+    var restRatingField by remember{mutableStateOf("rating")}
+    var restGenreField by remember{mutableStateOf("genre")}
     var restStreamField by remember{mutableStateOf("url")}
     var restAuthMode by remember{mutableStateOf("NONE")}
     var restAuthName by remember{mutableStateOf("Authorization")}
@@ -76,7 +80,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
         return ExtensionRestRuntime.Config(id=id,name=restName.ifBlank{"REST provider"},baseUrl=restBase.trim(),
             catalogPath=restCatalog,searchPath=restSearch,metaPath=restMeta,streamsPath=restStreams,
             authMode=restAuthMode,authName=restAuthName,itemsPath=restItemsPath,idField=restIdField,
-            titleField=restTitleField,posterField=restPosterField,streamUrlField=restStreamField,headersJson=restHeaders)
+            titleField=restTitleField,posterField=restPosterField,typeField=restTypeField,yearField=restYearField,ratingField=restRatingField,genreField=restGenreField,streamUrlField=restStreamField,headersJson=restHeaders)
     }
     LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
     LaunchedEffect(profile) {
@@ -303,10 +307,18 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         OutlinedTextField(restPosterField,{restPosterField=it},label={Text("Poster field")},modifier=Modifier.weight(1f),singleLine=true)
                         OutlinedTextField(restStreamField,{restStreamField=it},label={Text("Stream URL field")},modifier=Modifier.weight(1f),singleLine=true)
                     }
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(restTypeField,{restTypeField=it},label={Text("Type field")},modifier=Modifier.weight(1f),singleLine=true)
+                        OutlinedTextField(restYearField,{restYearField=it},label={Text("Year field")},modifier=Modifier.weight(1f),singleLine=true)
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(restRatingField,{restRatingField=it},label={Text("Rating field")},modifier=Modifier.weight(1f),singleLine=true)
+                        OutlinedTextField(restGenreField,{restGenreField=it},label={Text("Genre field")},modifier=Modifier.weight(1f),singleLine=true)
+                    }
                     Text("Authentication",color=fg,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
                     Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                         listOf("NONE","BEARER","API_KEY_QUERY","API_KEY_HEADER").forEach { mode ->
-                            FilterChip(restAuthMode==mode,{restAuthMode=mode},label={Text(mode.replace("_"," "),fontSize=8.sp)})
+                            FilterChip(restAuthMode==mode,{restAuthMode=mode;restAuthName=if(mode=="API_KEY_QUERY")"api_key" else if(mode=="API_KEY_HEADER")"X-API-Key" else "Authorization"},label={Text(mode.replace("_"," "),fontSize=8.sp)})
                         }
                     }
                     OutlinedTextField(restAuthName,{restAuthName=it},label={Text("Auth header / query parameter name")},singleLine=true,modifier=Modifier.fillMaxWidth())
