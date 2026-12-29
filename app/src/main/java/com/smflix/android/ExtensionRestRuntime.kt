@@ -15,6 +15,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Declarative REST provider runtime. No remote code is evaluated.
@@ -51,6 +52,7 @@ object ExtensionRestRuntime {
     private const val KEY_ALIAS = "smflix_rest_provider_secret_v1"
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val TIMEOUT = 8000
+    private val consecutiveFailures = ConcurrentHashMap<String,Int>()
 
     fun save(context: Context, config: Config, secret: String, profile: String = "Main Profile") {
         require(config.id.isNotBlank() && config.baseUrl.startsWith("http", true)) { "Provider ID and HTTP(S) base URL are required" }
@@ -109,6 +111,9 @@ object ExtensionRestRuntime {
         val json = request(context, config, path, if (query.isBlank()) emptyMap() else mapOf("q" to query), profile)
         return mapItems(rows(json, config.itemsPath), config)
     }
+
+    fun search(context: Context, config: Config, query: String, profile: String = "Main Profile"): List<UniversalProviderEngine.NormalizedItem> =
+        getCatalog(context, config, query, profile)
 
     fun getMeta(context: Context, config: Config, id: String, profile: String = "Main Profile"): UniversalProviderEngine.NormalizedItem? {
         require(config.metaPath.isNotBlank()) { "Metadata endpoint is not configured" }
@@ -181,9 +186,21 @@ object ExtensionRestRuntime {
         val full = base + if (params.isEmpty()) "" else params.entries.joinToString("&", "?") {
             URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
         }
-        return JSONObject(fetch(full, headers).let { body ->
-            if (body.trimStart().startsWith("[")) JSONObject().put("items", JSONArray(body)) else body
-        })
+        val scopeKey=profile+"::"+config.id
+        return try {
+            val result=JSONObject(fetch(full, headers).let { body ->
+                if (body.trimStart().startsWith("[")) JSONObject().put("items", JSONArray(body)) else body
+            })
+            consecutiveFailures[scopeKey]=0
+            result
+        } catch(error:Exception) {
+            val count=(consecutiveFailures[scopeKey]?:0)+1
+            consecutiveFailures[scopeKey]=count
+            if(count>=5) {
+                runCatching { save(context,config.copy(enabled=false),"",profile) }
+            }
+            throw error
+        }
     }
 
     private fun fetch(address: String, headers: Map<String, String>): String {
