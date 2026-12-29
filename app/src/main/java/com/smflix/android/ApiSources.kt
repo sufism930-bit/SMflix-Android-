@@ -551,7 +551,7 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
             (searchYear == "All years" || film.year == searchYear) && languageMatches
     }
     Column(Modifier.fillMaxWidth()) {
-        Text("LIVE CATALOGUE RESULTS • \${results.size}", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+        Text("LIVE CATALOGUE RESULTS • ${results.size}", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 8.dp))
         when {
             loading -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
