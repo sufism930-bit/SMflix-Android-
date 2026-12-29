@@ -196,7 +196,29 @@ object ExtensionEngine {
                     else -> {
                         // Do not rely on filename extensions: many repositories publish extensionless manifest URLs.
                         val manifestJson=fetchJson(resolved)
-                        if(isManifestPayload(resolved,manifestJson)){
+                        val aperture=ApertureAddonAdapter.parse(entry,manifestJson)
+                        if(aperture!=null) {
+                            val safeProviderUrl=validateRemoteUrl(aperture.providerUrl).toString()
+                            val newVersion=aperture.version
+                            val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
+                            if(previous!=null&&compareVersions(newVersion,previous.version)<0) {
+                                previous.copy(repositoryUrl=url,repoEntry=entry)
+                            } else {
+                                Provider(
+                                    id=id,
+                                    name=aperture.name,
+                                    version=newVersion,
+                                    url=safeProviderUrl,
+                                    format=Format.JS_QUARANTINED,
+                                    categories=aperture.categories,
+                                    enabled=false,
+                                    health=Health.QUARANTINED,
+                                    manifest=manifestJson,
+                                    repoEntry=entry,
+                                    repositoryUrl=url
+                                ).copy(priority=previous?.priority?:providers.size)
+                            }
+                        } else if(isManifestPayload(resolved,manifestJson)){
                             val newVersion=entry.optString("version").ifBlank{manifestJson.optString("version","0.0.0")}
                             val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
                             if(previous!=null&&compareVersions(newVersion,previous.version)<0) {
@@ -223,9 +245,13 @@ object ExtensionEngine {
                     }
                 }
                 added.add(candidate)
+                val isAperture=candidate.repoEntry?.optString("ecosystem").equals("aperture",true)
                 log(if(candidate.format==Format.MANIFEST)"INFO" else "WARN",id,
-                    if(candidate.format==Format.MANIFEST)"Repository provider installed: ${candidate.name} v${candidate.version}"
-                    else "Repository package quarantined (unsupported executable/package format): ${candidate.name}")
+                    when {
+                        candidate.format==Format.MANIFEST -> "Repository provider installed: ${candidate.name} v${candidate.version}"
+                        isAperture -> "Aperture metadata indexed; provider JavaScript remains quarantined: ${candidate.name}"
+                        else -> "Repository package quarantined (unsupported executable/package format): ${candidate.name}"
+                    })
             } catch(e:Exception) {
                 failed++
                 val reason=technicalReason(e)
@@ -239,8 +265,9 @@ object ExtensionEngine {
             url,json.optString("version","unknown"),list.length(),System.currentTimeMillis())
         synchronized(lock){repositories.removeAll{it.url==url};repositories.add(repository)}
         val manifestCount=added.count{it.format==Format.MANIFEST}
+        val apertureCount=added.count{it.format==Format.JS_QUARANTINED&&it.repoEntry?.optString("ecosystem").equals("aperture",true)}
         log(if(failed>0)"WARN" else "INFO",url,
-            "Repository indexed: ${list.length()} entries, $manifestCount declarative providers, $failed failed; executable packages remain quarantined")
+            "Repository indexed: ${list.length()} entries, $manifestCount declarative providers, $apertureCount Aperture metadata entries, $failed failed; executable packages remain quarantined")
         return added
     }
 
