@@ -1025,53 +1025,104 @@ fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
 
 @Composable
 private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
+    val isSeries = film.type.startsWith("SERIES", true)
+    val metaItems = listOfNotNull(
+        film.year.takeIf { it.isNotBlank() && it != "—" },
+        film.contentRating.takeIf { it.isNotBlank() && it != "NR" },
+        film.language.takeIf { it.isNotBlank() },
+        film.source.takeIf { it.isNotBlank() }
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 34.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.ArrowBack, "Back", tint = Rose, modifier = Modifier.clickable { back() })
-                Text("DETAILS", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.padding(start = 12.dp))
+            Box(Modifier.fillMaxWidth().height(350.dp).background(Brush.verticalGradient(listOf(film.tint, Ink)))) {
+                FilmArtwork(film, Modifier.fillMaxSize(), 0)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = .12f),
+                    .42f to Color.Black.copy(alpha = .12f),
+                    .72f to Color.Black.copy(alpha = .70f),
+                    1f to Ink
+                )))
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = .48f)).clickable { back() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.ArrowBack, "Back", tint = Color.White)
+                    }
+                    Text("SMFLIX • DETAILS", color = Color.White.copy(.82f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = .48f)).clickable { save() }, contentAlignment = Alignment.Center) {
+                        Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, if (isSaved) "Saved to Watchlist" else "Add to Watchlist", tint = if (isSaved) Rose else Color.White)
+                    }
+                }
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp)) {
+                    Text(film.type.substringBefore(" • ").uppercase(), color = Rose, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                    Text(film.title, color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Black, lineHeight = 33.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (metaItems.isNotEmpty()) Text(metaItems.joinToString("  •  "), color = Color.White.copy(.78f), fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            FilmArtwork(film, Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(310.dp), 24)
-            Text(film.title, color = fg, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 20.dp, top = 18.dp))
-            Text(film.type + " • " + film.source.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty() + film.year, color = Rose, fontSize = 10.sp, modifier = Modifier.padding(start = 20.dp, top = 5.dp))
-            Text(film.description, color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp))
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                if (maxWidth < 390.dp) {
-                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Button(onClick = { }, modifier = Modifier.weight(0.85f).height(52.dp), shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
-                                Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("Play", maxLines = 1)
-                            }
-                            OutlinedButton(onClick = save, modifier = Modifier.weight(1.15f).height(52.dp), shape = CircleShape) {
-                                Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
-                                Spacer(Modifier.width(5.dp)); Text(if (isSaved) "Saved" else "Watchlist", color = fg, maxLines = 1)
-                            }
-                        }
-                        OutlinedButton(onClick = markWatched, modifier = Modifier.fillMaxWidth().height(48.dp), shape = CircleShape) {
-                            Icon(Icons.Default.CheckCircle, null, tint = Rose)
-                            Spacer(Modifier.width(7.dp)); Text(if (isWatched) "Mark as unwatched" else "Mark as watched", color = fg, maxLines = 1)
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { }, modifier = Modifier.weight(1f).height(48.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                        Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Play", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = save, modifier = Modifier.weight(1f).height(48.dp), shape = CircleShape) {
+                        Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose); Spacer(Modifier.width(6.dp))
+                        Text(if (isSaved) "In Watchlist" else "Watchlist", color = fg, maxLines = 1)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(Panel).clickable { markWatched() }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.CheckCircle, null, tint = Rose, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp))
+                            Text(if (isWatched) "Watched" else "Mark watched", color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { }, modifier = Modifier.weight(0.9f).height(50.dp), shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
-                            Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(3.dp)); Text("Play", maxLines = 1)
-                        }
-                        OutlinedButton(onClick = save, modifier = Modifier.weight(1.15f).height(50.dp), shape = CircleShape) {
-                            Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
-                            Spacer(Modifier.width(3.dp)); Text(if (isSaved) "Saved" else "Watchlist", color = fg, maxLines = 1)
-                        }
-                        OutlinedButton(onClick = markWatched, modifier = Modifier.weight(1.25f).height(50.dp), shape = CircleShape) {
-                            Icon(Icons.Default.CheckCircle, null, tint = Rose)
-                            Spacer(Modifier.width(3.dp)); Text(if (isWatched) "Unwatched" else "Mark watched", color = fg, maxLines = 1)
-                        }
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(Panel).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        Text(if (isSeries) "Series" else "Movie", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-            SectionHeader("About this title", "INFO", fg)
-            Text("Catalogue metadata and playback sources will be connected in a later integration phase.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp))
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+                SectionHeader("Story", "OVERVIEW", fg)
+                Text(film.description.ifBlank { "Synopsis is not available from the connected catalogue source yet." }, color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp))
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+                SectionHeader("Title information", "DETAILS", fg)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(16.dp)).background(Panel).padding(15.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    val rows = listOf("Type" to film.type, "Release year" to film.year, "Content rating" to film.contentRating, "Language" to film.language.ifBlank { "Not supplied" }, "Catalogue source" to film.source.ifBlank { "Not supplied" })
+                    rows.forEachIndexed { index, pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(pair.first, color = Muted, fontSize = 11.sp)
+                            Text(pair.second, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(max = 190.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (index != rows.lastIndex) Divider(color = Color.White.copy(alpha = .06f))
+                    }
+                }
+            }
+        }
+        if (isSeries) item {
+            Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+                SectionHeader("Episodes", "SEASONS", fg)
+                Text("Season and episode listings will appear when the connected provider supplies episode-level data.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+                SectionHeader("Cast & crew", "PEOPLE", fg)
+                Text("Cast information is not included in this catalogue result yet.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp)) {
+                SectionHeader("More Like This", "DISCOVER", fg)
+                Text("Related titles will be shown here as soon as the provider returns recommendations for this title.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            }
         }
     }
 }
