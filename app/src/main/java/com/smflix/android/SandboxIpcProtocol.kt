@@ -1,0 +1,102 @@
+package com.smflix.android
+
+import org.json.JSONObject
+import java.net.URL
+
+/**
+ * Versioned, JSON-only contract crossing the app / isolated-process boundary.
+ * Never pass Parcelable app models, Context, file paths, or Binder objects from plugins.
+ */
+data class SandboxIpcRequest(
+    val requestId: Long,
+    val operation: String,
+    val pluginId: String,
+    val pluginUrl: String,
+    val script: String,
+    val argumentsJson: String
+)
+
+data class SandboxIpcResponse(
+    val requestId: Long,
+    val ok: Boolean,
+    val resultJson: String? = null,
+    val errorCode: String? = null,
+    val errorMessage: String? = null
+)
+
+object SandboxIpcProtocol {
+    const val VERSION = 1
+    const val MAX_SCRIPT_CHARS = 512 * 1024
+    const val MAX_ARGUMENTS_CHARS = 64 * 1024
+    const val MAX_PLUGIN_ID_CHARS = 160
+    const val MAX_RESULT_CHARS = 256 * 1024
+
+    const val OP_CATALOG = "catalog"
+    const val OP_SEARCH = "search"
+    const val OP_META = "meta"
+    const val OP_STREAMS = "streams"
+
+    private val allowedOperations = setOf(OP_CATALOG, OP_SEARCH, OP_META, OP_STREAMS)
+
+    fun validate(request: SandboxIpcRequest) {
+        require(request.requestId > 0L) { "Invalid sandbox request ID" }
+        require(request.operation in allowedOperations) { "Unsupported sandbox operation" }
+        require(request.pluginId.isNotBlank() && request.pluginId.length <= MAX_PLUGIN_ID_CHARS) {
+            "Invalid plugin ID"
+        }
+        require(request.script.isNotBlank() && request.script.length <= MAX_SCRIPT_CHARS) {
+            "Plugin script is empty or exceeds the sandbox limit"
+        }
+        require(request.argumentsJson.length <= MAX_ARGUMENTS_CHARS) {
+            "Sandbox arguments exceed the IPC limit"
+        }
+        val parsed = URL(request.pluginUrl)
+        require(parsed.protocol.equals("https", true) && parsed.host.isNotBlank() && parsed.userInfo == null) {
+            "Sandbox plugin URL must be HTTPS without embedded credentials"
+        }
+    }
+
+    fun encode(request: SandboxIpcRequest): String {
+        validate(request)
+        return JSONObject()
+            .put("version", VERSION)
+            .put("requestId", request.requestId)
+            .put("operation", request.operation)
+            .put("pluginId", request.pluginId)
+            .put("pluginUrl", request.pluginUrl)
+            .put("script", request.script)
+            .put("argumentsJson", request.argumentsJson)
+            .toString()
+    }
+
+    fun decodeRequest(raw: String): SandboxIpcRequest {
+        require(raw.length <= MAX_SCRIPT_CHARS + MAX_ARGUMENTS_CHARS + 4096) {
+            "Sandbox IPC request exceeds the message limit"
+        }
+        val json = JSONObject(raw)
+        require(json.optInt("version", -1) == VERSION) { "Unsupported sandbox IPC version" }
+        return SandboxIpcRequest(
+            requestId = json.getLong("requestId"),
+            operation = json.getString("operation"),
+            pluginId = json.getString("pluginId"),
+            pluginUrl = json.getString("pluginUrl"),
+            script = json.getString("script"),
+            argumentsJson = json.optString("argumentsJson", "{}")
+        ).also(::validate)
+    }
+
+    fun encode(response: SandboxIpcResponse): String {
+        require(response.requestId > 0L) { "Invalid sandbox response ID" }
+        require(response.resultJson.orEmpty().length <= MAX_RESULT_CHARS) {
+            "Sandbox result exceeds the IPC limit"
+        }
+        return JSONObject()
+            .put("version", VERSION)
+            .put("requestId", response.requestId)
+            .put("ok", response.ok)
+            .put("resultJson", response.resultJson)
+            .put("errorCode", response.errorCode)
+            .put("errorMessage", response.errorMessage?.take(500))
+            .toString()
+    }
+}
