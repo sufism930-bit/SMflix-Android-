@@ -183,6 +183,36 @@ class HybridMediaProviderTest {
         assertTrue(validatePlayableStreamUrl("https://cdn.example/video.mp4").startsWith("https://"))
     }
 
+    @Test fun playbackUrlsRejectEmbeddedCredentials() {
+        assertFalse(
+            "Credentials must not be accepted in provider-controlled playback URLs",
+            runCatching { validatePlayableStreamUrl("https://user:secret@cdn.example/video.m3u8") }.isSuccess
+        )
+    }
+
+    @Test fun externalSubtitlesMustShareThePlaybackOrigin() {
+        assertTrue(isSameOriginSubtitleUrl(
+            "https://cdn.example/video.m3u8",
+            "https://cdn.example/subtitles/en.vtt"
+        ))
+        assertTrue(isSameOriginSubtitleUrl(
+            "https://cdn.example:443/video.m3u8",
+            "https://cdn.example/subtitles/en.vtt"
+        ))
+        assertFalse(isSameOriginSubtitleUrl(
+            "https://cdn.example/video.m3u8",
+            "https://subtitles.example/en.vtt"
+        ))
+        assertFalse(isSameOriginSubtitleUrl(
+            "https://cdn.example/video.m3u8",
+            "http://cdn.example/en.vtt"
+        ))
+        assertFalse(isSameOriginSubtitleUrl(
+            "https://cdn.example/video.m3u8",
+            "https://user:secret@cdn.example/en.vtt"
+        ))
+    }
+
     @Test fun routerFallsBackInPriorityOrder() = runBlocking {
         val first = FakeProvider("first", 0)
         val second = FakeProvider("second", 1)
