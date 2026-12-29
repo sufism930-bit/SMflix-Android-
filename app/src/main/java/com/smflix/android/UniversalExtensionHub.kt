@@ -67,6 +67,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var logFilter by remember{mutableStateOf("All")}
     var testingAll by remember{mutableStateOf(false)}
     var refreshTick by remember{mutableIntStateOf(0)}
+    var lastBackup by remember(profile){mutableLongStateOf(prefs.getLong("addons_last_backup_"+profile.lowercase().replace(Regex("[^a-z0-9]+"),"_"),0L))}
     var selected by remember{mutableStateOf<JSONObject?>(null)}
     fun persist(){prefs.edit().putString(sourcePrefsKey,JSONArray().apply{sources.forEach{put(it)}}.toString()).apply()}
     fun refresh(){sources=loadHubSources(prefs,sourcePrefsKey);refreshTick++}
@@ -102,6 +103,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 context.contentResolver.openOutputStream(uri)?.use{it.write(backup.toString(2).toByteArray(Charsets.UTF_8))}
                     ?:error("Could not open backup destination")
             }}
+            if(result.isSuccess) {
+                lastBackup=System.currentTimeMillis()
+                prefs.edit().putLong("addons_last_backup_"+profile.lowercase().replace(Regex("[^a-z0-9]+"),"_"),lastBackup).apply()
+            }
             Toast.makeText(context,if(result.isSuccess)"Backup exported" else "Export failed: ${result.exceptionOrNull()?.message}",Toast.LENGTH_LONG).show()
         }
     }
@@ -337,7 +342,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("REQUEST DIAGNOSTICS",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                     TextButton(onClick={
-                        val text=UniversalProviderEngine.diagnostics().joinToString("\\n") { "${it.level} • ${it.provider} • ${it.reason}" }
+                        val text=UniversalProviderEngine.diagnostics().joinToString("\n") { "${it.level} • ${it.provider} • ${it.reason}" }
                         val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix diagnostics",text))
                         Toast.makeText(context,"Sanitized diagnostics copied",Toast.LENGTH_SHORT).show()
@@ -349,7 +354,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 UniversalProviderEngine.diagnostics().filter{logFilter=="All"||it.level==logFilter}.take(100).forEach{d->
                     Text("${d.level} • ${d.provider} • ${d.reason}",color=if(d.level=="ERROR")HubCoral else Color.LightGray,fontSize=9.sp,modifier=Modifier.padding(vertical=2.dp))
                 }
-                Text("Active profile: $profile • 100-entry diagnostic cap",color=Color.Gray,fontSize=9.sp)
+                Text("Active profile: $profile • 100-entry diagnostic cap • refreshed $refreshTick • last backup: ${if(lastBackup>0) java.util.Date(lastBackup).toString() else "never"}",color=Color.Gray,fontSize=9.sp)
             }
         }
     }
