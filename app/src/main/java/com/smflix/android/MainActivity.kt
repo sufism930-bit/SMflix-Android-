@@ -527,7 +527,18 @@ private fun SettingsScreen(fg: Color, dark: Boolean, setDark: (Boolean) -> Unit,
             SettingChoice("Haptic intensity", "Touch feedback preference", listOf("Off", "Light", "Strong"), hapticIntensity, setHapticIntensity, fg)
         }
         item { SettingsHeading("API CONFIGURATION"); ApiManagerSection(fg) }
-        item { SettingsHeading("ABOUT"); SettingInfo("App version", "$appVersion • Native Android", fg); SettingInfo("SMflix", "Your cinematic universe", fg) }
+        item {
+            SettingsHeading("ABOUT")
+            SettingInfo("App version", "$appVersion • Native Android", fg)
+            SettingInfo("SMflix", "Your cinematic universe", fg)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(14.dp)) {
+                Text("DATA & ATTRIBUTION", color = Rose, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text("This product uses the TMDB API but is not endorsed or certified by TMDB.", color = fg, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("TMDB provides movie and television metadata. TMDB name and logo are trademarks of their respective owner.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                Text("TVmaze data is provided by TVmaze and is licensed under CC BY-SA. Attribution is required when reusing TVmaze data; adaptations must follow the applicable share-alike terms.", color = fg, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                Text("Other catalogue sources: OMDb, AniList and Kitsu. Each provider's API terms, attribution rules and rate limits apply.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
     }
 }
 
