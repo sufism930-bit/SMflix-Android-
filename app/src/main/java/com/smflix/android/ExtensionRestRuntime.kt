@@ -59,7 +59,15 @@ object ExtensionRestRuntime {
         val parsed=URL(config.baseUrl)
         require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)) { "Only HTTP(S) base URLs are supported" }
         require(parsed.userInfo==null&&parsed.host.isNotBlank()) { "Invalid REST base URL" }
-        runCatching { JSONObject(config.headersJson) }.getOrElse { throw IllegalArgumentException("Custom headers must be a valid JSON object") }
+        require(parsed.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
+            "Do not place API credentials in the URL; use the encrypted authentication field"
+        }
+        val customHeaders=runCatching { JSONObject(config.headersJson) }.getOrElse { throw IllegalArgumentException("Custom headers must be a valid JSON object") }
+        customHeaders.keys().forEach { header ->
+            require(!header.lowercase().matches(Regex(".*(authorization|cookie|api[_-]?key|token|secret|password).*"))) {
+                "Sensitive headers must use the encrypted authentication field, not Custom headers JSON"
+            }
+        }
         val prefs = preferences(context, profile)
         val list = JSONArray(prefs.getString("configs", "[]"))
         val next = JSONArray()
@@ -79,7 +87,16 @@ object ExtensionRestRuntime {
 
     /** Exports configuration only; secrets are intentionally excluded. */
     fun exportConfigs(context: Context, profile: String = "Main Profile"): JSONArray = JSONArray().apply {
-        configs(context, profile).forEach { put(toJson(it)) }
+        configs(context, profile).forEach { config ->
+            val safe=toJson(config)
+            val headers=runCatching{JSONObject(config.headersJson)}.getOrDefault(JSONObject())
+            val sanitized=JSONObject()
+            headers.keys().forEach { key ->
+                if(!key.lowercase().matches(Regex(".*(authorization|cookie|api[_-]?key|token|secret|password).*"))) sanitized.put(key,headers.optString(key))
+            }
+            safe.put("headersJson",sanitized.toString())
+            put(safe)
+        }
     }
 
     /** Restores non-secret configuration while preserving any locally stored secrets. */
