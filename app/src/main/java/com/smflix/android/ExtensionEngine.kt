@@ -551,7 +551,9 @@ object ExtensionEngine {
         val right=parse(b)
         val leftValid=left.first.isNotEmpty() && left.first.all { it.isNotEmpty() && it.all(Char::isDigit) }
         val rightValid=right.first.isNotEmpty() && right.first.all { it.isNotEmpty() && it.all(Char::isDigit) }
-        if(!leftValid || !rightValid) return left.third.compareTo(right.third, ignoreCase=true)
+        if(leftValid && !rightValid) return 1
+        if(!leftValid && rightValid) return -1
+        if(!leftValid && !rightValid) return left.third.compareTo(right.third, ignoreCase=true)
         for(index in 0 until maxOf(left.first.size,right.first.size)) {
             val l=left.first.getOrNull(index) ?: "0"
             val r=right.first.getOrNull(index) ?: "0"
