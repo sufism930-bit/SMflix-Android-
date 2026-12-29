@@ -105,7 +105,8 @@ private fun SMflixApp(appVersion: String) {
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("Cinema") }
     var homeMode by remember { mutableStateOf("Discover") }
-    var selected by remember { mutableStateOf<Film?>(null) }\n    var activePlayback by remember { mutableStateOf<Film?>(null) }
+    var selected by remember { mutableStateOf<Film?>(null) }
+    var activePlayback by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
     var activeProfile by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("active_profile", "Main Profile") ?: "Main Profile") }
     fun profileKey(base: String) = base + "_" + activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
