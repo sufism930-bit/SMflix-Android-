@@ -71,6 +71,19 @@ object ExtensionRestRuntime {
         (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::fromJson) }
     }.getOrDefault(emptyList())
 
+    /** Exports configuration only; secrets are intentionally excluded. */
+    fun exportConfigs(context: Context): JSONArray = JSONArray().apply {
+        configs(context).forEach { put(toJson(it)) }
+    }
+
+    /** Restores non-secret configuration while preserving any locally stored secrets. */
+    fun importConfigs(context: Context, array: JSONArray) {
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            runCatching { save(context, fromJson(item), "") }
+        }
+    }
+
     fun remove(context: Context, id: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val old = JSONArray(prefs.getString("configs", "[]"))
