@@ -30,7 +30,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DefaultHttpDataSource\nimport androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -142,7 +142,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 if (selected.url.substringBefore('?').endsWith(".m3u8", true)) {
                     itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
                 }
-                player.setMediaItem(itemBuilder.build())
+                val mediaSource = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory).createMediaSource(itemBuilder.build())\n                player.setMediaSource(mediaSource)
                 player.prepare()
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
@@ -253,7 +253,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
                     PlayerView(viewContext).apply {
-                        player = this@SMflixPlaybackScreen.let { player }
+                        this.player = playerInstance
                         useController = false
                         resizeMode = videoResizeMode
                         keepScreenOn = keepAwake
