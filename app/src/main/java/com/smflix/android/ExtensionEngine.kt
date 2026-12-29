@@ -59,7 +59,10 @@ object ExtensionEngine {
         }
         matching.size
     }
-    fun removeProvidersByUrl(url:String)=synchronized(lock){ providers.removeAll{it.url==url} }
+    fun deactivateAllProviders()=synchronized(lock){
+        providers.indices.forEach{i->providers[i]=providers[i].copy(enabled=false,health=Health.PAUSED)}
+    }
+    fun removeProvidersByUrl(url:String)=synchronized(lock){ providers.removeAll{it.url==url || it.repositoryUrl==url} }
     fun reorder(id:String,newIndex:Int)=synchronized(lock){
         val sorted=providers.sortedBy{it.priority}.toMutableList(); val p=sorted.firstOrNull{it.id==id}?:return
         sorted.remove(p); sorted.add(newIndex.coerceIn(0,sorted.size),p); providers.clear()
