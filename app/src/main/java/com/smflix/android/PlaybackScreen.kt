@@ -297,6 +297,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 },
             contentAlignment = Alignment.Center
         ) {
+            val playerInstance = player
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
