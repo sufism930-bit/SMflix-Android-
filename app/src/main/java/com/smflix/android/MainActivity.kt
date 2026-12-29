@@ -203,7 +203,7 @@ private fun SMflixApp(appVersion: String) {
                             dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }) {
                                 toggleSaved(dest.second!!)
                             }
-                            dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
+                            dest.third != null -> CollectionScreen(dest.third!!, category, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }, removeSaved)
                             dest.first == "Settings" -> SettingsHubScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion, activeProfile, { activeProfile = it; settingsPrefs.edit().putString("active_profile", it).apply() })
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
@@ -500,8 +500,8 @@ private fun ExplorePosterStrip(names: List<String>, catalogue: List<Film>, fg: C
             val preview = when {
                 year != null -> catalogue.firstOrNull { it.year == year }
                 name in listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Sci-Fi", "Thriller", "Romance") ->
-                    catalogue.firstOrNull { it.type.contains(name, true) || it.description.contains(name, true) }
-                else -> catalogue.firstOrNull()
+                    catalogue.firstOrNull { it.title.contains(name, true) || it.description.contains(name, true) }
+                else -> null
             }
             Column(Modifier.width(112.dp).clickable { open(name) }) {
                 Box(Modifier.fillMaxWidth().height(142.dp).clip(RoundedCornerShape(13.dp)).background(Panel)) {
@@ -520,7 +520,7 @@ private fun ExplorePosterStrip(names: List<String>, catalogue: List<Film>, fg: C
 
 @Composable
 private fun ExploreUniverseTile(name: String, catalogue: List<Film>, fg: Color, click: () -> Unit) {
-    val preview = catalogue.firstOrNull { it.title.contains(name.substringBefore(" "), true) } ?: catalogue.firstOrNull()
+    val preview = catalogue.firstOrNull { it.title.contains(name.substringBefore(" "), true) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).clip(RoundedCornerShape(15.dp))
         .background(Panel).clickable { click() }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(58.dp, 68.dp).clip(RoundedCornerShape(9.dp)).background(Brush.linearGradient(listOf(Burgundy, Panel, Ink)))) {
@@ -536,9 +536,8 @@ private fun ExploreUniverseTile(name: String, catalogue: List<Film>, fg: Color, 
 }
 
 @Composable
-private fun CollectionScreen(name: String, fg: Color, back: () -> Unit, open: (Film) -> Unit) {
+private fun CollectionScreen(name: String, category: String, fg: Color, back: () -> Unit, open: (Film) -> Unit) {
     val context = LocalContext.current
-    val category = remember(name) { if (name.endsWith(" Anime")) "Anime" else "Cinema" }
     var results by remember(name, category) { mutableStateOf<List<Film>>(emptyList()) }
     var loading by remember(name, category) { mutableStateOf(true) }
     LaunchedEffect(name, category) {
