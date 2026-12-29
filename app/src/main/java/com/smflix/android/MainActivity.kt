@@ -523,12 +523,11 @@ private fun ExplorePosterStrip(names: List<String>, catalogue: List<Film>, fg: C
 
 @Composable
 private fun ExploreUniverseTile(name: String, catalogue: List<Film>, fg: Color, click: () -> Unit) {
-    val preview = catalogue.firstOrNull { it.title.contains(name.substringBefore(" "), true) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).clip(RoundedCornerShape(15.dp))
         .background(Panel).clickable { click() }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(58.dp, 68.dp).clip(RoundedCornerShape(9.dp)).background(Brush.linearGradient(listOf(Burgundy, Panel, Ink)))) {
-            if (preview != null) FilmArtwork(preview, Modifier.fillMaxSize(), 9)
-            else UniverseMotionMark(name, Modifier.fillMaxSize())
+        Box(Modifier.size(58.dp, 68.dp).clip(RoundedCornerShape(9.dp))
+            .background(Brush.linearGradient(listOf(Burgundy, Panel, Ink)))) {
+            UniverseMotionMark(name, Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(name, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -540,93 +539,171 @@ private fun ExploreUniverseTile(name: String, catalogue: List<Film>, fg: Color, 
  
 @Composable
 private fun UniverseMotionMark(name: String, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "universe-motion")
+    val transition = rememberInfiniteTransition(label = "universe-cinematic-panels")
     val phase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(2200, easing = androidx.compose.animation.core.LinearEasing)
-        ), label = "phase"
+            animation = tween(3000, easing = androidx.compose.animation.core.LinearEasing)
+        ), label = "cinematic-phase"
     )
     val primary = when (name) {
-        "Marvel / MCU" -> Color(0xFFFF3548)
-        "DC Universe" -> Color(0xFF398CFF)
-        "Star Wars" -> Color(0xFF8EDBFF)
-        "Harry Potter" -> Color(0xFFFFD36A)
-        "MonsterVerse" -> Color(0xFFB5D86A)
-        "Dragon Ball" -> Color(0xFFFF8A28)
-        "Naruto" -> Color(0xFFFF9A42)
-        "One Piece" -> Color(0xFF55D5D0)
-        else -> Color(0xFFFF684E)
+        "Marvel / MCU" -> Color(0xFFFF3B30)
+        "DC Universe" -> Color(0xFF287BFF)
+        "Star Wars" -> Color(0xFF9BDFFF)
+        "Harry Potter" -> Color(0xFFFFC857)
+        "MonsterVerse" -> Color(0xFF9BBE62)
+        "Dragon Ball" -> Color(0xFFFF8126)
+        "Naruto" -> Color(0xFFFF8B35)
+        "One Piece" -> Color(0xFF36C7C5)
+        else -> Color(0xFFFF593F)
     }
     val secondary = when (name) {
-        "Marvel / MCU" -> Color(0xFFFFA0A8)
-        "DC Universe" -> Color(0xFFB7C9FF)
-        "Star Wars" -> Color(0xFFFFE6A0)
-        "Harry Potter" -> Color(0xFFFFF0B5)
-        "MonsterVerse" -> Color(0xFFFFC36B)
-        "Dragon Ball" -> Color(0xFFFFD45C)
+        "Marvel / MCU" -> Color(0xFFFFD2A1)
+        "DC Universe" -> Color(0xFFC8D8FF)
+        "Star Wars" -> Color(0xFFFFF0B5)
+        "Harry Potter" -> Color(0xFFFFE9A6)
+        "MonsterVerse" -> Color(0xFFD5E8A1)
+        "Dragon Ball" -> Color(0xFFFFD65C)
         "Naruto" -> Color(0xFFFFD0A0)
         "One Piece" -> Color(0xFFFFD16C)
-        else -> Color(0xFF73DCCB)
+        else -> Color(0xFFFFC3A5)
     }
+    val logo = when (name) {
+        "Marvel / MCU" -> "MARVEL"
+        "DC Universe" -> "DC"
+        "Star Wars" -> "STAR WARS"
+        "Harry Potter" -> "HP"
+        "MonsterVerse" -> "MONSTER"
+        "Dragon Ball" -> "DB"
+        "Naruto" -> "NARUTO"
+        "One Piece" -> "ONE PIECE"
+        else -> "DEMON"
+    }
+    val reveal = ((phase - .66f) / .34f).coerceIn(0f, 1f)
     Canvas(modifier) {
         val w = size.width
         val h = size.height
         val center = androidx.compose.ui.geometry.Offset(w * .5f, h * .5f)
-        val wave = .5f + .5f * kotlin.math.sin(phase * 6.28318f)
-        drawCircle(primary.copy(alpha = .10f + .10f * wave), w * (.23f + .035f * wave), center)
-        drawCircle(primary.copy(alpha = .72f), w * (.18f + .025f * wave), center,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(w * .035f))
+        val flash = when {
+            phase in .57f.. .66f -> 1f - kotlin.math.abs(phase - .615f) / .045f
+            else -> 0f
+        }.coerceIn(0f, 1f)
+        // Three moving comic panels sweep through the existing icon viewport.
+        for (i in 0..2) {
+            val travel = (phase * 1.75f + i * .43f) % 1.55f
+            val left = (travel - .28f) * w
+            val top = h * (.08f + (i % 2) * .12f)
+            val panelAlpha = (1f - reveal) * .88f
+            drawRect(primary.copy(alpha = panelAlpha), androidx.compose.ui.geometry.Offset(left, top),
+                androidx.compose.ui.geometry.Size(w * .42f, h * .72f))
+            drawRect(secondary.copy(alpha = panelAlpha * .24f),
+                androidx.compose.ui.geometry.Offset(left + w * .06f, top + h * .08f),
+                androidx.compose.ui.geometry.Size(w * .30f, h * .56f))
+            for (line in 0..3) {
+                val y = top + h * (.15f + line * .14f)
+                drawLine(Color.White.copy(alpha = panelAlpha * .34f),
+                    androidx.compose.ui.geometry.Offset(left + w * .04f, y),
+                    androidx.compose.ui.geometry.Offset(left + w * .36f, y + h * .035f), w * .012f)
+            }
+        }
+        // Universe-specific energy/emblem language during the panel-to-mark reveal.
         when (name) {
-            "Star Wars" -> {
-                drawLine(secondary.copy(alpha = .30f), androidx.compose.ui.geometry.Offset(w*.20f,h*.76f), androidx.compose.ui.geometry.Offset(w*.79f,h*.23f), w*.16f)
-                drawLine(secondary, androidx.compose.ui.geometry.Offset(w*.20f,h*.76f), androidx.compose.ui.geometry.Offset(w*.79f,h*.23f), w*.045f)
+            "Marvel / MCU" -> {
+                for (i in 0..5) {
+                    val x = w * (.12f + i * .15f)
+                    drawLine(secondary.copy(alpha = .72f * (1f - reveal)), androidx.compose.ui.geometry.Offset(x, h*.12f),
+                        androidx.compose.ui.geometry.Offset(x + w*.12f, h*.88f), w*.018f)
+                }
+                drawCircle(primary.copy(alpha = .75f * reveal), w*.34f, center,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(w*.035f))
             }
             "DC Universe" -> {
                 val bolt = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w*.52f,h*.12f); lineTo(w*.37f,h*.48f); lineTo(w*.54f,h*.45f); lineTo(w*.39f,h*.88f)
+                    moveTo(w*.58f,h*.08f); lineTo(w*.34f,h*.48f); lineTo(w*.54f,h*.45f); lineTo(w*.37f,h*.92f)
                 }
-                drawPath(bolt, primary, style = androidx.compose.ui.graphics.drawscope.Stroke(w*.075f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                drawPath(bolt, secondary.copy(alpha = .95f * (1f - reveal * .45f)),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(w*.075f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                drawCircle(primary.copy(alpha=.45f*reveal), w*.34f, center, style=androidx.compose.ui.graphics.drawscope.Stroke(w*.025f))
             }
-            "Harry Potter" -> for (i in 0..5) {
-                val x = w * (.18f + (i % 3) * .32f)
-                val y = h * (.22f + (i / 3) * .54f)
-                val r = w * (.025f + .018f * wave)
-                drawLine(secondary, androidx.compose.ui.geometry.Offset(x-r*2,y), androidx.compose.ui.geometry.Offset(x+r*2,y), w*.025f)
-                drawLine(secondary, androidx.compose.ui.geometry.Offset(x,y-r*2), androidx.compose.ui.geometry.Offset(x,y+r*2), w*.025f)
+            "Star Wars" -> {
+                drawLine(Color.White.copy(alpha=.3f*(1f-reveal)), androidx.compose.ui.geometry.Offset(w*.12f,h*.76f),
+                    androidx.compose.ui.geometry.Offset(w*.88f,h*.24f), w*.19f)
+                drawLine(secondary.copy(alpha=.95f*(1f-reveal)), androidx.compose.ui.geometry.Offset(w*.12f,h*.76f),
+                    androidx.compose.ui.geometry.Offset(w*.88f,h*.24f), w*.055f)
+                for (i in 0..5) drawCircle(Color.White.copy(alpha=.75f*(1f-reveal)),
+                    w*.018f, androidx.compose.ui.geometry.Offset(w*((i*37%91+5)/100f),h*((i*53%83+8)/100f)))
+            }
+            "Harry Potter" -> {
+                drawCircle(secondary.copy(alpha=.85f*(1f-reveal)), w*.24f, center,
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(w*.025f))
+                for (i in 0..7) {
+                    val angle = i * .785f + phase * 6.283f
+                    val x = w*.5f + kotlin.math.cos(angle)*w*.34f
+                    val y = h*.5f + kotlin.math.sin(angle)*h*.34f
+                    drawLine(secondary.copy(alpha=.9f*(1f-reveal)), androidx.compose.ui.geometry.Offset(x-w*.035f,y),
+                        androidx.compose.ui.geometry.Offset(x+w*.035f,y), w*.022f)
+                    drawLine(secondary.copy(alpha=.9f*(1f-reveal)), androidx.compose.ui.geometry.Offset(x,y-h*.035f),
+                        androidx.compose.ui.geometry.Offset(x,y+h*.035f), w*.022f)
+                }
             }
             "MonsterVerse" -> {
-                drawCircle(secondary.copy(alpha=.72f), w*(.29f + .05f*phase), center, style=androidx.compose.ui.graphics.drawscope.Stroke(w*.025f))
-                drawCircle(primary.copy(alpha=.45f), w*(.36f - .04f*phase), center, style=androidx.compose.ui.graphics.drawscope.Stroke(w*.018f))
+                for (i in 0..2) drawArc(primary.copy(alpha=.8f*(1f-reveal)), 205f+i*48f+phase*45f, 105f, false,
+                    androidx.compose.ui.geometry.Offset(w*(.12f+i*.04f),h*(.18f+i*.04f)),
+                    androidx.compose.ui.geometry.Size(w*(.76f-i*.08f),h*(.64f-i*.08f)),
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(w*.045f))
+                drawCircle(secondary.copy(alpha=.45f), w*.07f, center)
             }
-            "Dragon Ball", "Naruto", "Demon Slayer" -> {
-                for (i in 0..3) {
-                    val angle = phase * 6.28318f + i * 1.5708f
-                    val x = w*.5f + kotlin.math.cos(angle)*w*(.27f+i*.018f)
-                    val y = h*.5f + kotlin.math.sin(angle)*h*(.27f+i*.018f)
-                    drawCircle(if (i%2==0) secondary else primary, w*(.035f+.012f*wave), androidx.compose.ui.geometry.Offset(x,y))
+            "Dragon Ball" -> {
+                for (i in 0..3) drawCircle(primary.copy(alpha=.55f*(1f-reveal)), w*(.20f+i*.055f), center,
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(w*.025f))
+                for (i in 0..4) {
+                    val angle = phase*6.283f+i*1.256f
+                    drawCircle(secondary, w*.035f, androidx.compose.ui.geometry.Offset(
+                        w*.5f+kotlin.math.cos(angle)*w*.32f,h*.5f+kotlin.math.sin(angle)*h*.32f))
                 }
-                if (name == "Demon Slayer") {
-                    drawLine(secondary, androidx.compose.ui.geometry.Offset(w*.25f,h*.78f), androidx.compose.ui.geometry.Offset(w*.48f,h*.20f), w*.045f)
-                    drawLine(primary, androidx.compose.ui.geometry.Offset(w*.48f,h*.20f), androidx.compose.ui.geometry.Offset(w*.76f,h*.72f), w*.045f)
-                }
+            }
+            "Naruto" -> {
+                drawArc(primary.copy(alpha=.9f*(1f-reveal)), 25f+phase*220f, 285f, false,
+                    androidx.compose.ui.geometry.Offset(w*.16f,h*.23f), androidx.compose.ui.geometry.Size(w*.68f,h*.54f),
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(w*.055f))
+                for (i in 0..3) drawLine(secondary.copy(alpha=.75f*(1f-reveal)),
+                    androidx.compose.ui.geometry.Offset(w*(.22f+i*.15f),h*.18f),
+                    androidx.compose.ui.geometry.Offset(w*(.38f+i*.13f),h*.82f),w*.018f)
             }
             "One Piece" -> {
-                drawArc(primary.copy(alpha=.9f), 205f+phase*45f, 250f, false,
-                    topLeft=androidx.compose.ui.geometry.Offset(w*.18f,h*.28f), size=androidx.compose.ui.geometry.Size(w*.64f,h*.48f),
+                drawCircle(secondary.copy(alpha=.9f*(1f-reveal)), w*.23f, center,
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(w*.035f))
+                drawArc(primary.copy(alpha=.95f*(1f-reveal)), 195f+phase*90f, 250f, false,
+                    androidx.compose.ui.geometry.Offset(w*.12f,h*.25f), androidx.compose.ui.geometry.Size(w*.76f,h*.50f),
                     style=androidx.compose.ui.graphics.drawscope.Stroke(w*.045f))
-                drawCircle(secondary, w*.045f, androidx.compose.ui.geometry.Offset(w*(.72f-.18f*phase),h*.28f))
+                drawLine(secondary.copy(alpha=.9f*(1f-reveal)), androidx.compose.ui.geometry.Offset(w*.18f,h*.18f),
+                    androidx.compose.ui.geometry.Offset(w*.82f,h*.82f),w*.025f)
             }
-            else -> for (i in 0..3) {
-                val angle = phase*6.28318f + i*1.5708f
-                drawLine(primary.copy(alpha=.85f), center,
-                    androidx.compose.ui.geometry.Offset(w*.5f+kotlin.math.cos(angle)*w*.31f,h*.5f+kotlin.math.sin(angle)*h*.31f), w*.025f)
+            else -> {
+                for (i in 0..4) {
+                    val x = w*(.12f+i*.19f)
+                    drawLine(primary.copy(alpha=.95f*(1f-reveal)), androidx.compose.ui.geometry.Offset(x,h*.86f),
+                        androidx.compose.ui.geometry.Offset(x+w*.10f,h*(.18f+(i%2)*.12f)),w*.055f)
+                }
+                drawCircle(secondary.copy(alpha=.7f*(1f-reveal)), w*.28f, center,
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(w*.025f))
             }
         }
-        drawCircle(secondary.copy(alpha=.95f), w*.045f, center)
+        if (flash > 0f) drawRect(Color.White.copy(alpha = flash * .72f))
+        drawCircle(primary.copy(alpha = .10f + .16f * reveal), w * (.22f + .12f * reveal), center)
+        drawCircle(secondary.copy(alpha = .8f * reveal), w * .27f, center,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(w * .025f))
     }
+    Text(logo, color = Color.White.copy(alpha = reveal), fontSize = when (name) {
+        "Marvel / MCU" -> 9.sp
+        "Star Wars", "One Piece" -> 7.sp
+        "MonsterVerse" -> 6.sp
+        "Naruto", "Demon Slayer" -> 7.sp
+        else -> 12.sp
+    }, fontWeight = FontWeight.Black, letterSpacing = .2.sp, maxLines = 1,
+        modifier = Modifier.fillMaxSize().wrapContentHeight(Alignment.CenterVertically),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 }
-
 @Composable
 private fun CollectionScreen(name: String, category: String, fg: Color, back: () -> Unit, open: (Film) -> Unit) {
     val context = LocalContext.current
