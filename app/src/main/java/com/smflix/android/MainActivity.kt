@@ -92,10 +92,16 @@ private fun SMflixApp(appVersion: String) {
     var homeMode by remember { mutableStateOf("Discover") }
     var selected by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
+    var activeProfile by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("active_profile", "Main Profile") ?: "Main Profile") }
+    fun profileKey(base: String) = base + "_" + activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
     var query by remember { mutableStateOf("") }
-    val recentSearches = remember(settingsPrefs) {
+    val recentSearches = remember(settingsPrefs, activeProfile) {
         mutableStateListOf<String>().apply {
-            addAll((settingsPrefs.getString("recent_searches", "") ?: "").split("\n").filter { it.isNotBlank() }.take(8))
+            val key = profileKey("recent_searches")
+            val legacy = if (activeProfile == "Main Profile") settingsPrefs.getString("recent_searches", "") else ""
+            val stored = settingsPrefs.getString(key, legacy ?: "") ?: ""
+            addAll(stored.split("\n").filter { it.isNotBlank() }.take(8))
+            if (activeProfile == "Main Profile" && !settingsPrefs.contains(key) && stored.isNotBlank()) settingsPrefs.edit().putString(key, stored).apply()
         }
     }
     val recordSearch: (String) -> Unit = { raw ->
@@ -104,12 +110,12 @@ private fun SMflixApp(appVersion: String) {
             recentSearches.removeAll { it.equals(term, ignoreCase = true) }
             recentSearches.add(0, term)
             while (recentSearches.size > 8) recentSearches.removeAt(recentSearches.lastIndex)
-            settingsPrefs.edit().putString("recent_searches", recentSearches.joinToString("\n")).apply()
+            settingsPrefs.edit().putString(profileKey("recent_searches"), recentSearches.joinToString("\n")).apply()
         }
     }
     val clearRecentSearches: () -> Unit = {
         recentSearches.clear()
-        settingsPrefs.edit().remove("recent_searches").apply()
+        settingsPrefs.edit().remove(profileKey("recent_searches")).apply()
     }
     var dark by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("dark_appearance", true)) }
     var autoplay by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("hero_autoplay", true)) }
@@ -117,19 +123,26 @@ private fun SMflixApp(appVersion: String) {
     var refresh by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("refresh_rate", "Auto") ?: "Auto") }
     var logo by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("logo_theme", "Burgundy") ?: "Burgundy") }
     var hero by remember { mutableIntStateOf(0) }
-    val saved = remember(settingsPrefs) {
+    val saved = remember(settingsPrefs, activeProfile) {
         mutableStateListOf<Film>().apply {
-            val storedTitles = settingsPrefs.getStringSet("watchlist_titles", null)
-            val initialTitles = storedTitles ?: setOf(films[1].title, films[2].title)
-            addAll(films.filter { it.title in initialTitles })
-            if (storedTitles == null) {
-                settingsPrefs.edit().putStringSet("watchlist_titles", initialTitles).apply()
-            }
+            val key = profileKey("watchlist_titles")
+            val legacy = if (activeProfile == "Main Profile") settingsPrefs.getStringSet("watchlist_titles", null) else null
+            val titles = settingsPrefs.getStringSet(key, legacy) ?: if (activeProfile == "Main Profile") setOf(films[1].title, films[2].title) else emptySet()
+            addAll(films.filter { it.title in titles })
+            if (!settingsPrefs.contains(key)) settingsPrefs.edit().putStringSet(key, titles).apply()
         }
+    }
+    val watched = remember(settingsPrefs, activeProfile) {
+        mutableStateListOf<String>().apply { addAll(settingsPrefs.getStringSet(profileKey("watched_titles"), emptySet()) ?: emptySet()) }
+    }
+    val hideWatched = settingsPrefs.getBoolean(profileKey("hide_watched_content"), settingsPrefs.getBoolean("hide_watched_content", false))
+    val markWatched: (Film) -> Unit = { film ->
+        if (!watched.contains(film.title)) watched.add(film.title)
+        settingsPrefs.edit().putStringSet(profileKey("watched_titles"), watched.toSet()).apply()
     }
     val toggleSaved: (Film) -> Unit = { film ->
         if (saved.contains(film)) saved.remove(film) else saved.add(film)
-        settingsPrefs.edit().putStringSet("watchlist_titles", saved.map { it.title }.toSet()).apply()
+        settingsPrefs.edit().putStringSet(profileKey("watchlist_titles"), saved.map { it.title }.toSet()).apply()
     }
     val removeSaved: (Film) -> Unit = { film ->
         saved.remove(film)
@@ -166,14 +179,14 @@ private fun SMflixApp(appVersion: String) {
                         }, label = "screen"
                     ) { dest ->
                         when {
-                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), { selected = null }) {
+                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watched.contains(dest.second!!.title), { selected = null }, { markWatched(dest.second!!) }) {
                                 toggleSaved(dest.second!!)
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }, removeSaved)
-                            dest.first == "Settings" -> SettingsHubScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion)
+                            dest.first == "Settings" -> SettingsHubScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion, activeProfile, { activeProfile = it; settingsPrefs.edit().putString("active_profile", it).apply() })
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
-                                { selected = it }, { collection = it }, toggleSaved, saved.toList(), recentSearches.toList(), recordSearch, clearRecentSearches)
+                                { selected = it }, { collection = it }, toggleSaved, saved.toList(), recentSearches.toList(), recordSearch, clearRecentSearches, watched.toSet(), hideWatched)
                         }
                     }
                     if (selected == null && collection == null) BottomNavigation(tab, fg) { tab = it; category = "For You" }
@@ -186,17 +199,18 @@ private fun SMflixApp(appVersion: String) {
 @Composable
 private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeMode: String, setHomeMode: (String) -> Unit, query: String, setQuery: (String) -> Unit,
                        hero: Int, setHero: (Int) -> Unit, openFilm: (Film) -> Unit, openCollection: (String) -> Unit,
-                       toggleSave: (Film) -> Unit, saved: List<Film>, recentSearches: List<String>, onSearchSubmit: (String) -> Unit, clearRecentSearches: () -> Unit) {
+                       toggleSave: (Film) -> Unit, saved: List<Film>, recentSearches: List<String>, onSearchSubmit: (String) -> Unit, clearRecentSearches: () -> Unit, watchedTitles: Set<String>, hideWatched: Boolean) {
     val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
     var searchType by remember { mutableStateOf("All") }
     var searchYear by remember { mutableStateOf("All years") }
+    val visibleFilms = films.filter { !hideWatched || it.title !in watchedTitles }
     val base = when (category) {
         "Movies" -> films.filter { it.type.startsWith("MOVIE") }
         "Series" -> films.filter { it.type.startsWith("SERIES") }
         "Anime" -> films.filter { it.type.startsWith("ANIME") }
-        else -> films
+        else -> visibleFilms
     }
-    val searchMatches = if (query.isBlank()) base else films.filter {
+    val searchMatches = if (query.isBlank()) base else visibleFilms.filter {
         it.title.contains(query, true) || it.type.contains(query, true) || it.year.contains(query)
     }
     val filtered = searchMatches.filter { film ->
@@ -329,20 +343,20 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
                 else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
                 item { SectionHeader("Trending Now", "EXPLORE", fg) }
-                item { FilmRow(films.reversed(), fg, openFilm, toggleSave, saved) }
+                item { FilmRow(visibleFilms.reversed(), fg, openFilm, toggleSave, saved) }
                 if (category == "For You" || category == "Anime") {
                     item { SectionHeader("New & Popular Anime", "SEE ALL", fg) }
-                    item { FilmRow(films.filter { it.type.contains("ANIME") }, fg, openFilm, toggleSave, saved) }
+                    item { FilmRow(visibleFilms.filter { it.type.contains("ANIME") }, fg, openFilm, toggleSave, saved) }
                     item { SectionHeader("Currently Airing", "ANIME", fg) }
                     item { FilmRow(films.filter { it.type.contains("ANIME") }.reversed(), fg, openFilm, toggleSave, saved) }
                 }
                 if (category == "For You" || category == "Movies") {
                     item { SectionHeader("New Releases • 2026", "MOVIES", fg) }
-                    item { FilmRow(films.filter { it.year == "2026" }, fg, openFilm, toggleSave, saved) }
+                    item { FilmRow(visibleFilms.filter { it.year == "2026" }, fg, openFilm, toggleSave, saved) }
                 }
                 if (category == "For You" || category == "Series") {
                     item { SectionHeader("Popular Series", "SERIES", fg) }
-                    item { FilmRow(films.filter { it.type.contains("SERIES") }, fg, openFilm, toggleSave, saved) }
+                    item { FilmRow(visibleFilms.filter { it.type.contains("SERIES") }, fg, openFilm, toggleSave, saved) }
                 }
                 item { SectionHeader("Explore Universes", "COLLECTIONS", fg) }
                 item { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -642,7 +656,7 @@ private fun SettingInfo(title: String, value: String, fg: Color) {
 }
 
 @Composable
-private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, back: () -> Unit, save: () -> Unit) {
+private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -662,6 +676,10 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, back: () -> Un
                 OutlinedButton(onClick = save, shape = CircleShape) {
                     Icon(if (isSaved) Icons.Default.Bookmark else Icons.Default.Add, null, tint = Rose)
                     Text(if (isSaved) " Saved" else " Watchlist", color = fg)
+                }
+                OutlinedButton(onClick = markWatched, enabled = !isWatched, shape = CircleShape) {
+                    Icon(Icons.Default.CheckCircle, null, tint = Rose)
+                    Text(if (isWatched) " Watched" else " Mark watched", color = fg)
                 }
             }
             SectionHeader("About this title", "INFO", fg)
