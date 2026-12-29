@@ -184,6 +184,7 @@ object ExtensionRestRuntime {
 
     private fun request(context: Context, config: Config, path: String, query: Map<String, String>, profile: String): JSONObject {
         check(config.enabled) { "REST provider is disabled" }
+        check(!ExtensionEngine.state().safeMode) { "Safe Mode is enabled" }
         val secret = readSecret(context, config.id, profile).orEmpty()
         val base = config.baseUrl.trimEnd('/') + "/" + path.trimStart('/')
         val params = query.toMutableMap()
