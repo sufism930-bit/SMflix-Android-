@@ -71,11 +71,22 @@ private object ApiCredentialVault {
     }
 
     fun save(context: Context, provider: String, value: String) {
+        val previous = read(context, provider)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val blob = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("provider_${provider}", Base64.encodeToString(blob, Base64.NO_WRAP))
+        if (previous != value) editor.remove("verified_${provider}")
+        editor.apply()
+    }
+
+    fun isVerified(context: Context, provider: String): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("verified_${provider}", false)
+
+    fun setVerified(context: Context, provider: String, verified: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("provider_${provider}", Base64.encodeToString(blob, Base64.NO_WRAP)).apply()
+            .putBoolean("verified_${provider}", verified).apply()
     }
 
     fun read(context: Context, provider: String): String? {
@@ -98,6 +109,7 @@ private object ApiCredentialVault {
     fun clear(context: Context, provider: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove("provider_${provider}")
+            .remove("verified_${provider}")
             .apply()
         if (provider == "tmdb") context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove("provider_tmdb_v3").remove("provider_tmdb_v4").remove("tmdb_token_encrypted").apply()
@@ -227,7 +239,7 @@ private fun TmdbCredentialCard(fg: Color) {
             .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
             .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
     ) }
-    var status by remember { mutableStateOf(if (value.isBlank()) "Not configured" else "Saved • not verified") }
+    var status by remember { mutableStateOf(if (value.isBlank()) "Not configured" else if (ApiCredentialVault.isVerified(context, "tmdb")) "Verified • saved on this device" else "Saved • verify once") }
     var busy by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(13.dp)) {
@@ -273,6 +285,8 @@ private fun TmdbCredentialCard(fg: Color) {
                         status = result
                         if (result.startsWith("Connected")) try {
                             ApiCredentialVault.save(context, "tmdb", value.trim())
+                            ApiCredentialVault.setVerified(context, "tmdb", true)
+                            status = "Verified • saved on this device"
                         } catch (_: Exception) { status = "Verified, but secure save failed" }
                     }
                 }
@@ -303,7 +317,12 @@ fun ApiManagerSection(fg: Color) {
             var credential by remember(provider.id) { mutableStateOf(ApiCredentialVault.read(context, provider.id).orEmpty()) }
             var enabled by remember(provider.id) { mutableStateOf(ApiCredentialVault.enabled(context, provider.id)) }
             var status by remember(provider.id) {
-                mutableStateOf(if (provider.needsKey && credential.isBlank()) "Not configured" else if (provider.needsKey) "Saved • not verified" else "Ready to verify")
+                mutableStateOf(
+                    if (provider.needsKey && credential.isBlank()) "Not configured"
+                    else if (provider.needsKey && ApiCredentialVault.isVerified(context, provider.id)) "Verified • saved on this device"
+                    else if (provider.needsKey) "Saved • verify once"
+                    else "Public API • ready"
+                )
             }
             var busy by remember(provider.id) { mutableStateOf(false) }
             var showCredential by remember(provider.id) { mutableStateOf(false) }
@@ -361,8 +380,11 @@ fun ApiManagerSection(fg: Color) {
                                 busy = false
                                 status = result
                                 if (provider.needsKey && result.startsWith("Connected")) {
-                                    try { ApiCredentialVault.save(context, provider.id, credential.trim()) }
-                                    catch (_: Exception) { status = "Verified, but secure save failed" }
+                                    try {
+                                        ApiCredentialVault.save(context, provider.id, credential.trim())
+                                        ApiCredentialVault.setVerified(context, provider.id, true)
+                                        status = "Verified • saved on this device"
+                                    } catch (_: Exception) { status = "Verified, but secure save failed" }
                                 }
                             }
                         }
@@ -382,6 +404,59 @@ fun ApiManagerSection(fg: Color) {
         }
         Text("TMDB, TVmaze and MDBList attribution/licence notices must be retained. MDBList ratings are not displayed here. Provider access and rate limits can change.", color = Muted, fontSize = 9.sp)
     }
+}
+
+suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = withContext(Dispatchers.IO) {
+    val results = mutableListOf<Film>()
+    if (category == "Anime") {
+        try {
+            val payload = """{"query":"query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }"}"""
+            val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
+            val media = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
+            for (i in 0 until media.length()) {
+                val item = media.optJSONObject(i) ?: continue
+                val titles = item.optJSONObject("title")
+                val title = titles?.optString("english").orEmpty().ifBlank { titles?.optString("romaji").orEmpty() }
+                val cover = item.optJSONObject("coverImage")?.optString("extraLarge").orEmpty()
+                    .ifBlank { item.optJSONObject("coverImage")?.optString("large").orEmpty() }
+                if (title.isBlank() || !cover.startsWith("http")) continue
+                val year = item.optInt("seasonYear", item.optJSONObject("startDate")?.optInt("year") ?: 0).takeIf { it > 0 }?.toString() ?: "—"
+                val description = item.optString("description").replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+                results.add(Film(title, "ANIME • ANILIST", year, Color(0xFF354A5C), description.ifBlank { "Anime catalogue information from AniList." }.take(420),
+                    language = "", source = "AniList", externalId = item.optString("id"), posterUrl = cover))
+            }
+        } catch (_: Exception) { }
+    } else {
+        val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
+            .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
+            .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
+        if (token.isNotBlank() && ApiCredentialVault.enabled(context, "tmdb")) {
+            try {
+                val auth = mapOf("Authorization" to "Bearer $token")
+                val endpoints = listOf("movie" to "https://api.themoviedb.org/3/trending/movie/week",
+                    "tv" to "https://api.themoviedb.org/3/trending/tv/week")
+                for ((kind, endpoint) in endpoints) {
+                    val raw = try { requestApi(endpoint, headers = auth) }
+                        catch (_: Exception) { requestApi("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
+                    val items = JSONObject(raw).optJSONArray("results") ?: org.json.JSONArray()
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        val poster = item.optString("poster_path")
+                        if (poster.isBlank() || poster == "null") continue
+                        val title = item.optString("title").ifBlank { item.optString("name") }
+                        if (title.isBlank()) continue
+                        val date = item.optString("release_date").ifBlank { item.optString("first_air_date") }
+                        results.add(Film(title, if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB",
+                            date.take(4).ifBlank { "—" }, if (kind == "movie") Color(0xFF4B365F) else Color(0xFF702D42),
+                            item.optString("overview").ifBlank { "Catalogue information from TMDB." }.take(420),
+                            language = item.optString("original_language"), source = "TMDB", externalId = item.optString("id"),
+                            posterUrl = "https://image.tmdb.org/t/p/w500$poster"))
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+    }
+    results.distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(24)
 }
 
 private object FilmPosterCache {
