@@ -563,7 +563,29 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     }
 }
 
+internal fun mergeDefaultApertureSources(existing:List<JSONObject>):List<JSONObject> {
+    val defaults=listOf(
+        JSONObject()
+            .put("name","Aperture • Movies & Series (quarantined)")
+            .put("url","https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/repo-movies.json")
+            .put("enabled",false)
+            .put("trust_unverified",false)
+            .put("category","REPOSITORY"),
+        JSONObject()
+            .put("name","Aperture • Anime (quarantined)")
+            .put("url","https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/repo-anime.json")
+            .put("enabled",false)
+            .put("trust_unverified",false)
+            .put("category","REPOSITORY")
+    )
+    val known=existing.map{it.opt("url")?.toString().orEmpty()}.toSet()
+    return existing+defaults.filterNot{it.opt("url")?.toString().orEmpty() in known}
+}
+
 private fun loadHubSources(prefs:android.content.SharedPreferences,key:String):List<JSONObject> = runCatching {
     val a=JSONArray(prefs.getString(key,"[]"))
-    (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+    val existing=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+    val merged=mergeDefaultApertureSources(existing)
+    if(merged.size!=existing.size) prefs.edit().putString(key,JSONArray().apply{merged.forEach{put(it)}}.toString()).apply()
+    merged
 }.getOrDefault(emptyList())
