@@ -144,7 +144,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         error = null
         stream = withContext(Dispatchers.IO) {
             val sourcePrefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
-            ExtensionEngine.setSafeMode(sourcePrefs.getBoolean("addons_safe_mode", true))
+            val safeMode=sourcePrefs.getBoolean("addons_safe_mode", true)
+            ExtensionEngine.setSafeMode(safeMode)
             val activeProfile = sourcePrefs.getString("active_profile", "Main Profile") ?: "Main Profile"
             val profileSourcesKey = if(activeProfile=="Main Profile") "smflix_addons" else "smflix_addons_profile_"+activeProfile.lowercase().replace(Regex("[^a-z0-9]+"),"_")
             ExtensionEngine.deactivateAllProviders()
