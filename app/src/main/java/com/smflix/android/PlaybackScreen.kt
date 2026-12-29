@@ -290,8 +290,15 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                                     probe.contentType.equals("application/xhtml+xml", true)) {
                                     throw IllegalStateException("HTTP ${probe.httpStatus}: provider returned an HTML page, not media")
                                 }
+                                val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
+                                UniversalProviderEngine.recordAttempt(
+                                    provider.providerId, true, probeElapsed, "Stream candidate accepted"
+                                )
                                 playable = candidate
                                 break
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                // Never turn lifecycle/user cancellation into a provider fallback.
+                                throw cancelled
                             } catch (failure: Exception) {
                                 val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
                                 val failureMessage = failure.message ?: failure.javaClass.simpleName
