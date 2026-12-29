@@ -133,6 +133,28 @@ class HybridMediaProviderTest {
         assertEquals("top", entries.getJSONObject(0).getString("id"))
     }
 
+    @Test fun repositoryIndexSupportsEveryDocumentedTopLevelAndNestedArrayKey() {
+        val keys = listOf("plugins", "providers", "addons", "extensions", "items", "sources", "packages")
+        keys.forEach { key ->
+            val entry = JSONObject().put("id", key)
+            val topLevel = ExtensionEngine.repositoryEntries(JSONObject().put(key, JSONArray().put(entry)))
+            assertEquals("Top-level key $key should be recognized", key, topLevel.optJSONObject(0)?.optString("id"))
+
+            val nested = ExtensionEngine.repositoryEntries(
+                JSONObject().put("data", JSONObject().put(key, JSONArray().put(entry)))
+            )
+            assertEquals("Nested data.$key should be recognized", key, nested.optJSONObject(0)?.optString("id"))
+        }
+    }
+
+    @Test fun repositoryIndexPreservesStringUrlEntriesForLaterNormalization() {
+        val entries = ExtensionEngine.repositoryEntries(
+            JSONObject().put("plugins", JSONArray().put("providers/one.json"))
+        )
+        assertEquals(1, entries.length())
+        assertEquals("providers/one.json", entries.optString(0))
+    }
+
     @Test fun repositoryIndexReturnsEmptyArrayForUnsupportedShape() {
         assertEquals(0, ExtensionEngine.repositoryEntries(JSONObject().put("name", "not a repo")).length())
     }
