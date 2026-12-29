@@ -406,181 +406,262 @@ fun ApiManagerSection(fg: Color) {
     }
 }
 
+private const val HOME_CACHE_PREFS = "smflix_home_catalogue_cache"
+
+fun readCachedHomeCatalogue(context: Context, category: String): List<Film> {
+    return try {
+        val raw = context.getSharedPreferences(HOME_CACHE_PREFS, Context.MODE_PRIVATE)
+            .getString("catalogue_$category", null) ?: return emptyList()
+        val root = JSONObject(raw)
+        val savedAt = root.optLong("savedAt", 0L)
+        if (savedAt <= 0L || System.currentTimeMillis() - savedAt > 7L * 24L * 60L * 60L * 1000L) return emptyList()
+        val array = root.optJSONArray("items") ?: return emptyList()
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val title = item.optString("title")
+                if (title.isBlank()) continue
+                add(Film(title, item.optString("type"), item.optString("year", "—"),
+                    Color(0xFF394052), item.optString("description"), item.optString("rating", "NR"),
+                    item.optString("language"), item.optString("source"), item.optString("externalId"),
+                    item.optString("posterUrl")))
+            }
+        }
+    } catch (_: Exception) { emptyList() }
+}
+
+private fun saveHomeCatalogue(context: Context, category: String, films: List<Film>) {
+    if (films.isEmpty()) return
+    try {
+        val items = org.json.JSONArray()
+        films.forEach { film ->
+            items.put(JSONObject().put("title", film.title).put("type", film.type).put("year", film.year)
+                .put("description", film.description).put("rating", film.contentRating)
+                .put("language", film.language).put("source", film.source).put("externalId", film.externalId)
+                .put("posterUrl", film.posterUrl))
+        }
+        val root = JSONObject().put("savedAt", System.currentTimeMillis()).put("items", items)
+        context.getSharedPreferences(HOME_CACHE_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("catalogue_$category", root.toString()).apply()
+    } catch (_: Exception) { }
+}
+
 suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = withContext(Dispatchers.IO) {
-    val results = mutableListOf<Film>()
-    if (category == "Anime") {
+    val results = if (category == "Anime") {
         try {
-            val payload = """{"query":"query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }"}"""
+            val payload = JSONObject().put("query",
+                "query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }").toString()
             val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
             val media = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
-            for (i in 0 until media.length()) {
-                val item = media.optJSONObject(i) ?: continue
-                val titles = item.optJSONObject("title")
-                val title = titles?.optString("english").orEmpty().ifBlank { titles?.optString("romaji").orEmpty() }
-                val cover = item.optJSONObject("coverImage")?.optString("extraLarge").orEmpty()
-                    .ifBlank { item.optJSONObject("coverImage")?.optString("large").orEmpty() }
-                if (title.isBlank() || !cover.startsWith("http")) continue
-                val year = item.optInt("seasonYear", item.optJSONObject("startDate")?.optInt("year") ?: 0).takeIf { it > 0 }?.toString() ?: "—"
-                val description = item.optString("description").replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
-                results.add(Film(title, "ANIME • ANILIST", year, Color(0xFF354A5C), description.ifBlank { "Anime catalogue information from AniList." }.take(420),
-                    language = "", source = "AniList", externalId = item.optString("id"), posterUrl = cover))
+            buildList {
+                for (i in 0 until media.length()) {
+                    val item = media.optJSONObject(i) ?: continue
+                    val titles = item.optJSONObject("title")
+                    val title = titles?.optString("english").orEmpty().ifBlank { titles?.optString("romaji").orEmpty() }
+                    val cover = item.optJSONObject("coverImage")?.optString("extraLarge").orEmpty()
+                        .ifBlank { item.optJSONObject("coverImage")?.optString("large").orEmpty() }
+                    if (title.isBlank() || !cover.startsWith("http")) continue
+                    val year = item.optInt("seasonYear", item.optJSONObject("startDate")?.optInt("year") ?: 0)
+                        .takeIf { it > 0 }?.toString() ?: "—"
+                    val description = item.optString("description").replace(Regex("<[^>]*>"), " ")
+                        .replace(Regex("\\s+"), " ").trim()
+                    add(Film(title, "ANIME • ANILIST", year, Color(0xFF354A5C),
+                        description.ifBlank { "Anime catalogue information from AniList." }.take(420),
+                        language = "", source = "AniList", externalId = item.optString("id"), posterUrl = cover))
+                }
             }
-        } catch (_: Exception) { }
+        } catch (_: Exception) { emptyList() }
     } else {
         val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
             .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
             .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
-        if (token.isNotBlank() && ApiCredentialVault.enabled(context, "tmdb")) {
-            try {
-                val auth = mapOf("Authorization" to "Bearer $token")
-                val endpoints = listOf("movie" to "https://api.themoviedb.org/3/trending/movie/week",
-                    "tv" to "https://api.themoviedb.org/3/trending/tv/week")
-                for ((kind, endpoint) in endpoints) {
-                    val raw = try { requestApi(endpoint, headers = auth) }
-                        catch (_: Exception) { requestApi("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
-                    val items = JSONObject(raw).optJSONArray("results") ?: org.json.JSONArray()
-                    for (i in 0 until items.length()) {
-                        val item = items.optJSONObject(i) ?: continue
-                        val poster = item.optString("poster_path")
-                        if (poster.isBlank() || poster == "null") continue
-                        val title = item.optString("title").ifBlank { item.optString("name") }
-                        if (title.isBlank()) continue
-                        val date = item.optString("release_date").ifBlank { item.optString("first_air_date") }
-                        results.add(Film(title, if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB",
-                            date.take(4).ifBlank { "—" }, if (kind == "movie") Color(0xFF4B365F) else Color(0xFF702D42),
-                            item.optString("overview").ifBlank { "Catalogue information from TMDB." }.take(420),
-                            language = item.optString("original_language"), source = "TMDB", externalId = item.optString("id"),
-                            posterUrl = "https://image.tmdb.org/t/p/w500$poster"))
-                    }
+        if (token.isBlank() || !ApiCredentialVault.enabled(context, "tmdb")) emptyList()
+        else kotlinx.coroutines.coroutineScope {
+            val auth = mapOf("Authorization" to "Bearer $token")
+            val endpoints = listOf("movie" to "https://api.themoviedb.org/3/trending/movie/week",
+                "tv" to "https://api.themoviedb.org/3/trending/tv/week")
+            val jobs = endpoints.map { (kind, endpoint) ->
+                kotlinx.coroutines.async(Dispatchers.IO) {
+                    try {
+                        val raw = try { requestApi(endpoint, headers = auth) }
+                            catch (_: Exception) { requestApi("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
+                        val items = JSONObject(raw).optJSONArray("results") ?: org.json.JSONArray()
+                        buildList {
+                            for (i in 0 until minOf(items.length(), 24)) {
+                                val item = items.optJSONObject(i) ?: continue
+                                val poster = item.optString("poster_path")
+                                if (poster.isBlank() || poster == "null") continue
+                                val title = item.optString("title").ifBlank { item.optString("name") }
+                                if (title.isBlank()) continue
+                                val date = item.optString("release_date").ifBlank { item.optString("first_air_date") }
+                                add(Film(title, if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB",
+                                    date.take(4).ifBlank { "—" }, if (kind == "movie") Color(0xFF4B365F) else Color(0xFF702D42),
+                                    item.optString("overview").ifBlank { "Catalogue information from TMDB." }.take(420),
+                                    language = item.optString("original_language"), source = "TMDB", externalId = item.optString("id"),
+                                    posterUrl = "https://image.tmdb.org/t/p/w500$poster"))
+                            }
+                        }
+                    } catch (_: Exception) { emptyList() }
                 }
-            } catch (_: Exception) { }
+            }
+            jobs.flatMap { it.await() }
         }
     }
-    results.distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(24)
+    val unique = results.distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(48)
+    if (unique.isNotEmpty()) saveHomeCatalogue(context, category, unique)
+    unique
 }
 
+private data class PosterCacheEntry(val value: String?, val savedAt: Long)
 private object FilmPosterCache {
-    private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun get(key: String): String? = values[key]?.takeIf { it.isNotBlank() && it != "-" }
-    fun contains(key: String): Boolean = values.containsKey(key)
-    fun put(key: String, value: String?) { if (!value.isNullOrBlank()) values[key] = value }
+    private val values = java.util.concurrent.ConcurrentHashMap<String, PosterCacheEntry>()
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<String?>>()
+
+    fun getFresh(key: String): Pair<Boolean, String?> {
+        val entry = values[key] ?: return false to null
+        val ttl = if (entry.value.isNullOrBlank()) 5L * 60L * 1000L else 24L * 60L * 60L * 1000L
+        if (System.currentTimeMillis() - entry.savedAt > ttl) {
+            values.remove(key, entry)
+            return false to null
+        }
+        return true to entry.value
+    }
+
+    suspend fun getOrLoad(key: String, loader: suspend () -> String?): String? {
+        val cached = getFresh(key)
+        if (cached.first) return cached.second
+        val promise = kotlinx.coroutines.CompletableDeferred<String?>()
+        val existing = inFlight.putIfAbsent(key, promise)
+        if (existing != null) return existing.await()
+        try {
+            val value = loader()?.takeIf { it.startsWith("https://") }
+            values[key] = PosterCacheEntry(value, System.currentTimeMillis())
+            promise.complete(value)
+            return value
+        } catch (error: Exception) {
+            values[key] = PosterCacheEntry(null, System.currentTimeMillis())
+            promise.complete(null)
+            return null
+        } finally {
+            inFlight.remove(key, promise)
+        }
+    }
 }
 
 private fun posterKey(title: String, type: String, year: String): String =
     listOf(title, type.substringBefore(" • "), year).joinToString("|") { it.trim().lowercase() }
 
-suspend fun resolveFilmPoster(context: Context, film: Film): String? = withContext(Dispatchers.IO) {
-    if (film.posterUrl.startsWith("https://")) return@withContext film.posterUrl
+suspend fun resolveFilmPoster(context: Context, film: Film): String? {
+    val supplied = film.posterUrl.trim().replaceFirst(Regex("^http://"), "https://")
+    if (supplied.startsWith("https://")) return supplied
     val key = posterKey(film.title, film.type, film.year)
-    if (FilmPosterCache.contains(key)) return@withContext FilmPosterCache.get(key)
-    val title = film.title.trim()
-    if (title.isBlank()) return@withContext null
-    val normalized = title.lowercase().replace(Regex("[^a-z0-9]"), "")
-    var resolved: String? = null
+    return FilmPosterCache.getOrLoad(key) {
+        withContext(Dispatchers.IO) {
+            val title = film.title.trim()
+            if (title.isBlank()) return@withContext null
+            val normalized = title.lowercase().replace(Regex("[^a-z0-9]"), "")
+            var resolved: String? = null
 
-    val tmdbToken = ApiCredentialVault.read(context, "tmdb").orEmpty()
-        .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
-        .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
-    if (tmdbToken.isNotBlank() && ApiCredentialVault.enabled(context, "tmdb")) {
-        try {
-            val query = URLEncoder.encode(title, "UTF-8")
-            val media = if (film.type.startsWith("SERIES")) "tv" else "movie"
-            val endpoint = if (film.type.startsWith("ANIME")) "multi" else media
-            val url = "https://api.themoviedb.org/3/search/$endpoint?query=$query&include_adult=false&page=1"
-            val response = try { requestApi(url, headers = mapOf("Authorization" to "Bearer $tmdbToken")) }
-                catch (_: Exception) { requestApi(url + "&api_key=" + URLEncoder.encode(tmdbToken, "UTF-8")) }
-            val results = JSONObject(response).optJSONArray("results") ?: org.json.JSONArray()
-            for (i in 0 until results.length()) {
-                val item = results.optJSONObject(i) ?: continue
-                val candidate = item.optString("title").ifBlank { item.optString("name") }
-                val candidateKey = candidate.lowercase().replace(Regex("[^a-z0-9]"), "")
-                val date = item.optString("release_date").ifBlank { item.optString("first_air_date") }
-                val yearMatch = film.year.length >= 4 && date.startsWith(film.year.take(4))
-                if (candidateKey == normalized || (candidateKey.length > 4 && normalized.length > 4 &&
-                        (candidateKey.contains(normalized) || normalized.contains(candidateKey)) && (film.year == "—" || yearMatch))) {
-                    val path = item.optString("poster_path")
-                    if (path.isNotBlank() && path != "null") {
-                        resolved = "https://image.tmdb.org/t/p/w500$path"
-                        break
+            val tmdbToken = ApiCredentialVault.read(context, "tmdb").orEmpty()
+                .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
+                .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
+            if (tmdbToken.isNotBlank() && ApiCredentialVault.enabled(context, "tmdb")) {
+                try {
+                    val query = URLEncoder.encode(title, "UTF-8")
+                    val media = if (film.type.startsWith("SERIES")) "tv" else "movie"
+                    val endpoint = if (film.type.startsWith("ANIME")) "multi" else media
+                    val url = "https://api.themoviedb.org/3/search/$endpoint?query=$query&include_adult=false&page=1"
+                    val response = try { requestApi(url, headers = mapOf("Authorization" to "Bearer $tmdbToken")) }
+                        catch (_: Exception) { requestApi(url + "&api_key=" + URLEncoder.encode(tmdbToken, "UTF-8")) }
+                    val results = JSONObject(response).optJSONArray("results") ?: org.json.JSONArray()
+                    for (i in 0 until results.length()) {
+                        val item = results.optJSONObject(i) ?: continue
+                        val candidate = item.optString("title").ifBlank { item.optString("name") }
+                        val candidateKey = candidate.lowercase().replace(Regex("[^a-z0-9]"), "")
+                        val date = item.optString("release_date").ifBlank { item.optString("first_air_date") }
+                        val yearMatch = film.year.length >= 4 && date.startsWith(film.year.take(4))
+                        if (candidateKey == normalized || (candidateKey.length > 4 && normalized.length > 4 &&
+                                (candidateKey.contains(normalized) || normalized.contains(candidateKey)) && (film.year == "—" || yearMatch))) {
+                            val path = item.optString("poster_path")
+                            if (path.isNotBlank() && path != "null") {
+                                resolved = "https://image.tmdb.org/t/p/w500$path"
+                                break
+                            }
+                        }
                     }
-                }
+                } catch (_: Exception) { }
             }
-        } catch (_: Exception) { }
-    }
 
-    if (resolved == null && ApiCredentialVault.enabled(context, "omdb")) {
-        try {
-            val keyValue = ApiCredentialVault.read(context, "omdb").orEmpty()
-            if (keyValue.isNotBlank()) {
-                val query = URLEncoder.encode(title, "UTF-8")
-                val results = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&s=$query"))
-                    .optJSONArray("Search") ?: org.json.JSONArray()
-                for (i in 0 until minOf(results.length(), 10)) {
-                    val item = results.optJSONObject(i) ?: continue
-                    val candidateKey = item.optString("Title").lowercase().replace(Regex("[^a-z0-9]"), "")
-                    if (candidateKey == normalized) {
-                        val poster = item.optString("Poster")
-                        if (poster.startsWith("http")) { resolved = poster; break }
+            if (resolved == null && ApiCredentialVault.enabled(context, "omdb")) {
+                try {
+                    val keyValue = ApiCredentialVault.read(context, "omdb").orEmpty()
+                    if (keyValue.isNotBlank()) {
+                        val query = URLEncoder.encode(title, "UTF-8")
+                        val results = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&s=$query"))
+                            .optJSONArray("Search") ?: org.json.JSONArray()
+                        for (i in 0 until minOf(results.length(), 10)) {
+                            val item = results.optJSONObject(i) ?: continue
+                            if (item.optString("Title").lowercase().replace(Regex("[^a-z0-9]"), "") == normalized) {
+                                val poster = item.optString("Poster")
+                                if (poster.startsWith("http")) { resolved = poster.replaceFirst(Regex("^http://"), "https://"); break }
+                            }
+                        }
                     }
-                }
+                } catch (_: Exception) { }
             }
-        } catch (_: Exception) { }
-    }
 
-    if (resolved == null && ApiCredentialVault.enabled(context, "mdblist")) {
-        try {
-            val keyValue = ApiCredentialVault.read(context, "mdblist").orEmpty()
-            if (keyValue.isNotBlank()) {
-                val query = URLEncoder.encode(title, "UTF-8")
-                val results = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&query=$query&limit=10"))
-                    .optJSONArray("search") ?: org.json.JSONArray()
-                for (i in 0 until minOf(results.length(), 10)) {
-                    val item = results.optJSONObject(i) ?: continue
-                    val candidateKey = item.optString("title").lowercase().replace(Regex("[^a-z0-9]"), "")
-                    if (candidateKey == normalized) {
-                        val poster = item.optString("poster")
-                        if (poster.startsWith("http")) { resolved = poster; break }
+            if (resolved == null && ApiCredentialVault.enabled(context, "mdblist")) {
+                try {
+                    val keyValue = ApiCredentialVault.read(context, "mdblist").orEmpty()
+                    if (keyValue.isNotBlank()) {
+                        val query = URLEncoder.encode(title, "UTF-8")
+                        val results = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&query=$query&limit=10"))
+                            .optJSONArray("search") ?: org.json.JSONArray()
+                        for (i in 0 until minOf(results.length(), 10)) {
+                            val item = results.optJSONObject(i) ?: continue
+                            if (item.optString("title").lowercase().replace(Regex("[^a-z0-9]"), "") == normalized) {
+                                val poster = item.optString("poster")
+                                if (poster.startsWith("http")) { resolved = poster.replaceFirst(Regex("^http://"), "https://"); break }
+                            }
+                        }
                     }
-                }
+                } catch (_: Exception) { }
             }
-        } catch (_: Exception) { }
-    }
 
-    if (resolved == null && film.type.startsWith("SERIES") && ApiCredentialVault.enabled(context, "tvmaze")) {
-        try {
-            val query = URLEncoder.encode(title, "UTF-8")
-            val results = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$query"))
-            for (i in 0 until minOf(results.length(), 10)) {
-                val show = results.optJSONObject(i)?.optJSONObject("show") ?: continue
-                val candidateKey = show.optString("name").lowercase().replace(Regex("[^a-z0-9]"), "")
-                if (candidateKey == normalized) {
-                    resolved = show.optJSONObject("image")?.optString("original").orEmpty()
-                        .ifBlank { show.optJSONObject("image")?.optString("medium").orEmpty() }
-                    if (resolved.isNullOrBlank()) resolved = null
-                    if (resolved != null) break
-                }
+            if (resolved == null && film.type.startsWith("SERIES")) {
+                try {
+                    val query = URLEncoder.encode(title, "UTF-8")
+                    val results = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$query"))
+                    for (i in 0 until minOf(results.length(), 10)) {
+                        val show = results.optJSONObject(i)?.optJSONObject("show") ?: continue
+                        if (show.optString("name").lowercase().replace(Regex("[^a-z0-9]"), "") == normalized) {
+                            resolved = show.optJSONObject("image")?.optString("original").orEmpty()
+                                .ifBlank { show.optJSONObject("image")?.optString("medium").orEmpty() }
+                                .replaceFirst(Regex("^http://"), "https://")
+                            if (resolved.isNullOrBlank()) resolved = null
+                            if (resolved != null) break
+                        }
+                    }
+                } catch (_: Exception) { }
             }
-        } catch (_: Exception) { }
-    }
 
-    if (resolved == null && film.type.startsWith("ANIME") && ApiCredentialVault.enabled(context, "anilist")) {
-        try {
-            val safeTitle = title.replace("\\", "\\\\").replace("\"", "\\\"")
-            val payload = JSONObject().put("query",
-                "query { Media(search:\"$safeTitle\", type:ANIME) { title { romaji english } coverImage { extraLarge large } } }").toString()
-            val results = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
-                .optJSONObject("data")?.optJSONObject("Media")
-            val names = results?.optJSONObject("title")
-            val match = listOf(names?.optString("english"), names?.optString("romaji"))
-                .filterNotNull().any { it.lowercase().replace(Regex("[^a-z0-9]"), "") == normalized }
-            if (match) resolved = results?.optJSONObject("coverImage")?.optString("extraLarge").orEmpty()
-                .ifBlank { results?.optJSONObject("coverImage")?.optString("large").orEmpty() }
-            if (resolved.isNullOrBlank()) resolved = null
-        } catch (_: Exception) { }
+            if (resolved == null && film.type.startsWith("ANIME")) {
+                try {
+                    val safeTitle = title.replace("\\", "\\\\").replace("\"", "\\\"")
+                    val payload = JSONObject().put("query",
+                        "query { Media(search:\"$safeTitle\", type:ANIME) { title { romaji english } coverImage { extraLarge large } } }").toString()
+                    val results = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
+                        .optJSONObject("data")?.optJSONObject("Media")
+                    val names = results?.optJSONObject("title")
+                    val match = listOf(names?.optString("english"), names?.optString("romaji"))
+                        .filterNotNull().any { it.lowercase().replace(Regex("[^a-z0-9]"), "") == normalized }
+                    if (match) resolved = results?.optJSONObject("coverImage")?.optString("extraLarge").orEmpty()
+                        .ifBlank { results?.optJSONObject("coverImage")?.optString("large").orEmpty() }
+                } catch (_: Exception) { }
+            }
+            resolved?.takeIf { it.startsWith("http") }?.replaceFirst(Regex("^http://"), "https://")
+        }
     }
-
-    FilmPosterCache.put(key, resolved)
-    resolved
 }
 
 private suspend fun searchMultiSource(context: Context, rawQuery: String): List<Film> = withContext(Dispatchers.IO) {
