@@ -62,11 +62,11 @@ private val PlayerMuted = Color(0xFFAAA3AD)
 
 internal fun validatePlayableStreamUrl(rawUrl: String, caller: String = "unknown caller"): String {
     val candidate = rawUrl.trim()
-    require(candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) {
-        "Invalid stream URL from $caller (selected.url): '$candidate'. URL must start with http:// or https://."
-    }
     require(candidate.isNotBlank() && !candidate.equals("kotlin.Unit", true)) {
         "Invalid stream URL from $caller (selected.url): '$candidate'. Provider returned Unit/empty data."
+    }
+    require(candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) {
+        "Invalid stream URL from $caller (selected.url): '$candidate'. URL must start with http:// or https://."
     }
     val parsed = runCatching { java.net.URL(candidate) }.getOrElse {
         throw IllegalArgumentException("Invalid stream URL: expected a complete HTTP(S) URL.", it)
