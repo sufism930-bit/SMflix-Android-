@@ -87,6 +87,16 @@ class MainActivity : ComponentActivity() {
 private fun SMflixApp(appVersion: String) {
     val appContext = LocalContext.current
     val settingsPrefs = remember(appContext) { appContext.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE) }
+    val systemDensity = androidx.compose.ui.platform.LocalDensity.current
+    val fontScale = when (settingsPrefs.getString("accessibility_font_scale", "1.0×")) {
+        "0.9×" -> 0.9f
+        "1.05×" -> 1.05f
+        "1.1×" -> 1.1f
+        "1.15×" -> 1.15f
+        else -> 1.0f
+    }
+    val reduceMotion = settingsPrefs.getBoolean("reduce_animations", false)
+    val highContrast = settingsPrefs.getString("accessibility_contrast", "Standard") == "High contrast"
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("For You") }
     var homeMode by remember { mutableStateOf("Discover") }
@@ -146,10 +156,10 @@ private fun SMflixApp(appVersion: String) {
     }
     val removeSaved: (Film) -> Unit = { film ->
         saved.remove(film)
-        settingsPrefs.edit().putStringSet("watchlist_titles", saved.map { it.title }.toSet()).apply()
+        settingsPrefs.edit().putStringSet(profileKey("watchlist_titles"), saved.map { it.title }.toSet()).apply()
     }
-    val bg = if (dark) Ink else Color(0xFFF4F1F3)
-    val fg = if (dark) Color.White else Color(0xFF171318)
+    val bg = if (highContrast) { if (dark) Color.Black else Color.White } else if (dark) Ink else Color(0xFFF4F1F3)
+    val fg = if (highContrast) { if (dark) Color.White else Color.Black } else if (dark) Color.White else Color(0xFF171318)
 
     BackHandler(selected != null || collection != null || tab != "Home" || category != "For You") {
         when {
@@ -165,6 +175,9 @@ private fun SMflixApp(appVersion: String) {
             hero = (hero + 1) % 3
         }
     }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(systemDensity.density, systemDensity.fontScale * fontScale)
+    ) {
     MaterialTheme(colorScheme = darkColorScheme(background = bg, surface = Panel, primary = Rose, onBackground = fg, onSurface = fg)) {
         Surface(Modifier.fillMaxSize(), color = bg) {
             Box(Modifier.fillMaxSize()) {
@@ -174,7 +187,8 @@ private fun SMflixApp(appVersion: String) {
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         targetState = Triple(tab, selected, collection),
                         transitionSpec = {
-                            (slideInHorizontally(tween(250)) { it / 6 } + fadeIn(tween(200))) togetherWith
+                            if (reduceMotion) fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                            else (slideInHorizontally(tween(250)) { it / 6 } + fadeIn(tween(200))) togetherWith
                                 (slideOutHorizontally(tween(170)) { -it / 7 } + fadeOut(tween(150)))
                         }, label = "screen"
                     ) { dest ->
@@ -193,6 +207,7 @@ private fun SMflixApp(appVersion: String) {
                 }
             }
         }
+    }
     }
 }
 
