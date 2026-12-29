@@ -95,8 +95,8 @@ object ExtensionRestRuntime {
     fun exportConfigs(context: Context, profile: String = "Main Profile"): JSONArray = JSONArray().apply {
         configs(context, profile).forEach { config ->
             val safe=toJson(config)
-            val headers=runCatching{JSONObject(config.headersJson)}.getOrDefault(JSONObject())
-            val sanitized=JSONObject()
+            val headers=runCatching{JSONObject(config.headersJson)}.getOrDefault(JSONObject("{}"))
+            val sanitized=JSONObject("{}")
             headers.keys().forEach { key ->
                 if(!key.lowercase().matches(Regex(".*(authorization|cookie|api[_-]?key|token|secret|password).*"))) sanitized.put(key,headers.optString(key))
             }
@@ -227,7 +227,7 @@ object ExtensionRestRuntime {
         val started=System.nanoTime()
         return try {
             val result=JSONObject(fetch(full, headers).let { body ->
-                if (body.trimStart().startsWith("[")) JSONObject().put("items", JSONArray(body)) else body
+                if (body.trimStart().startsWith("[")) JSONObject("{}").put("items", JSONArray(body)) else body
             })
             consecutiveFailures[scopeKey]=0
             UniversalProviderEngine.record("rest:"+config.id,true,(System.nanoTime()-started)/1_000_000)
@@ -315,7 +315,7 @@ object ExtensionRestRuntime {
         else -> value.toString()
     }
 
-    private fun toJson(c: Config) = JSONObject().apply {
+    private fun toJson(c: Config) = JSONObject("{}").apply {
         put("id", c.id); put("name", c.name); put("baseUrl", c.baseUrl)
         put("healthPath", c.healthPath); put("catalogPath", c.catalogPath); put("searchPath", c.searchPath)
         put("metaPath", c.metaPath); put("streamsPath", c.streamsPath); put("authMode", c.authMode)
