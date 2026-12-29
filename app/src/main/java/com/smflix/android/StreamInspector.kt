@@ -68,13 +68,18 @@ internal object StreamInspector {
         val path = runCatching { URL(url).path.lowercase(Locale.ROOT) }
             .getOrDefault(url.substringBefore('?').lowercase(Locale.ROOT))
         val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
-        return when {
-            path.endsWith(".m3u8") ||
-                mime in setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl") ||
-                bodyPrefix.startsWith("#extm3u") || hint.contains("HLS", true) -> Format.HLS
-            path.endsWith(".mpd") ||
-                mime == "application/dash+xml" ||
-                (bodyPrefix.startsWith("<") && bodyPrefix.contains("<mpd")) || hint.contains("DASH", true) -> Format.DASH
+        val hlsMime = mime in setOf(
+            "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl"
+        )
+        val dashBody = bodyPrefix.startsWith("<") && bodyPrefix.contains("<mpd")
+        when {
+            path.endsWith(".m3u8") || hlsMime || bodyPrefix.startsWith("#extm3u") -> Format.HLS
+            path.endsWith(".mpd") || mime == "application/dash+xml" || dashBody -> Format.DASH
+            path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mkv") ||
+                mime.startsWith("video/") || mime == "application/mp4" ||
+                mime == "application/x-matroska" -> Format.PROGRESSIVE
+            hint.contains("HLS", true) -> Format.HLS
+            hint.contains("DASH", true) -> Format.DASH
             else -> Format.PROGRESSIVE
         }
     }
