@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.util.Rational
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -59,10 +60,13 @@ private val PlayerPanel = Color(0xE617161B)
 private val PlayerRose = Color(0xFFF2A7B8)
 private val PlayerMuted = Color(0xFFAAA3AD)
 
-internal fun validatePlayableStreamUrl(rawUrl: String): String {
+internal fun validatePlayableStreamUrl(rawUrl: String, caller: String = "unknown caller"): String {
     val candidate = rawUrl.trim()
+    require(candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) {
+        "Invalid stream URL from $caller (selected.url): '$candidate'. URL must start with http:// or https://."
+    }
     require(candidate.isNotBlank() && !candidate.equals("kotlin.Unit", true)) {
-        "Provider returned an empty or invalid stream URL. Please choose another source."
+        "Invalid stream URL from $caller (selected.url): '$candidate'. Provider returned Unit/empty data."
     }
     val parsed = runCatching { java.net.URL(candidate) }.getOrElse {
         throw IllegalArgumentException("Invalid stream URL: expected a complete HTTP(S) URL.", it)
@@ -261,10 +265,17 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 val displayName = selected.name.takeIf { it.isNotBlank() && !it.equals("null", true) }
                     ?: selected.title.takeIf { it.isNotBlank() && !it.equals("null", true) }
                     ?: film.title
-                // Validate the provider URL before any request or Media3 MediaItem creation.
-                val playableUrl = validatePlayableStreamUrl(selected.url)
+                // Trace the exact source/caller before URL parsing or any Media3 object creation.
+                val streamCaller = "provider='${selected.name}', title='${selected.title}', film='${film.title}'"
+                val playableUrl = try {
+                    validatePlayableStreamUrl(selected.url, streamCaller)
+                } catch (invalid: Exception) {
+                    Log.e("SMflixPlayback", "Rejected stream URL caller=$streamCaller variable=selected.url value='${selected.url}'", invalid)
+                    throw invalid
+                }
                 val inspection = withContext(Dispatchers.IO) {
-                    StreamInspector.inspect(playableUrl, selected.headers, selected.type)
+                    // Preserve the original URL as a format hint when a CDN redirects .mpd to an extensionless URL.
+                    StreamInspector.inspect(playableUrl, selected.headers, "${selected.type} $playableUrl")
                 }
                 detectedFormatLabel = when (inspection.format) {
                     StreamInspector.Format.HLS -> "HLS"
@@ -283,7 +294,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(selected.headers)
                 // Use the inspected redirect target and match Media3 MIME type to detected format.
-                val itemBuilder = MediaItem.Builder().setUri(validatePlayableStreamUrl(inspection.finalUrl))
+                val finalPlayableUrl = validatePlayableStreamUrl(inspection.finalUrl, "$streamCaller / StreamInspector.finalUrl")
+                val itemBuilder = MediaItem.Builder().setUri(Uri.parse(finalPlayableUrl))
                 when (inspection.format) {
                     StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
                     StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
@@ -319,6 +331,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 player.setPlaybackSpeed(speed)
                 if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
             } catch (e: Exception) {
+                Log.e("SMflixPlayback", "Player launch rejected/failed for film='${film.title}', stream='${selected.name}', variable=selected.url, value='${selected.url}'", e)
                 error = e.message ?: "Could not prepare this stream: unknown playback error"
                 loading = false
             }
