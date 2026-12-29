@@ -89,7 +89,7 @@ fun SettingsHubScreen(
                 }
             }
             when {
-                extensions -> ExtensionsAndApisScreen(fg, prefs)
+                extensions -> UniversalExtensionHub(fg, prefs)
                 page == "Account & Profile" -> AccountProfileSettings(fg, prefs, activeProfile, onProfileChanged)
                 page == "Playback Settings" -> PlaybackSettings(fg, prefs, autoplay, setAutoplay)
                 page == "Download Settings" -> DownloadSettings(fg, prefs)
