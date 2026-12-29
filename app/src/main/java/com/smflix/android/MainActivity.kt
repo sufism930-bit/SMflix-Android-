@@ -234,6 +234,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     val visibleFilms = films.filter { (!hideWatched || it.title !in watchedTitles) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
     val recommendations = if (recommendationsEnabled) RecommendationEngine.recommend(
         catalogue = visibleFilms,
+        signalCatalogue = films,
         watchlist = saved,
         watchedTitles = watchedTitles,
         recentSearches = recentSearches,
