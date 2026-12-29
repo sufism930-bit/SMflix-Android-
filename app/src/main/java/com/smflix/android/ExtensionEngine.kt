@@ -216,7 +216,7 @@ object ExtensionEngine {
                                     manifest=manifestJson,
                                     repoEntry=entry,
                                     repositoryUrl=url
-                                ).copy(priority=previous?.priority?:providers.size)
+                                )
                             }
                         } else if(isManifestPayload(resolved,manifestJson)){
                             val newVersion=entry.optString("version").ifBlank{manifestJson.optString("version","0.0.0")}
