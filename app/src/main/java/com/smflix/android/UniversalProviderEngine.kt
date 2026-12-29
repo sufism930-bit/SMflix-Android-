@@ -72,7 +72,7 @@ object UniversalProviderEngine {
         val elapsed=(System.nanoTime()-started)/1_000_000
         if(lower.endsWith(".m3u") || body.trimStart().startsWith("#EXTM3U"))
             return Detection(Kind.PLAYLIST,elapsed,parsePlaylist(body,url).size,body.take(12000),"M3U playlist",setOf("Streams"),emptyList())
-        val json=JSONObject(body)
+        val json=if(body.trimStart().startsWith("[")) JSONObject().put("plugins",JSONArray(body)) else JSONObject(body)
         val kind=when {
             json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")) -> Kind.MANIFEST
             json.has("plugins")||json.has("providers")||json.has("addons")||json.has("extensions")||json.has("items")&&json.opt("items") is JSONArray -> Kind.REPOSITORY
