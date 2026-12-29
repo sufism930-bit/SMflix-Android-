@@ -62,14 +62,14 @@ val Muted = Color(0xFF9B969F)
 val Rose = Color(0xFFF2A7B8)
 val Burgundy = Color(0xFF7C1D34)
 
-data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String)
+data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR")
 private val films = listOf(
-    Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything."),
-    Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost."),
-    Film("Neon Ronin", "ANIME • ACTION", "2026", Color(0xFF254A59), "A new legend rises in a neon city."),
-    Film("Echoes of Earth", "SERIES • DRAMA", "2024", Color(0xFF59604B), "The past is closer than it seems."),
-    Film("Beyond the Rift", "MOVIE • ADVENTURE", "2025", Color(0xFF46516D), "One world. A thousand possibilities."),
-    Film("Skybound Academy", "ANIME • FANTASY", "2025", Color(0xFF385B65), "A school above the clouds.")
+    Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything.", "PG-13"),
+    Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost.", "16+"),
+    Film("Neon Ronin", "ANIME • ACTION", "2026", Color(0xFF254A59), "A new legend rises in a neon city.", "PG-13"),
+    Film("Echoes of Earth", "SERIES • DRAMA", "2024", Color(0xFF59604B), "The past is closer than it seems.", "PG"),
+    Film("Beyond the Rift", "MOVIE • ADVENTURE", "2025", Color(0xFF46516D), "One world. A thousand possibilities.", "PG"),
+    Film("Skybound Academy", "ANIME • FANTASY", "2025", Color(0xFF385B65), "A school above the clouds.", "PG")
 )
 private val universes = listOf("Marvel / MCU", "DC Universe", "Star Wars", "Harry Potter", "MonsterVerse", "Dragon Ball", "Naruto", "One Piece", "Demon Slayer")
 
@@ -196,6 +196,13 @@ private fun SMflixApp(appVersion: String) {
     }
 }
 
+private fun ratingAllowed(rating: String, maximum: String): Boolean {
+    val levels = listOf("G", "PG", "PG-13", "16+", "18+")
+    val ratingIndex = levels.indexOf(rating)
+    val maximumIndex = levels.indexOf(maximum)
+    return ratingIndex >= 0 && maximumIndex >= 0 && ratingIndex <= maximumIndex
+}
+
 @Composable
 private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeMode: String, setHomeMode: (String) -> Unit, query: String, setQuery: (String) -> Unit,
                        hero: Int, setHero: (Int) -> Unit, openFilm: (Film) -> Unit, openCollection: (String) -> Unit,
@@ -203,7 +210,11 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
     var searchType by remember { mutableStateOf("All") }
     var searchYear by remember { mutableStateOf("All years") }
-    val visibleFilms = films.filter { !hideWatched || it.title !in watchedTitles }
+    val context = LocalContext.current
+    val settings = context.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE)
+    val ratingEnabled = settings.getBoolean("rating_filter_enabled", false)
+    val ratingMaximum = settings.getString("maximum_content_rating", "PG-13") ?: "PG-13"
+    val visibleFilms = films.filter { (!hideWatched || it.title !in watchedTitles) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
     val base = when (category) {
         "Movies" -> films.filter { it.type.startsWith("MOVIE") }
         "Series" -> films.filter { it.type.startsWith("SERIES") }
