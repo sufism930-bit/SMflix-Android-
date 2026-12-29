@@ -254,11 +254,40 @@ private fun AppLanguageSettings(fg: androidx.compose.ui.graphics.Color, prefs: a
 @Composable
 private fun ContentRatingSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
     var enabled by remember { mutableStateOf(prefs.getBoolean("rating_filter_enabled", false)) }
-    var hasPin by remember { mutableStateOf(prefs.contains("rating_pin_hash") && prefs.contains("rating_pin_salt")) }
-    var pinDialog by remember { mutableStateOf(false) }
+    var hasPin by remember { mutableStateOf(ContentRatingPin.isConfigured(prefs)) }
+    var maximumRating by remember { mutableStateOf(prefs.getString("maximum_content_rating", "PG-13") ?: "PG-13") }
+    var dialogMode by remember { mutableStateOf<String?>(null) }
+    var pendingAction by remember { mutableStateOf<String?>(null) }
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+
+    fun requestProtectedAction(action: String) {
+        pendingAction = action
+        pin = ""
+        confirmPin = ""
+        status = ""
+        dialogMode = if (hasPin) "verify" else action
+    }
+
+    fun applyProtectedAction(action: String) {
+        when {
+            action == "filter_on" || action == "filter_off" -> {
+                enabled = action == "filter_on"
+                prefs.edit().putBoolean("rating_filter_enabled", enabled).apply()
+            }
+            action == "remove" -> {
+                ContentRatingPin.clear(prefs)
+                hasPin = false
+            }
+            action == "change" -> dialogMode = "setup"
+            action.startsWith("rating:") -> {
+                maximumRating = action.removePrefix("rating:")
+                prefs.edit().putString("maximum_content_rating", maximumRating).apply()
+            }
+        }
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
         item {
             SettingsGroup("Content preferences")
@@ -267,45 +296,111 @@ private fun ContentRatingSettings(fg: androidx.compose.ui.graphics.Color, prefs:
                     Text("Enable rating filter", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text("Only titles with known ratings at or below your limit appear.", color = Muted, fontSize = 10.sp)
                 }
-                Switch(enabled, { enabled = it; prefs.edit().putBoolean("rating_filter_enabled", it).apply() })
+                Switch(enabled, { requestProtectedAction(if (it) "filter_on" else "filter_off") })
             }
-            PrefChoice("Maximum rating", "G → PG → PG-13 → 16+ → 18+", "maximum_content_rating", listOf("G", "PG", "PG-13", "16+", "18+"), "PG-13", prefs, fg)
+            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(13.dp)).padding(13.dp)) {
+                Text("Maximum rating", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("PIN verification is required before changing this limit.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+                listOf("G", "PG", "PG-13", "16+", "18+").forEach { option ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        if (option != maximumRating) requestProtectedAction("rating:$option")
+                    }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(maximumRating == option, onClick = {
+                            if (option != maximumRating) requestProtectedAction("rating:$option")
+                        }, colors = RadioButtonDefaults.colors(selectedColor = Rose))
+                        Text(option, color = fg, fontSize = 11.sp)
+                    }
+                }
+            }
             SettingsGroup("PIN protection")
-            SettingInfo("PIN status", if (hasPin) "PIN configured" else "No PIN configured", fg)
-            Button(onClick = { pin = ""; confirmPin = ""; status = ""; pinDialog = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+            SettingInfo("PIN status", if (hasPin) "PIN configured • verification enabled" else "No PIN configured", fg)
+            Button(onClick = { requestProtectedAction("change") }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
                 Text(if (hasPin) "Change PIN" else "Set PIN")
             }
-            if (hasPin) TextButton(onClick = { prefs.edit().remove("rating_pin_hash").remove("rating_pin_salt").apply(); hasPin = false }) { Text("Remove PIN", color = Rose) }
-            if (status.isNotBlank()) Text(status, color = Rose, fontSize = 10.sp)
-            InfoPanel("PIN is stored as a salted PBKDF2 hash, not plain text. PIN verification and a protected access gate are not yet connected. Rating filtering only works for metadata sources that provide a known content rating; unsupported/unrated records are excluded when the filter is enabled.")
+            if (hasPin) TextButton(onClick = { requestProtectedAction("remove") }) { Text("Remove PIN", color = Rose) }
+            InfoPanel("A 4–8 digit PIN is stored as a salted PBKDF2-HMAC-SHA256 hash. Protected rating changes require verification. Five failed attempts trigger a temporary 30-second lockout. The filter only works when providers supply a known content rating; unknown ratings are excluded while filtering is enabled.")
+            InfoPanel("Forgot PIN recovery is not available in this build. It will not silently bypass the PIN; a secure device-authenticated recovery flow is a separate follow-up.")
         }
     }
-    if (pinDialog) AlertDialog(
-        onDismissRequest = { pinDialog = false },
-        title = { Text(if (hasPin) "Change content PIN" else "Set content PIN") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text("PIN (4–8 digits)") }, singleLine = true)
-                OutlinedTextField(confirmPin, { confirmPin = it.filter(Char::isDigit).take(8) }, label = { Text("Confirm PIN") }, singleLine = true)
-                if (status.isNotBlank()) Text(status, color = Rose, fontSize = 10.sp)
-            }
-        },
-        confirmButton = { TextButton(onClick = {
-            if (pin.length !in 4..8) status = "PIN must contain 4–8 digits"
-            else if (pin != confirmPin) status = "PINs do not match"
-            else try {
-                val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-                val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, 120000, 256)
-                val hash = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-                prefs.edit()
-                    .putString("rating_pin_salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
-                    .putString("rating_pin_hash", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
-                    .apply()
-                hasPin = true; pinDialog = false; status = "PIN saved securely"
-            } catch (_: Exception) { status = "Secure PIN setup failed" }
-        }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = { pinDialog = false }) { Text("Cancel") } }
-    )
+
+    if (dialogMode != null) {
+        val verifying = dialogMode == "verify"
+        val settingUp = dialogMode == "setup"
+        AlertDialog(
+            onDismissRequest = { dialogMode = null; status = ""; pin = ""; confirmPin = "" },
+            title = { Text(if (verifying) "Verify content PIN" else if (settingUp) if (hasPin) "Set new content PIN" else "Set content PIN" else "Content PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter(Char::isDigit).take(8); status = "" },
+                        label = { Text(if (verifying) "Current PIN" else "PIN (4–8 digits)") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword)
+                    )
+                    if (settingUp) {
+                        OutlinedTextField(
+                            value = confirmPin,
+                            onValueChange = { confirmPin = it.filter(Char::isDigit).take(8); status = "" },
+                            label = { Text("Confirm PIN") },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword)
+                        )
+                    }
+                    if (status.isNotBlank()) Text(status, color = Rose, fontSize = 10.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (verifying) {
+                        val remaining = ContentRatingPin.lockoutRemainingSeconds(prefs)
+                        if (remaining > 0) {
+                            status = "Too many attempts. Try again in ${remaining}s."
+                        } else if (ContentRatingPin.verify(prefs, pin)) {
+                            ContentRatingPin.clearFailures(prefs)
+                            val action = pendingAction
+                            if (action == "change") {
+                                dialogMode = "setup"
+                                pin = ""
+                                confirmPin = ""
+                                status = ""
+                            } else {
+                                if (action != null) applyProtectedAction(action)
+                                dialogMode = null
+                                pin = ""
+                                status = ""
+                            }
+                        } else {
+                            val remainingAfterFailure = ContentRatingPin.recordFailure(prefs)
+                            status = if (remainingAfterFailure > 0) "Incorrect PIN. Locked for ${remainingAfterFailure}s." else "Incorrect PIN. Please try again."
+                            pin = ""
+                        }
+                    } else if (settingUp) {
+                        when {
+                            pin.length !in 4..8 -> status = "PIN must contain 4–8 digits."
+                            pin != confirmPin -> status = "PINs do not match."
+                            else -> {
+                                try {
+                                    ContentRatingPin.save(prefs, pin)
+                                    hasPin = true
+                                    dialogMode = null
+                                    pendingAction = null
+                                    pin = ""
+                                    confirmPin = ""
+                                    status = ""
+                                } catch (_: Exception) {
+                                    status = "Secure PIN setup failed. Please try again."
+                                }
+                            }
+                        }
+                    }
+                }) { Text(if (verifying) "Verify" else "Save PIN") }
+            },
+            dismissButton = { TextButton(onClick = { dialogMode = null; pin = ""; confirmPin = ""; status = "" }) { Text("Cancel") } }
+        )
+    }
 }
 @Composable
 private fun NetworkSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
