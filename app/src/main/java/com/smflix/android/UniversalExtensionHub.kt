@@ -1,0 +1,169 @@
+package com.smflix.android
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val HubBg=Color(0xFF05070A)
+private val HubSurface=Color(0xFF141A22)
+private val HubCyan=Color(0xFF12C2E9)
+private val HubCoral=Color(0xFFFF4E2A)
+
+@Composable
+fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
+    val context= LocalContext.current
+    val scope= rememberCoroutineScope()
+    var url by remember{mutableStateOf("")}
+    var name by remember{mutableStateOf("")}
+    var testing by remember{mutableStateOf(false)}
+    var installing by remember{mutableStateOf(false)}
+    var detection by remember{mutableStateOf<UniversalProviderEngine.Detection?>(null)}
+    var error by remember{mutableStateOf<String?>(null)}
+    var filter by remember{mutableStateOf("All")}
+    var safe by remember{mutableStateOf(prefs.getBoolean("addons_safe_mode",true))}
+    var sources by remember{mutableStateOf(loadHubSources(prefs))}
+    var selected by remember{mutableStateOf<JSONObject?>(null)}
+    fun persist(){prefs.edit().putString("smflix_addons",JSONArray().apply{sources.forEach{put(it)}}.toString()).apply()}
+    fun refresh(){sources=loadHubSources(prefs)}
+    Column(Modifier.fillMaxSize().background(HubBg)) {
+        LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            item {
+                Text("Add-ons & Extensions",color=fg,fontSize=23.sp,fontWeight=FontWeight.Black)
+                Text("Universal Provider Engine • local diagnostics",color=HubCyan,fontSize=11.sp)
+            }
+            item {
+                Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(18.dp)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                    Text("UNIVERSAL INSTALL",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.2.sp)
+                    OutlinedTextField(name,{name=it},label={Text("Display name")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(url,{url=it;detection=null;error=null},label={Text("Manifest / repository / JSON / media URL")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled=url.isNotBlank()&&!testing,onClick={
+                            testing=true;error=null
+                            scope.launch {
+                                val result=withContext(Dispatchers.IO){runCatching{UniversalProviderEngine.testUrl(url)}}
+                                result.onSuccess{detection=it}.onFailure{error=it.message?: "URL test failed"}
+                                testing=false
+                            }
+                        },modifier=Modifier.weight(1f)){Text(if(testing)"Testing…" else "Test URL")}
+                        Button(enabled=detection!=null&&!installing&&detection?.kind!=UniversalProviderEngine.Kind.QUARANTINED,onClick={
+                            installing=true
+                            scope.launch {
+                                val result=withContext(Dispatchers.IO){runCatching{ExtensionEngine.install(url)}}
+                                result.onSuccess {
+                                    val item=JSONObject().put("name",name.ifBlank{detection?.title?: "Custom source"}).put("url",url.trim()).put("enabled",true).put("category",detection?.kind?.name?: "Unknown")
+                                    sources=sources.filterNot{it.optString("url")==url.trim()}+item;persist()
+                                    Toast.makeText(context,"Source added • ${it.size} provider(s)",Toast.LENGTH_LONG).show()
+                                    url="";name="";detection=null
+                                }.onFailure{error=it.message?: "Install failed"}
+                                installing=false
+                            }
+                        },colors=ButtonDefaults.buttonColors(containerColor=HubCyan,contentColor=HubBg),modifier=Modifier.weight(1f)){Text(if(installing)"Installing…" else "Install")}
+                    }
+                    detection?.let { d ->
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            AssistChip(onClick={},label={Text(d.kind.name.replace('_',' '))})
+                            Text("${d.elapsedMs} ms • ${d.sampleCount} sample(s)",color=fg,fontSize=10.sp)
+                        }
+                        Text("Detected: ${d.title}",color=fg,fontSize=12.sp)
+                        if(d.capabilities.isNotEmpty()) Text("Capabilities: ${d.capabilities.joinToString()}",color=HubCyan,fontSize=10.sp)
+                        if(d.endpoints.isNotEmpty()) Text("Routes: ${d.endpoints.joinToString()}",color=fg,fontSize=10.sp)
+                        if(d.kind==UniversalProviderEngine.Kind.QUARANTINED) Text("Executable module imported as quarantined only; it will not run in the app.",color=HubCoral,fontSize=10.sp)
+                    }
+                    error?.let{Text(it,color=HubCoral,fontSize=11.sp)}
+                }
+            }
+            item {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("INSTALLED SOURCES (${sources.size})",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                    TextButton(onClick={
+                        val result=runCatching{ExtensionEngine.exportBackup().toString(2)}
+                        result.onSuccess{val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager;cm?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix backup",it));Toast.makeText(context,"Credential-free backup copied",Toast.LENGTH_SHORT).show()}
+                    }){Text("Backup")}
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    listOf("All","Streams","Catalogs","Subtitles","Metadata").forEach{f->FilterChip(filter==f,{filter=f},label={Text(f,fontSize=9.sp)})}
+                }
+            }
+            items(sources.indices.toList(),key={i->"${i}:${sources[i].optString("url")}"}) { i ->
+                val item=sources[i];val sourceUrl=item.optString("url")
+                val provider=ExtensionEngine.state().providers.firstOrNull{it.url==sourceUrl}
+                val caps=provider?.categories?.map{it.name}?: emptyList()
+                val matches=filter=="All"||caps.any{it.equals(filter,true)}||item.optString("category").contains(filter,true)
+                if(matches) Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(12.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).background(when(UniversalProviderEngine.health(sourceUrl).status){UniversalProviderEngine.Status.ONLINE->Color(0xFF36D399);UniversalProviderEngine.Status.SLOW->Color(0xFFFBBF24);UniversalProviderEngine.Status.ERROR->HubCoral;UniversalProviderEngine.Status.PAUSED->Color.Gray;else->Color.Gray},RoundedCornerShape(50)))
+                        Column(Modifier.weight(1f).padding(start=9.dp)) {
+                            Text(item.optString("name"),color=fg,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+                            Text(item.optString("category")+" • "+sourceUrl,color=Color.LightGray,fontSize=9.sp,maxLines=2)
+                        }
+                        Switch(item.optBoolean("enabled",true),onCheckedChange={enabled->
+                            sources=sources.toMutableList().also{it[i].put("enabled",enabled)};persist()
+                            ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,enabled)
+                        })
+                    }
+                    val h=UniversalProviderEngine.health(sourceUrl)
+                    Text("${h.status} • ${h.latencyMs?.let{"${it}ms"}?:"not checked"} • ${h.ok}/${h.total} OK",color=HubCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick={selected=item}){Text("View Sources")}
+                        TextButton(enabled=i>0,onClick={sources=sources.toMutableList().also{val v=it.removeAt(i);it.add(i-1,v)};persist()}){Icon(Icons.Default.ArrowUpward,null);Text("Up")}
+                        TextButton(onClick={
+                            sources=sources.toMutableList().also{it.removeAt(i)};persist()
+                            if(provider?.format==ExtensionEngine.Format.MANIFEST)ExtensionEngine.removeProvidersByUrl(sourceUrl)
+                            refresh()
+                        }){Text("Remove",color=HubCoral)}
+                    }
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(13.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)){Text("Safe Mode",color=fg,fontWeight=FontWeight.SemiBold);Text("Temporarily blocks external provider requests",color=Color.LightGray,fontSize=10.sp)}
+                        Switch(safe,onCheckedChange{safe=it;prefs.edit().putBoolean("addons_safe_mode",it).apply();ExtensionEngine.setSafeMode(it)})
+                    }
+                    Text("Remote executable packages remain quarantined. Network requests use an 8-second timeout and reject private/local hosts.",color=Color.LightGray,fontSize=10.sp)
+                }
+            }
+            item { Text("API MANAGER",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold);ApiManagerSection(fg) }
+            item {
+                Text("REQUEST DIAGNOSTICS",color=HubCyan,fontSize=10.sp,fontWeight=FontWeight.Bold)
+                UniversalProviderEngine.diagnostics().take(30).forEach{d->Text("${d.level} • ${d.provider} • ${d.reason}",color=if(d.level=="ERROR")HubCoral else Color.LightGray,fontSize=9.sp,modifier=Modifier.padding(vertical=2.dp))}
+            }
+        }
+    }
+    selected?.let { item ->
+        AlertDialog(onDismissRequest={selected=null},title={Text(item.optString("name"))},
+            text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text("Source: "+item.optString("url"),fontSize=10.sp)
+                val p=ExtensionEngine.state().providers.firstOrNull{it.url==item.optString("url")}
+                Text("Capabilities: "+(p?.categories?.joinToString()?: "Not declared"),fontSize=11.sp)
+                Text("Status: "+UniversalProviderEngine.health(item.optString("url")).status,fontSize=11.sp)
+                Text("Remote JS / package execution is quarantined.",fontSize=10.sp,color=HubCoral)
+            }},
+            confirmButton={TextButton(onClick={selected=null}){Text("Close")}})
+    }
+}
+
+private fun loadHubSources(prefs:android.content.SharedPreferences):List<JSONObject> = runCatching {
+    val a=JSONArray(prefs.getString("smflix_addons","[]"))
+    (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
+}.getOrDefault(emptyList())
