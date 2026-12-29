@@ -2,6 +2,9 @@ package com.smflix.android
 
 import android.content.Context
 import android.widget.Toast
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,7 +33,7 @@ private val HubCyan=Color(0xFF12C2E9)
 private val HubCoral=Color(0xFFFF4E2A)
 
 @Composable
-fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
+fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profile:String="Main Profile",onPlayDirect:(String)->Unit={}) {
     val context= LocalContext.current
     val scope= rememberCoroutineScope()
     var url by remember{mutableStateOf("")}
@@ -41,10 +44,39 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
     var error by remember{mutableStateOf<String?>(null)}
     var filter by remember{mutableStateOf("All")}
     var safe by remember{mutableStateOf(prefs.getBoolean("addons_safe_mode",true))}
-    var sources by remember{mutableStateOf(loadHubSources(prefs))}
+    val sourcePrefsKey=remember(profile) { if(profile=="Main Profile") "smflix_addons" else "smflix_addons_profile_"+profile.lowercase().replace(Regex("[^a-z0-9]+"),"_") }
+    var sources by remember(profile){mutableStateOf(loadHubSources(prefs,sourcePrefsKey))}
+    var restName by remember{mutableStateOf("")}
+    var restBase by remember{mutableStateOf("")}
+    var restCatalog by remember{mutableStateOf("catalog")}
+    var restSearch by remember{mutableStateOf("search")}
+    var restMeta by remember{mutableStateOf("meta")}
+    var restStreams by remember{mutableStateOf("streams")}
+    var restItemsPath by remember{mutableStateOf("items")}
+    var restTitleField by remember{mutableStateOf("title")}
+    var restIdField by remember{mutableStateOf("id")}
+    var restPosterField by remember{mutableStateOf("poster")}
+    var restStreamField by remember{mutableStateOf("url")}
+    var restAuthMode by remember{mutableStateOf("NONE")}
+    var restAuthName by remember{mutableStateOf("Authorization")}
+    var restSecret by remember{mutableStateOf("")}
+    var restBusy by remember{mutableStateOf(false)}
+    var restMessage by remember{mutableStateOf<String?>(null)}
+    var restConfigs by remember{mutableStateOf(ExtensionRestRuntime.configs(context))}
+    var logFilter by remember{mutableStateOf("All")}
+    var testingAll by remember{mutableStateOf(false)}
+    var refreshTick by remember{mutableIntStateOf(0)}
     var selected by remember{mutableStateOf<JSONObject?>(null)}
-    fun persist(){prefs.edit().putString("smflix_addons",JSONArray().apply{sources.forEach{put(it)}}.toString()).apply()}
-    fun refresh(){sources=loadHubSources(prefs)}
+    fun persist(){prefs.edit().putString(sourcePrefsKey,JSONArray().apply{sources.forEach{put(it)}}.toString()).apply()}
+    fun refresh(){sources=loadHubSources(prefs,sourcePrefsKey);refreshTick++}
+    fun currentRestConfig():ExtensionRestRuntime.Config {
+        val id=restBase.trim().trimEnd('/').hashCode().toUInt().toString(16)
+        return ExtensionRestRuntime.Config(id=id,name=restName.ifBlank{"REST provider"},baseUrl=restBase.trim(),
+            catalogPath=restCatalog,searchPath=restSearch,metaPath=restMeta,streamsPath=restStreams,
+            authMode=restAuthMode,authName=restAuthName,itemsPath=restItemsPath,idField=restIdField,
+            titleField=restTitleField,posterField=restPosterField,streamUrlField=restStreamField)
+    }
+    LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
     Column(Modifier.fillMaxSize().background(HubBg)) {
         LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             item {
