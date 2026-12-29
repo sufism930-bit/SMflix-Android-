@@ -696,7 +696,7 @@ suspend fun loadExploreCollection(context: Context, name: String, category: Stri
             val query = if (year != null)
                 "query { Page(page:1, perPage:30) { media(type:ANIME, sort:POPULARITY_DESC, isAdult:false, seasonYear:$year) { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
             else if (genreIds.containsKey(name))
-                "query { Page(page:1, perPage:30) { media(type:ANIME, sort:POPULARITY_DESC, isAdult:false, genre:\\"$name\\") { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
+                "query { Page(page:1, perPage:30) { media(type:ANIME, sort:POPULARITY_DESC, isAdult:false, genre: \"$name\") { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
             else "query { Page(page:1, perPage:30) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
             val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = JSONObject().put("query", query).toString()))
             val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
