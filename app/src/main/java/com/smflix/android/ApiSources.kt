@@ -554,6 +554,25 @@ private fun saveHomeCatalogue(context: Context, category: String, films: List<Fi
     } catch (_: Exception) { }
 }
 
+suspend fun loadManifestProviderMeta(film: Film): MediaMeta? = withContext(Dispatchers.IO) {
+    val provider = ExtensionEngine.state().providers.firstOrNull {
+        it.enabled && it.format == ExtensionEngine.Format.MANIFEST && it.name == film.source
+    } ?: return@withContext null
+    val mediaType = when {
+        film.type.startsWith("ANIME", true) -> "anime"
+        film.type.startsWith("SERIES", true) -> "series"
+        else -> "movie"
+    }
+    runCatching {
+        kotlinx.coroutines.withTimeout(8_000L) {
+            ManifestAdapter(provider, mediaType).getMeta(film.externalId)
+        }
+    }.onFailure { error ->
+        UniversalProviderEngine.record(provider.id, false, null,
+            "Metadata integration failed: ${error.message ?: error.javaClass.simpleName}")
+    }.getOrNull()
+}
+
 private suspend fun loadManifestProviderFilms(category: String, query: String? = null): List<Film> {
     val state = ExtensionEngine.state()
     if (state.safeMode) return emptyList()
