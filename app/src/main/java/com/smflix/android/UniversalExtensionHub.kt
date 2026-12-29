@@ -67,7 +67,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var restSecret by remember{mutableStateOf("")}
     var restBusy by remember{mutableStateOf(false)}
     var restMessage by remember{mutableStateOf<String?>(null)}
-    var restConfigs by remember{mutableStateOf(ExtensionRestRuntime.configs(context,profile))}
+    var restConfigs by remember(profile){mutableStateOf(ExtensionRestRuntime.configs(context,profile))}
     var logFilter by remember{mutableStateOf("All")}
     var testingAll by remember{mutableStateOf(false)}
     var refreshTick by remember{mutableIntStateOf(0)}
