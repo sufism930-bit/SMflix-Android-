@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -531,11 +534,15 @@ private fun SettingInfo(title: String, value: String, fg: androidx.compose.ui.gr
 @Composable
 private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val clipboard = remember(context) { context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager }
     var selectedTab by remember { mutableStateOf("Add-ons") }
     var addDialog by remember { mutableStateOf(false) }
     var addonUrl by remember { mutableStateOf("") }
     var addonName by remember { mutableStateOf("") }
+    var installing by remember { mutableStateOf(false) }
+    var engineProviders by remember { mutableStateOf(ExtensionEngine.state().providers) }
+    var safeMode by remember { mutableStateOf(prefs.getBoolean("addons_safe_mode", true)) }
     var addons by remember {
         mutableStateOf(runCatching {
             val array = JSONArray(prefs.getString("smflix_addons", "[]"))
@@ -551,6 +558,41 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
         addons.forEach { array.put(it) }
         prefs.edit().putString("smflix_addons", array.toString()).apply()
     }
+    fun installSource(url: String, enabled: Boolean) {
+        scope.launch {
+            installing = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val found = ExtensionEngine.install(url)
+                    ExtensionEngine.setProvidersEnabledByUrl(url, enabled)
+                    found
+                }
+            }
+            engineProviders = ExtensionEngine.state().providers
+            installing = false
+            result.onSuccess { providers ->
+                val message = if (providers.any { it.format == ExtensionEngine.Format.MANIFEST })
+                    "Manifest installed • ${providers.size} provider(s)"
+                else "Repository indexed / source quarantined • ${providers.size} item(s)"
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, "Install failed • ${it.message ?: "check URL"}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        ExtensionEngine.setSafeMode(safeMode)
+        addons.filter { it.optBoolean("enabled", true) }.forEach { item ->
+            val url = item.optString("url")
+            if (url.isNotBlank()) withContext(Dispatchers.IO) {
+                runCatching {
+                    ExtensionEngine.install(url)
+                    ExtensionEngine.setProvidersEnabledByUrl(url, true)
+                }
+            }
+        }
+        engineProviders = ExtensionEngine.state().providers
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Add-ons", "API Manager").forEach { tab -> FilterChip(selectedTab == tab, onClick = { selectedTab = tab }, label = { Text(tab) }) }
@@ -561,41 +603,62 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
                 item {
                     Text("Add-on sources", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    InfoPanel("Save repository or manifest URLs and enable or pause them. For security, external JavaScript add-ons are not executed by this Android build.")
-                    Button(onClick = { addDialog = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
-                        Icon(Icons.Default.Add, null); Text("  Add manifest / repository URL")
+                    InfoPanel("Install Stremio-compatible HTTP manifests or index repository lists. Remote JavaScript and package files remain quarantined and are never executed.")
+                    Button(onClick = { addDialog = true }, modifier = Modifier.fillMaxWidth(), enabled = !installing, colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                        Icon(Icons.Default.Add, null); Text(if (installing) "  Installing source…" else "  Add manifest / repository URL")
                     }
-                    SettingsGroup("Installed sources (" + addons.size + ")")
+                    SettingsGroup("Installed sources (${addons.size})")
                 }
                 items(addons.indices.toList(), key = { addons[it].optString("url") }) { index ->
                     val addon = addons[index]
+                    val url = addon.optString("url")
+                    val engineMatch = engineProviders.filter { it.url == url }
+                    val health = engineMatch.firstOrNull()?.health?.name ?: "NOT INSTALLED"
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Panel, RoundedCornerShape(13.dp)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 6.dp)) {
                             Text(addon.optString("name"), color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(addon.optString("category") + " • " + addon.optString("url"), color = Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(addon.optString("category") + " • " + url, color = Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(health, color = if (health == "ONLINE") Rose else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Switch(addon.optBoolean("enabled", true), onCheckedChange = { value ->
                                 addons = addons.toMutableList().also { it[index].put("enabled", value) }; saveAddons()
+                                ExtensionEngine.setProvidersEnabledByUrl(url, value)
+                                engineProviders = ExtensionEngine.state().providers
                             })
                             Row {
                                 IconButton(onClick = {
                                     if (index > 0) { addons = addons.toMutableList().also { list -> val current = list.removeAt(index); list.add(index - 1, current) }; saveAddons() }
                                 }, enabled = index > 0) { Icon(Icons.Default.ArrowUpward, "Move up", tint = Rose) }
-                                IconButton(onClick = { addons = addons.toMutableList().also { it.removeAt(index) }; saveAddons() }) { Icon(Icons.Default.DeleteOutline, "Remove", tint = Muted) }
+                                IconButton(onClick = {
+                                    addons = addons.toMutableList().also { it.removeAt(index) }; saveAddons()
+                                    ExtensionEngine.removeProvidersByUrl(url)
+                                    engineProviders = ExtensionEngine.state().providers
+                                }) { Icon(Icons.Default.DeleteOutline, "Remove", tint = Muted) }
                             }
                         }
                     }
                 }
                 item {
-                    SettingsGroup("Safety")
-                    PrefSwitch("Safe mode", "Keep external add-on execution disabled.", "addons_safe_mode", true, prefs, fg)
+                    SettingsGroup("Provider engine")
+                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(13.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Safe mode", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Blocks external provider requests while enabled.", color = Muted, fontSize = 10.sp)
+                        }
+                        Switch(safeMode, onCheckedChange = {
+                            safeMode = it
+                            prefs.edit().putBoolean("addons_safe_mode", it).apply()
+                            ExtensionEngine.setSafeMode(it)
+                        })
+                    }
+                    Text("Loaded engine providers: ${engineProviders.size} • Logs: ${ExtensionEngine.state().logs.size}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 8.dp))
                     OutlinedButton(onClick = {
                         val json = JSONArray().apply { addons.forEach { put(it) } }.toString(2)
                         clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix add-on backup", json))
-                        Toast.makeText(context, if (clipboard != null) "Add-on backup copied to clipboard." else "Clipboard unavailable.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, if (clipboard != null) "Add-on backup copied. API credentials are not included." else "Clipboard unavailable.", Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Copy add-on backup JSON") }
-                    InfoPanel("Request logs and arbitrary add-on execution are not enabled in this build. Backup copies the saved source list as JSON.")
+                    InfoPanel("Provider health and request logs are local diagnostics. JS / ZIP / CS3 execution is intentionally disabled for safety.")
                 }
             }
         }
@@ -609,12 +672,14 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
         } },
         confirmButton = { TextButton(onClick = {
             val url = addonUrl.trim()
-            if ((url.startsWith("https://") || url.startsWith("http://")) && url.isNotBlank()) {
-                addons = addons + JSONObject().put("name", addonName.trim().ifBlank { "Custom source" }).put("url", url).put("enabled", true).put("category", "Metadata")
+            if (url.startsWith("https://", true) || url.startsWith("http://", true)) {
+                val cleanName = addonName.trim().ifBlank { "Custom source" }
+                addons = addons + JSONObject().put("name", cleanName).put("url", url).put("enabled", true).put("category", "Metadata")
                 saveAddons()
+                installSource(url, true)
             } else Toast.makeText(context, "Enter a valid HTTP(S) URL.", Toast.LENGTH_SHORT).show()
             addonName = ""; addonUrl = ""; addDialog = false
-        }) { Text("Save") } },
+        }) { Text("Install") } },
         dismissButton = { TextButton(onClick = { addDialog = false }) { Text("Cancel") } }
     )
 }
