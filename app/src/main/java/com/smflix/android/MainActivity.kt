@@ -248,7 +248,11 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     }
     var restSearchResults by remember { mutableStateOf(emptyList<Film>()) }
     LaunchedEffect(query) {
-        restSearchResults = if(query.trim().length>=2) searchRestCatalogue(context,query) else emptyList()
+        restSearchResults = emptyList()
+        if(query.trim().length>=2) {
+            delay(350)
+            restSearchResults = searchRestCatalogue(context,query)
+        }
     }
     val catalogue = (remoteCatalogue.orEmpty()+restSearchResults).distinctBy{it.title.lowercase().replace(Regex("[^a-z0-9]"),"")}
     val ratingEnabled = settings.getBoolean("rating_filter_enabled", false)
