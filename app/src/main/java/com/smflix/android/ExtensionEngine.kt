@@ -114,10 +114,15 @@ object ExtensionEngine {
             val candidate=if(lower.endsWith(".json")||lower.endsWith("manifest")){
                 val manifestJson=fetchJson(resolved)
                 if(manifestJson.has("resources")||(manifestJson.has("id")&&manifestJson.has("version")&&manifestJson.has("types"))){
-                    val installed=installManifest(resolved,manifestJson,url)
-                    if(installed.id!=id) synchronized(lock){providers.removeAll{it.id==installed.id}}
-                    installed.copy(id=id,name=entry.optString("name").ifBlank{installed.name},
-                        version=entry.optString("version").ifBlank{installed.version},repositoryUrl=url,repoEntry=entry)
+                    val newVersion=entry.optString("version").ifBlank{manifestJson.optString("version","0.0.0")}
+                    val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
+                    if(previous!=null&&compareVersions(newVersion,previous.version)<0) previous.copy(repositoryUrl=url,repoEntry=entry)
+                    else {
+                        val installed=installManifest(resolved,manifestJson,url)
+                        if(installed.id!=id) synchronized(lock){providers.removeAll{it.id==installed.id}}
+                        installed.copy(id=id,name=entry.optString("name").ifBlank{installed.name},
+                            version=newVersion,repositoryUrl=url,repoEntry=entry)
+                    }
                 }else Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
                     Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
             }else Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
