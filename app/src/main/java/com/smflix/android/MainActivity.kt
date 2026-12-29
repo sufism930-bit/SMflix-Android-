@@ -62,7 +62,7 @@ val Muted = Color(0xFF9B969F)
 val Rose = Color(0xFFF2A7B8)
 val Burgundy = Color(0xFF7C1D34)
 
-data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR")
+data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR", val language: String = "", val source: String = "", val externalId: String = "")
 private val films = listOf(
     Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything.", "PG-13"),
     Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost.", "16+"),
@@ -225,6 +225,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
     var searchType by remember { mutableStateOf("All") }
     var searchYear by remember { mutableStateOf("All years") }
+    var searchLanguage by remember { mutableStateOf("All languages") }
     val context = LocalContext.current
     val settings = context.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE)
     val ratingEnabled = settings.getBoolean("rating_filter_enabled", false)
@@ -255,7 +256,14 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
             (searchType == "Series" && film.type.startsWith("SERIES")) ||
             (searchType == "Anime" && film.type.startsWith("ANIME"))
         val yearMatches = searchYear == "All years" || film.year == searchYear
-        typeMatches && yearMatches
+        val languageMatches = when (searchLanguage) {
+            "English" -> film.language.equals("en", true) || film.language.equals("English", true)
+            "Japanese" -> film.language.equals("ja", true) || film.language.equals("Japanese", true)
+            "Korean" -> film.language.equals("ko", true) || film.language.equals("Korean", true)
+            "Other" -> film.language.isNotBlank() && film.language.lowercase() !in listOf("en", "english", "ja", "japanese", "ko", "korean")
+            else -> true
+        }
+        typeMatches && yearMatches && languageMatches
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
@@ -318,10 +326,20 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                     Text("YEAR", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
                         modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp))
                     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("All years") + films.map { it.year }.distinct().sortedDescending(), key = { it }) { year ->
+                        items(listOf("All years") + (2026 downTo 1980).map { it.toString() }, key = { it }) { year ->
                             Box(Modifier.clip(CircleShape).background(if (searchYear == year) Rose else Panel)
                                 .clickable { searchYear = year }.padding(horizontal = 13.dp, vertical = 8.dp)) {
                                 Text(year, color = if (searchYear == year) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Text("LANGUAGE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("All languages", "English", "Japanese", "Korean", "Other"), key = { it }) { language ->
+                            Box(Modifier.clip(CircleShape).background(if (searchLanguage == language) Rose else Panel)
+                                .clickable { searchLanguage = language }.padding(horizontal = 13.dp, vertical = 8.dp)) {
+                                Text(language, color = if (searchLanguage == language) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -403,7 +421,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                     universes.take(5).forEach { FolderTile(it, "Collection", fg) { openCollection(it) } }
                 } }
             } else {
-                item { ApiSearchPanel(query, searchType, searchYear, fg) }
+                item { ApiSearchPanel(query, searchType, searchYear, searchLanguage, fg, openFilm) }
             }
         }
     }
