@@ -349,7 +349,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                     universes.take(5).forEach { FolderTile(it, "Collection", fg) { openCollection(it) } }
                 } }
             } else {
-                item { ApiSearchPanel(query, fg) }
+                item { ApiSearchPanel(query, searchType, searchYear, fg) }
             }
         }
     }
