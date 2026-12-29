@@ -95,7 +95,7 @@ fun SettingsHubScreen(
                 page == "Content Rating Lock" -> ContentRatingSettings(fg, prefs)
                 page == "Network & Connection" -> NetworkSettings(fg, prefs)
                 page == "Cast & Devices" -> CastSettings(fg, prefs)
-                page == "Search & Personalization" -> SearchPersonalizationSettings(fg, prefs)
+                page == "Search & Personalization" -> SearchPersonalizationSettings(fg, prefs, activeProfile)
                 page == "Notifications" -> NotificationSettings(fg, prefs)
                 page == "Accessibility" -> AccessibilitySettings(fg, prefs, dark, setDark, hapticIntensity, setHapticIntensity, refresh, setRefresh, logo, setLogo)
                 page == "App Info & Updates" -> AppInfoSettings(fg, appVersion, context)
@@ -277,7 +277,7 @@ private fun ContentRatingSettings(fg: androidx.compose.ui.graphics.Color, prefs:
             }
             if (hasPin) TextButton(onClick = { prefs.edit().remove("rating_pin_hash").remove("rating_pin_salt").apply(); hasPin = false }) { Text("Remove PIN", color = Rose) }
             if (status.isNotBlank()) Text(status, color = Rose, fontSize = 10.sp)
-            InfoPanel("PIN is stored as a salted PBKDF2 hash, not plain text. Rating filtering only works for metadata sources that provide a known content rating; unsupported/unrated records are excluded when the filter is enabled. This PIN protects these content settings only, not the whole app.")
+            InfoPanel("PIN is stored as a salted PBKDF2 hash, not plain text. PIN verification and a protected access gate are not yet connected. Rating filtering only works for metadata sources that provide a known content rating; unsupported/unrated records are excluded when the filter is enabled.")
         }
     }
     if (pinDialog) AlertDialog(
@@ -331,10 +331,20 @@ private fun CastSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.
     }
 }
 @Composable
-private fun SearchPersonalizationSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
+private fun SearchPersonalizationSettings(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences, activeProfile: String) {
+    val hideKey = "hide_watched_content_" + activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
+    var hideWatched by remember(activeProfile) { mutableStateOf(prefs.getBoolean(hideKey, prefs.getBoolean("hide_watched_content", false))) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
         item { SettingsGroup("Search") }
-        item { PrefSwitch("Hide watched content", "Saved preference for catalogue filtering.", "hide_watched_content", false, prefs, fg) }
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(Panel, RoundedCornerShape(13.dp)).padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Hide watched content", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Hide titles you marked as watched in this profile.", color = Muted, fontSize = 10.sp)
+                }
+                Switch(hideWatched, { hideWatched = it; prefs.edit().putBoolean(hideKey, it).apply() })
+            }
+        }
         item { PrefSwitch("Save recent searches", "Keep recent search terms on this device.", "save_recent_searches", true, prefs, fg) }
         item { PrefSwitch("Personalised recommendations", "Use local activity when recommendation support is available.", "personal_recommendations", true, prefs, fg) }
         item { PrefSwitch("Use watchlist for suggestions", "Use saved titles as recommendation signals when supported.", "watchlist_recommendations", true, prefs, fg) }
@@ -386,7 +396,7 @@ private fun AccessibilitySettings(
             LiveSettingChoice("Refresh rate", listOf("Auto", "60 Hz", "120 Hz"), refresh, setRefresh, fg)
             LiveSettingChoice("Logo theme", listOf("Burgundy", "Ocean", "Violet", "Crimson", "Silver"), logo, setLogo, fg)
         }
-        item { InfoPanel("Dark appearance is applied immediately. Font scaling and reduced-motion transitions are being connected app-wide; contrast remains a saved preference for the palette integration. Refresh rate depends on Android and display support.") }
+        item { InfoPanel("Dark appearance, font scaling, high contrast and reduced-motion screen transitions are applied app-wide. Refresh rate remains subject to Android and display support.") }
     }
 }
 @Composable
