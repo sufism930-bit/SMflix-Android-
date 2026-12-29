@@ -266,13 +266,14 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 val engineState=ExtensionEngine.state()
                 val linkedProviders=engineState.providers.filter{it.url==sourceUrl || it.repositoryUrl==sourceUrl}
                 val manifestProviders=linkedProviders.filter{it.format==ExtensionEngine.Format.MANIFEST}
+                val apertureProviders=linkedProviders.filter{it.format==ExtensionEngine.Format.JS_QUARANTINED&&it.repoEntry?.optString("ecosystem").equals("aperture",true)}
                 val provider=manifestProviders.firstOrNull()
                 val repository=engineState.repositories.firstOrNull{it.url==sourceUrl}
                 val repositoryPresent=repository!=null
                 val isSyncing=sourceUrl in syncingUrls
                 val sourceEnabled=item.optBoolean("enabled",false) &&
                     (manifestProviders.any{it.enabled} || (repositoryPresent && item.optBoolean("trust_unverified",false)))
-                val caps=manifestProviders.flatMap{it.categories}.distinct().map{it.name}
+                val caps=linkedProviders.flatMap{it.categories}.distinct().map{it.name}
                 val matches=filter=="All"||caps.any{it.equals(filter,true)}||item.optString("category").contains(filter,true)
                 if(matches) Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(12.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -287,6 +288,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             Text(if(categoryLabel.equals("REPOSITORY",true)) categoryLabel+(if(repositoryMeta.isNotBlank())" • $repositoryMeta" else "") else categoryLabel,
                                 color=Color.LightGray,fontSize=9.sp,maxLines=1)
                             Text(sourceUrl,color=Color.LightGray,fontSize=9.sp,maxLines=2)
+                            if(apertureProviders.isNotEmpty()) Text(
+                                "${apertureProviders.size} Aperture addon(s) indexed • ${caps.filter{it!="OTHER"}.joinToString()} • JavaScript quarantined",
+                                color=HubCoral,fontSize=9.sp,maxLines=2
+                            )
                         }
                         Switch(sourceEnabled,enabled=!isSyncing,onCheckedChange={enabled->
                             if(!enabled) {
@@ -379,7 +384,8 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                         persist()
                                     }
                                     val after=active.maxByOrNull{it.version}?.version?:"—"
-                                    Toast.makeText(context,"Refreshed • v$before → v$after • ${active.size} manifest provider(s)",Toast.LENGTH_LONG).show()
+                                    val apertureCount=ExtensionEngine.state().providers.count{it.repositoryUrl==sourceUrl&&it.format==ExtensionEngine.Format.JS_QUARANTINED&&it.repoEntry?.optString("ecosystem").equals("aperture",true)}
+                                    Toast.makeText(context,"Refreshed • v$before → v$after • ${active.size} manifest provider(s) • $apertureCount Aperture addon(s) quarantined",Toast.LENGTH_LONG).show()
                                 }.onFailure{failure->
                                     ExtensionEngine.recordFailure(sourceUrl,failure)
                                     Toast.makeText(context,"Refresh failed: ${failure.message?:failure.javaClass.simpleName}",Toast.LENGTH_LONG).show()
@@ -535,7 +541,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 if(repo!=null) Text("Repository v${repo.version} • ${repo.packageCount} indexed package(s)",fontSize=10.sp)
                 if(linked.isEmpty()) Text("No active manifest provider is linked yet.",fontSize=10.sp)
                 linked.forEach{p->
-                    Text("${p.name} • v${p.version} • ${p.categories.joinToString()} • ${p.health}",fontSize=10.sp)
+                    Text("${p.name} • v${p.version} • ${p.categories.joinToString()} • ${p.format} • ${p.health}",fontSize=10.sp)
                     p.manifest?.let { manifest ->
                         TextButton(onClick={
                             val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
