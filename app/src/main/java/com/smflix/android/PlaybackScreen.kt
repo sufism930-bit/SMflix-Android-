@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.util.Rational
 import android.view.WindowManager
@@ -170,6 +171,22 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 if (selected.url.substringBefore('?').endsWith(".m3u8", true)) {
                     itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
                 }
+                val externalSubtitles = selected.subtitles.mapNotNull { subtitle ->
+                    val uri = runCatching { Uri.parse(subtitle.url) }.getOrNull() ?: return@mapNotNull null
+                    if (uri.scheme !in listOf("http", "https")) return@mapNotNull null
+                    val path = uri.path.orEmpty().lowercase()
+                    val mime = when {
+                        path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
+                        path.endsWith(".ttml") || path.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+                        else -> MimeTypes.TEXT_VTT
+                    }
+                    MediaItem.SubtitleConfiguration.Builder(uri)
+                        .setMimeType(mime)
+                        .setLanguage(subtitle.lang ?: "und")
+                        .setLabel(subtitle.label ?: subtitle.lang ?: "External subtitle")
+                        .build()
+                }
+                if (externalSubtitles.isNotEmpty()) itemBuilder.setSubtitleConfigurations(externalSubtitles)
                 val mediaSource = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory).createMediaSource(itemBuilder.build())
                 player.setMediaSource(mediaSource)
                 if (resumeEnabled) player.seekTo(appPrefs.getLong("resume_position_" + film.externalId, 0L))
