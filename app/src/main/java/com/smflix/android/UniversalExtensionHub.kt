@@ -248,6 +248,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 val item=sources[i];val sourceUrl=item.optString("url")
                 val linkedProviders=ExtensionEngine.state().providers.filter{it.url==sourceUrl || it.repositoryUrl==sourceUrl}
                 val provider=linkedProviders.firstOrNull()
+                val repositoryPresent=ExtensionEngine.state().repositories.any{it.url==sourceUrl}
                 val sourceEnabled=item.optBoolean("enabled",true) && (linkedProviders.isEmpty() || linkedProviders.any{it.enabled})
                 val caps=linkedProviders.flatMap{it.categories}.distinct().map{it.name}
                 val matches=filter=="All"||caps.any{it.equals(filter,true)}||item.optString("category").contains(filter,true)
@@ -275,7 +276,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     Text("Last check: $lastCheck • ${h.ok}/${h.total} successful",color=Color.LightGray,fontSize=9.sp)
                     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick={selected=item}){Text("View")}
-                        TextButton(enabled=provider!=null,onClick={
+                        TextButton(enabled=provider!=null||repositoryPresent,onClick={
                             scope.launch {
                                 val before=linkedProviders.maxByOrNull{it.version}?.version?:"—"
                                 val result=withContext(Dispatchers.IO){runCatching{
@@ -299,7 +300,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         }){Icon(Icons.Default.ArrowDownward,null);Text("Down")}
                         TextButton(onClick={
                             sources=sources.toMutableList().also{it.removeAt(i)};persist()
-                            if(linkedProviders.any{it.repositoryUrl==sourceUrl})ExtensionEngine.removeRepository(sourceUrl)
+                            if(repositoryPresent||linkedProviders.any{it.repositoryUrl==sourceUrl})ExtensionEngine.removeRepository(sourceUrl)
                             else ExtensionEngine.removeProvidersByUrl(sourceUrl)
                             refresh()
                         }){Text("Remove",color=HubCoral)}
@@ -430,6 +431,8 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 Text("Source: "+item.optString("url"),fontSize=10.sp)
                 val linked=ExtensionEngine.state().providers.filter{it.url==item.optString("url")||it.repositoryUrl==item.optString("url")}
                 Text("Installed providers:",fontSize=11.sp,fontWeight=FontWeight.Bold)
+                val repo=ExtensionEngine.state().repositories.firstOrNull{it.url==item.optString("url")}
+                if(repo!=null) Text("Repository v${repo.version} • ${repo.packageCount} indexed package(s)",fontSize=10.sp)
                 if(linked.isEmpty()) Text("No active manifest provider is linked yet.",fontSize=10.sp)
                 linked.forEach{p->Text("${p.name} • v${p.version} • ${p.categories.joinToString()} • ${p.health}",fontSize=10.sp)}
                 Text("Status: "+UniversalProviderEngine.health(item.optString("url")).status,fontSize=11.sp)
