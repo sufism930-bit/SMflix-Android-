@@ -61,7 +61,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
                             testing=true;error=null
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{UniversalProviderEngine.testUrl(url)}}
-                                result.onSuccess{detection=it}.onFailure{error=it.message?: "URL test failed"}
+                                result.onSuccess{detection=it;UniversalProviderEngine.record(url,true,it.elapsedMs)}.onFailure{error=it.message?: "URL test failed";UniversalProviderEngine.record(url,false,null,error?:"URL test failed")}
                                 testing=false
                             }
                         },modifier=Modifier.weight(1f)){Text(if(testing)"Testing…" else "Test URL")}
@@ -70,11 +70,12 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences) {
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{ExtensionEngine.install(url)}}
                                 result.onSuccess {
+                                    UniversalProviderEngine.record(url,true,detection?.elapsedMs)
                                     val item=JSONObject().put("name",name.ifBlank{detection?.title?: "Custom source"}).put("url",url.trim()).put("enabled",true).put("category",detection?.kind?.name?: "Unknown")
                                     sources=sources.filterNot{it.optString("url")==url.trim()}+item;persist()
                                     Toast.makeText(context,"Source added • ${it.size} provider(s)",Toast.LENGTH_LONG).show()
                                     url="";name="";detection=null
-                                }.onFailure{error=it.message?: "Install failed"}
+                                }.onFailure{error=it.message?: "Install failed";UniversalProviderEngine.record(url,false,null,error?:"Install failed")}
                                 installing=false
                             }
                         },colors=ButtonDefaults.buttonColors(containerColor=HubCyan,contentColor=HubBg),modifier=Modifier.weight(1f)){Text(if(installing)"Installing…" else "Install")}
