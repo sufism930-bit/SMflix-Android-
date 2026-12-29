@@ -51,6 +51,26 @@ class StreamInspectorTest {
             StreamInspector.detectFormat("https://cdn.example/manifest.mpd", "application/dash+xml", hint = "MP4"))
     }
 
+    @Test fun blocksForwardingCustomHeadersAcrossHostRedirects() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            StreamInspector.validateRedirectHeaderScope(
+                "https://origin.example/video.m3u8",
+                "https://cdn.example/video.m3u8",
+                mapOf("Authorization" to "Bearer secret")
+            )
+        }
+        StreamInspector.validateRedirectHeaderScope(
+            "https://origin.example/video.m3u8",
+            "https://origin.example/redirected/video.m3u8",
+            mapOf("Authorization" to "Bearer secret")
+        )
+        StreamInspector.validateRedirectHeaderScope(
+            "https://origin.example/video.m3u8",
+            "https://cdn.example/video.m3u8",
+            emptyMap()
+        )
+    }
+
     @Test fun detectsHtmlLandingPagesEvenWhenContentTypeIsIncorrect() {
         assertEquals(true, StreamInspector.looksLikeHtml("<!doctype html><html><body>Access denied</body></html>"))
         assertEquals(true, StreamInspector.looksLikeHtml("  <html><head></head><body>Not found</body></html>"))

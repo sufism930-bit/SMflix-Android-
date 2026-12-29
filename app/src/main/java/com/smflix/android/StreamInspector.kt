@@ -51,6 +51,7 @@ internal object StreamInspector {
                         ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
                     if (redirectCount == maxRedirects) throw IllegalStateException("Too many stream redirects")
                     val next = URL(current, location)
+                    validateRedirectHeaderScope(current.toString(), next.toString(), headers)
                     current = URL(UniversalProviderEngine.validateRemoteUrl(next.toString()).toString())
                     redirectCount++
                     continue
@@ -77,6 +78,15 @@ internal object StreamInspector {
             }
         }
         throw IllegalStateException("Too many stream redirects")
+    }
+
+    /** Never forward caller-supplied headers (which may contain credentials) across hosts. */
+    internal fun validateRedirectHeaderScope(fromUrl: String, toUrl: String, headers: Map<String, String>) {
+        val fromHost = URL(fromUrl).host
+        val toHost = URL(toUrl).host
+        require(headers.isEmpty() || fromHost.equals(toHost, ignoreCase = true)) {
+            "Cross-host stream redirect blocked because custom request headers cannot be forwarded safely"
+        }
     }
 
     internal fun looksLikeHtml(bodyPrefix: String): Boolean {
