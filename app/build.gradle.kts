@@ -12,8 +12,8 @@ android {
         applicationId = "com.myapp.streamingapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 462
-        versionName = "1.0.462"
+        versionCode = 463
+        versionName = "1.0.463"
     }
 
     signingConfigs {
@@ -34,6 +34,8 @@ android {
             isMinifyEnabled = false
         }
     }
+
+    testOptions { unitTests.isReturnDefaultValues = true }
 
     buildFeatures { compose = true }
 
@@ -61,4 +63,5 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.9")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("junit:junit:4.13.2")
 }
