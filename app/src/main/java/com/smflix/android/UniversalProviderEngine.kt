@@ -123,7 +123,11 @@ object UniversalProviderEngine {
             val o=array.optJSONObject(i)?:return@mapNotNull null
             val link=o.optString("url").ifBlank{o.optString("stream")}.ifBlank{o.optString("link")}
             if(link.isBlank())null else NormalizedStream(o.optString("name").ifBlank{provider},o.optString("title").ifBlank{provider},link,
-                o.optString("quality").ifBlank{null},if(link.substringBefore('?').endsWith(".m3u8",true))"HLS" else "MP4")
+                o.optString("quality").ifBlank{null},when {
+                    link.substringBefore('?').endsWith(".mpd",true) -> "DASH"
+                    link.substringBefore('?').endsWith(".m3u8",true) -> "HLS"
+                    else -> "MP4"
+                })
         }
     }
     private fun fetch(address:String):String {
