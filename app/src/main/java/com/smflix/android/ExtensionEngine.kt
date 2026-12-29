@@ -186,14 +186,25 @@ object ExtensionEngine {
     /** Configuration export excludes credentials by default. Secrets must use Android Keystore storage. */
     fun exportBackup():JSONObject=synchronized(lock){
         JSONObject().put("schemaVersion",1).put("safeMode",safeMode)
-            .put("providers",JSONArray().apply{providers.forEach{p->put(JSONObject().put("id",p.id).put("name",p.name).put("version",p.version)
-                .put("url",p.url).put("format",p.format.name).put("enabled",p.enabled).put("priority",p.priority)
-                .apply{p.repositoryUrl?.let{put("repositoryUrl",it)}}
-                .put("categories",JSONArray().apply{p.categories.forEach{put(it.name)}}))}})
-            .put("apis",JSONArray().apply{apis.forEach{slot->
-                put(JSONObject().put("id",slot.id).put("name",slot.name).put("enabled",slot.enabled)
-                    )})
-            }})
+            .put("providers",JSONArray().apply{
+                providers.forEach{p->
+                    put(JSONObject().put("id",p.id).put("name",p.name).put("version",p.version)
+                        .put("url",p.url).put("format",p.format.name).put("enabled",p.enabled).put("priority",p.priority)
+                        .apply{p.repositoryUrl?.let{put("repositoryUrl",it)}}
+                        .put("categories",JSONArray().apply{p.categories.forEach{put(it.name)}}))
+                }
+            })
+            .put("apis",JSONArray().apply{
+                apis.forEach{slot->
+                    put(JSONObject().put("id",slot.id).put("name",slot.name).put("enabled",slot.enabled))
+                }
+            })
+            .put("repositories",JSONArray().apply{
+                repositories.forEach{repo->
+                    put(JSONObject().put("id",repo.id).put("name",repo.name).put("url",repo.url)
+                        .put("version",repo.version).put("packageCount",repo.packageCount).put("updatedAt",repo.updatedAt))
+                }
+            })
     }
     fun importBackup(json:JSONObject){
         require(json.optInt("schemaVersion")==1){"Unsupported backup version"}
