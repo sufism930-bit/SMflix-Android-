@@ -32,6 +32,21 @@ https://8.8.8.8/a.m3u8
         assertEquals("https://8.8.8.8/streams/b.m3u8", streams[1].url)
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun privateNetworkMediaUrlsAreRejected() {
+        UniversalProviderEngine.validateRemoteUrl("http://127.0.0.1/private.mp4")
+    }
+
+    @Test
+    fun playlistParserSkipsLoopbackTargets() {
+        val playlist = """#EXTM3U
+#EXTINF:-1,Unsafe
+http://127.0.0.1/private.m3u8
+"""
+        val streams = UniversalProviderEngine.parsePlaylist(playlist, "https://8.8.8.8/list.m3u")
+        assertTrue(streams.isEmpty())
+    }
+
     @Test
     fun playlistParserSkipsCommentsAndNonHttpTargets() {
         val playlist = """#EXTM3U
