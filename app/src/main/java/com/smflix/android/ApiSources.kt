@@ -43,7 +43,6 @@ private data class ApiProvider(
 )
 
 private val apiProviders = listOf(
-    ApiProvider("tmdb", "TMDB", "Movies, series, trending, cast and metadata", true, "Read Access Token"),
     ApiProvider("tvmaze", "TVmaze", "TV shows, episodes and schedules", false, "No key required"),
     ApiProvider("omdb", "OMDb", "Movie and series details, IMDb IDs and ratings", true, "OMDb API Key"),
     ApiProvider("anilist", "AniList", "Anime search, seasons, genres and scores", false, "Public GraphQL API"),
@@ -132,10 +131,6 @@ private suspend fun verifyProvider(context: Context, provider: ApiProvider, cred
     withContext(Dispatchers.IO) {
         try {
             when (provider.id) {
-                "tmdb" -> {
-                    requestApi("https://api.themoviedb.org/3/configuration", headers = mapOf("Authorization" to "Bearer $credential"))
-                    "Connected • TMDB token verified"
-                }
                 "tvmaze" -> {
                     requestApi("https://api.tvmaze.com/search/shows?q=office")
                     "Connected • TVmaze public API available"
@@ -166,12 +161,91 @@ private suspend fun verifyProvider(context: Context, provider: ApiProvider, cred
         }
     }
 
+
+private suspend fun verifyTmdbCredential(kind: String, credential: String): String = withContext(Dispatchers.IO) {
+    try {
+        val url = if (kind == "v3") "https://api.themoviedb.org/3/configuration?api_key=" + URLEncoder.encode(credential, "UTF-8") else "https://api.themoviedb.org/3/configuration"
+        val headers = if (kind == "v4") mapOf("Authorization" to "Bearer $credential") else emptyMap()
+        requestApi(url, headers = headers)
+        if (kind == "v3") "Connected • TMDB API Key (v3) verified" else "Connected • TMDB Read Access Token (v4) verified"
+    } catch (e: Exception) {
+        when {
+            e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true -> "Invalid credential • check this TMDB key"
+            e.message?.contains("HTTP 429") == true -> "TMDB rate limit reached • try again later"
+            else -> "Connection failed • check internet or TMDB status"
+        }
+    }
+}
+
+@Composable
+private fun TmdbCredentialCard(fg: Color) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentials = listOf("v3" to "API Key (v3)", "v4" to "API Read Access Token (v4)")
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(13.dp)) {
+        Text("TMDB", color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("Dono keys alag-alag add, save aur verify kar sakte ho.", color = Muted, fontSize = 10.sp)
+        credentials.forEach { (kind, label) ->
+            var value by remember(kind) { mutableStateOf(ApiCredentialVault.read(context, "tmdb_$kind").orEmpty()) }
+            var status by remember(kind) { mutableStateOf(if (value.isBlank()) "Not configured" else "Saved • not verified") }
+            var busy by remember(kind) { mutableStateOf(false) }
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it; status = "Unsaved changes" },
+                modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
+                singleLine = true,
+                label = { Text(label) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rose, focusedLabelColor = Rose, cursorColor = Rose)
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    if (value.isBlank()) status = "Enter this credential first"
+                    else try {
+                        ApiCredentialVault.save(context, "tmdb_$kind", value.trim())
+                        status = "Saved securely on this device"
+                    } catch (_: Exception) { status = "Secure save failed" }
+                }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                    Text("Save", fontSize = 10.sp)
+                }
+                OutlinedButton(onClick = {
+                    if (value.isBlank()) status = "Enter this credential first"
+                    else {
+                        busy = true
+                        status = "Verifying…"
+                        scope.launch {
+                            val result = verifyTmdbCredential(kind, value.trim())
+                            busy = false
+                            status = result
+                            if (result.startsWith("Connected")) try {
+                                ApiCredentialVault.save(context, "tmdb_$kind", value.trim())
+                            } catch (_: Exception) { status = "Verified, but secure save failed" }
+                        }
+                    }
+                }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
+                    else Text("Verify", fontSize = 10.sp)
+                }
+                TextButton(onClick = {
+                    ApiCredentialVault.clear(context, "tmdb_$kind")
+                    value = ""
+                    status = "Credential removed"
+                }) { Text("Remove", color = Rose, fontSize = 10.sp) }
+            }
+            Text(status, color = if (status.startsWith("Connected") || status.startsWith("Saved")) Rose else Muted, fontSize = 10.sp)
+        }
+        Text("Search v4 token ko priority dega; v4 unavailable/rejected hone par saved v3 key fallback hogi.", color = Muted, fontSize = 9.sp)
+    }
+}
+
 @Composable
 fun ApiManagerSection(fg: Color) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Your own API credentials stay on this device. Public sources do not need a key.", color = Muted, fontSize = 10.sp)
+        TmdbCredentialCard(fg)
         apiProviders.forEach { provider ->
             var credential by remember(provider.id) { mutableStateOf(ApiCredentialVault.read(context, provider.id).orEmpty()) }
             var enabled by remember(provider.id) { mutableStateOf(ApiCredentialVault.enabled(context, provider.id)) }
@@ -254,25 +328,34 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
         if (title.isBlank()) return
         results.add(Film(title, type, year.ifBlank { "—" }, Color(0xFF394052), description.ifBlank { "Catalogue information from connected provider." }))
     }
+    val tmdbV4 = ApiCredentialVault.read(context, "tmdb_v4").orEmpty()
+    val tmdbV3 = ApiCredentialVault.read(context, "tmdb_v3").orEmpty()
+    val tmdbUrl = "https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false"
+    val tmdbJson = when {
+        tmdbV4.isNotBlank() -> try {
+            requestApi(tmdbUrl, headers = mapOf("Authorization" to "Bearer $tmdbV4"))
+        } catch (_: Exception) {
+            if (tmdbV3.isNotBlank()) requestApi(tmdbUrl + "&api_key=" + URLEncoder.encode(tmdbV3, "UTF-8"))
+            else throw IllegalStateException("TMDB v4 credential rejected")
+        }
+        tmdbV3.isNotBlank() -> requestApi(tmdbUrl + "&api_key=" + URLEncoder.encode(tmdbV3, "UTF-8"))
+        else -> null
+    }
+    if (tmdbJson != null) {
+        val root = JSONObject(tmdbJson)
+        val arr = root.optJSONArray("results") ?: org.json.JSONArray()
+        for (i in 0 until minOf(arr.length(), 10)) {
+            val item = arr.getJSONObject(i)
+            val kind = item.optString("media_type")
+            if (kind != "movie" && kind != "tv") continue
+            val date = item.optString(if (kind == "movie") "release_date" else "first_air_date")
+            add(item.optString("title").ifBlank { item.optString("name") },
+                if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB", date.take(4), item.optString("overview"))
+        }
+    }
     for (provider in apiProviders.filter { ApiCredentialVault.enabled(context, it.id) }) {
         try {
             when (provider.id) {
-                "tmdb" -> {
-                    val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
-                    if (token.isNotBlank()) {
-                        val root = JSONObject(requestApi("https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false",
-                            headers = mapOf("Authorization" to "Bearer $token")))
-                        val arr = root.optJSONArray("results") ?: continue
-                        for (i in 0 until minOf(arr.length(), 10)) {
-                            val item = arr.getJSONObject(i)
-                            val kind = item.optString("media_type")
-                            if (kind != "movie" && kind != "tv") continue
-                            val date = item.optString(if (kind == "movie") "release_date" else "first_air_date")
-                            add(item.optString("title").ifBlank { item.optString("name") },
-                                if (kind == "movie") "MOVIE • TMDB" else "SERIES • TMDB", date.take(4), item.optString("overview"))
-                        }
-                    }
-                }
                 "tvmaze" -> {
                     val root = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$q"))
                     for (i in 0 until minOf(root.length(), 10)) {
