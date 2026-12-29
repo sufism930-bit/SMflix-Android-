@@ -75,8 +75,7 @@ object ExtensionFormatDetector {
         val path = runCatching { URL(url).path.lowercase() }
             .getOrDefault(url.substringBefore('?').lowercase())
         if (path.endsWith("/manifest.json")) return ExtensionFormat.MANIFEST
-        if (json != null && json.opt("id")?.toString().orEmpty().isNotBlank() &&
-            json.opt("resources") is JSONArray) return ExtensionFormat.MANIFEST
+        if (json != null && ExtensionEngine.isManifestPayload(url, json)) return ExtensionFormat.MANIFEST
         if (path.endsWith(".js") || path.endsWith(".mjs")) return ExtensionFormat.JAVASCRIPT
         if (path.endsWith("/repo.json") || path.endsWith("/index.json")) return ExtensionFormat.REPOSITORY
         if (json != null && (json.has("plugins") || json.has("providers") ||
@@ -147,7 +146,7 @@ class ManifestAdapter(
     override suspend fun search(query: String): List<CatalogItem> = withContext(Dispatchers.IO) {
         check(enabled) { "Manifest provider is disabled: $providerId" }
         // Stremio catalog search is represented by catalog extra parameters.
-        ExtensionEngine.catalog(providerId, "movie", null, mapOf("search" to query)).map { it.toCommon() }
+        ExtensionEngine.catalog(providerId, contentType, null, mapOf("search" to query)).map { it.toCommon() }
     }
 
     override suspend fun getMeta(id: String): MediaMeta = withContext(Dispatchers.IO) {
@@ -223,22 +222,27 @@ class JsPluginAdapter(
 
     override suspend fun getCatalog(type: String, catalogId: String, page: Int): List<CatalogItem> {
         requireEnabled()
-        return runtime.catalog(pluginUrl, type, catalogId, page)
+        return withTimeout(8_000L) { runtime.catalog(pluginUrl, type, catalogId, page) }
     }
 
     override suspend fun search(query: String): List<CatalogItem> {
         requireEnabled()
-        return runtime.search(pluginUrl, query)
+        return withTimeout(8_000L) { runtime.search(pluginUrl, query) }
     }
 
     override suspend fun getMeta(id: String): MediaMeta {
         requireEnabled()
-        return runtime.meta(pluginUrl, id)
+        return withTimeout(8_000L) { runtime.meta(pluginUrl, id) }
     }
 
     override suspend fun getStreams(id: String): List<StreamSource> {
         requireEnabled()
-        return runtime.streams(pluginUrl, id).map { it.copy(url = it.validatedUrl(), mimeType = StreamMime.resolve(it.url, it.mimeType)) }
+        return withTimeout(8_000L) {
+            runtime.streams(pluginUrl, id).map {
+                val safeUrl = it.validatedUrl()
+                it.copy(url = safeUrl, mimeType = StreamMime.resolve(safeUrl, it.mimeType))
+            }
+        }
     }
 }
 
