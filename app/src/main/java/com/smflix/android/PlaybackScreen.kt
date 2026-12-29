@@ -1,0 +1,430 @@
+package com.smflix.android
+
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.media.AudioManager
+import android.os.Build
+import android.util.Rational
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.max
+
+private val PlayerInk = Color(0xFF050507)
+private val PlayerPanel = Color(0xE617161B)
+private val PlayerRose = Color(0xFFF2A7B8)
+private val PlayerMuted = Color(0xFFAAA3AD)
+
+private data class PlayerTrackChoice(
+    val group: androidx.media3.common.TrackGroup,
+    val index: Int,
+    val type: Int,
+    val label: String
+)
+
+@OptIn(UnstableApi::class)
+@Composable
+fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("smflix_playback", Context.MODE_PRIVATE) }
+    val selector = remember(context) { DefaultTrackSelector(context) }
+    val player = remember(context) {
+        ExoPlayer.Builder(context).setTrackSelector(selector).build().apply {
+            playWhenReady = true
+        }
+    }
+    var stream by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
+    var loading by remember(film) { mutableStateOf(true) }
+    var error by remember(film) { mutableStateOf<String?>(null) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1f)) }
+    var quality by remember { mutableStateOf(prefs.getString("quality", "Auto") ?: "Auto") }
+    var aspect by remember { mutableStateOf(prefs.getString("aspect", "Fit") ?: "Fit") }
+    var subtitleSize by remember { mutableFloatStateOf(prefs.getFloat("subtitle_size", 18f)) }
+    var subtitleDelayMs by remember { mutableLongStateOf(prefs.getLong("subtitle_delay_ms", 0L)) }
+    var sleepMinutes by remember { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf<String?>(null) }
+    var showStats by remember { mutableStateOf(false) }
+    var abStart by remember { mutableLongStateOf(-1L) }
+    var abEnd by remember { mutableLongStateOf(-1L) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var buffered by remember { mutableLongStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var tracks by remember { mutableStateOf<List<PlayerTrackChoice>>(emptyList()) }
+    var gestureEnabled by remember { mutableStateOf(prefs.getBoolean("gestures", true)) }
+    var pipEnabled by remember { mutableStateOf(prefs.getBoolean("pip", true)) }
+    var backgroundAudio by remember { mutableStateOf(prefs.getBoolean("background_audio", false)) }
+    var keepAwake by remember { mutableStateOf(prefs.getBoolean("keep_awake", true)) }
+    var repeat by remember { mutableStateOf(prefs.getBoolean("loop_video", false)) }
+
+    BackHandler { onClose() }
+
+    DisposableEffect(player) {
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == androidx.media3.common.Player.STATE_READY) {
+                    duration = player.duration.coerceAtLeast(0L)
+                }
+            }
+            override fun onTracksChanged(value: androidx.media3.common.Tracks) {
+                tracks = buildList {
+                    value.groups.forEach { group ->
+                        if (group.type == C.TRACK_TYPE_AUDIO || group.type == C.TRACK_TYPE_TEXT) {
+                            for (i in 0 until group.length) {
+                                val f = group.getTrackFormat(i)
+                                val lang = f.language?.takeIf { it.isNotBlank() }?.let { Locale.forLanguageTag(it).displayName }
+                                val label = f.label?.takeIf { it.isNotBlank() } ?: lang ?: (if (group.type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitle") + " " + (i + 1)
+                                add(PlayerTrackChoice(group.mediaTrackGroup, i, group.type, label))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(film) {
+        loading = true
+        error = null
+        stream = withContext(Dispatchers.IO) {
+            val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
+            ExtensionEngine.withFallback(ExtensionEngine.Category.STREAMS) { provider ->
+                ExtensionEngine.streams(provider.id, type, film.externalId).firstOrNull()
+            }
+        }
+        val selected = stream
+        if (selected == null) {
+            error = if (ExtensionEngine.state().safeMode) "Safe Mode is enabled. External streams are paused."
+            else "No playable stream was returned by an enabled provider for this title."
+        } else {
+            try {
+                val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+                    .setDefaultRequestProperties(selected.headers)
+                val itemBuilder = MediaItem.Builder().setUri(selected.url)
+                if (selected.url.substringBefore('?').endsWith(".m3u8", true)) {
+                    itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                }
+                player.setMediaItem(itemBuilder.build())
+                player.prepare()
+                player.playWhenReady = true
+                player.setPlaybackSpeed(speed)
+                if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                loading = false
+            } catch (e: Exception) {
+                error = "Could not prepare this stream: ${e.message ?: "unknown playback error"}"
+                loading = false
+            }
+        }
+        loading = false
+    }
+
+    LaunchedEffect(player) {
+        while (true) {
+            position = player.currentPosition.coerceAtLeast(0L)
+            duration = player.duration.takeIf { it > 0 } ?: 0L
+            buffered = player.bufferedPosition.coerceAtLeast(0L)
+            if (abStart >= 0 && abEnd > abStart && position >= abEnd) player.seekTo(abStart)
+            delay(400)
+        }
+    }
+
+    LaunchedEffect(sleepMinutes) {
+        if (sleepMinutes > 0) {
+            delay(sleepMinutes * 60_000L)
+            player.pause()
+            sleepMinutes = 0
+        }
+    }
+
+    LaunchedEffect(keepAwake) {
+        val activity = context.findActivity()
+        if (keepAwake) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    LaunchedEffect(quality) {
+        val maxSize = when (quality) {
+            "4K" -> 3840 to 2160
+            "1080p" -> 1920 to 1080
+            "720p" -> 1280 to 720
+            "480p" -> 854 to 480
+            else -> 3840 to 2160
+        }
+        selector.parameters = selector.buildUponParameters()
+            .setMaxVideoSize(maxSize.first, maxSize.second)
+            .build()
+        prefs.edit().putString("quality", quality).apply()
+    }
+
+    LaunchedEffect(speed) {
+        player.setPlaybackSpeed(speed)
+        prefs.edit().putFloat("speed", speed).apply()
+    }
+
+    LaunchedEffect(aspect) { prefs.edit().putString("aspect", aspect).apply() }
+    LaunchedEffect(subtitleSize) { prefs.edit().putFloat("subtitle_size", subtitleSize).apply() }
+    LaunchedEffect(subtitleDelayMs) { prefs.edit().putLong("subtitle_delay_ms", subtitleDelayMs).apply() }
+
+    val videoResizeMode = when (aspect) {
+        "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        "Zoom" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        "16:9" -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        "4:3" -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
+
+    Column(Modifier.fillMaxSize().background(PlayerInk)) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.ArrowBack, "Close player", tint = PlayerRose) }
+            Column(Modifier.weight(1f)) {
+                Text(film.title, color = Color.White, fontSize = 15.sp, maxLines = 1)
+                Text(stream?.let { "${it.name} • ${it.quality ?: it.type}" } ?: "SMflix Player", color = PlayerMuted, fontSize = 10.sp)
+            }
+            IconButton(onClick = { showStats = !showStats }) { Icon(Icons.Default.Analytics, "Stats for Nerds", tint = if (showStats) PlayerRose else PlayerMuted) }
+            IconButton(onClick = {
+                if (pipEnabled && Build.VERSION.SDK_INT >= 26) {
+                    context.findActivity()?.enterPictureInPictureMode(
+                        PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+                    )
+                }
+            }, enabled = pipEnabled && Build.VERSION.SDK_INT >= 26) {
+                Icon(Icons.Default.PictureInPictureAlt, "Picture in Picture", tint = PlayerMuted)
+            }
+        }
+
+        Box(
+            Modifier.fillMaxWidth().weight(1f).background(Color.Black)
+                .pointerInput(gestureEnabled) {
+                    detectTapGestures(
+                        onTap = { controlsVisible = !controlsVisible },
+                        onDoubleTap = { offset ->
+                            if (gestureEnabled) {
+                                if (offset.x < size.width / 2f) player.seekTo(max(0L, player.currentPosition - 10_000L))
+                                else player.seekTo(player.currentPosition + 10_000L)
+                            }
+                            controlsVisible = true
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        player = this@SMflixPlaybackScreen.let { player }
+                        useController = false
+                        resizeMode = videoResizeMode
+                        keepScreenOn = keepAwake
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    }
+                },
+                update = { view ->
+                    view.player = player
+                    view.resizeMode = videoResizeMode
+                    view.keepScreenOn = keepAwake
+                    view.subtitleView?.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, subtitleSize)
+                }
+            )
+            if (loading) CircularProgressIndicator(color = PlayerRose)
+            if (error != null) {
+                Column(Modifier.padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.CloudOff, null, tint = PlayerRose, modifier = Modifier.size(38.dp))
+                    Text("Playback unavailable", color = Color.White, fontSize = 16.sp)
+                    Text(error.orEmpty(), color = PlayerMuted, fontSize = 11.sp)
+                    Text("Add and enable a compatible Stream manifest in Extensions & APIs.", color = PlayerMuted, fontSize = 10.sp)
+                }
+            }
+            if (showStats && stream != null) {
+                Column(Modifier.align(Alignment.TopStart).padding(12.dp).background(Color.Black.copy(.78f), RoundedCornerShape(10.dp)).padding(10.dp)) {
+                    val vf = player.videoFormat
+                    Text("STATS FOR NERDS", color = PlayerRose, fontSize = 10.sp)
+                    Text("Resolution: ${vf?.width ?: "—"} × ${vf?.height ?: "—"}", color = Color.White, fontSize = 10.sp)
+                    Text("Bitrate: ${vf?.bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" } ?: "—"}", color = Color.White, fontSize = 10.sp)
+                    Text("Position: ${formatPlayerTime(position)} / ${formatPlayerTime(duration)}", color = Color.White, fontSize = 10.sp)
+                    Text("Buffered: ${formatPlayerTime(buffered)}", color = Color.White, fontSize = 10.sp)
+                    Text("State: ${player.playbackState}", color = Color.White, fontSize = 10.sp)
+                }
+            }
+            if (controlsVisible && error == null) {
+                Row(
+                    Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalIconButton(onClick = { player.seekTo(max(0L, player.currentPosition - 10_000L)) }) {
+                        Icon(Icons.Default.Replay10, "-10 seconds")
+                    }
+                    FilledIconButton(onClick = { if (player.isPlaying) player.pause() else player.play() },
+                        modifier = Modifier.size(62.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = PlayerRose, contentColor = PlayerInk)) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pause", modifier = Modifier.size(32.dp))
+                    }
+                    FilledTonalIconButton(onClick = { player.seekTo(player.currentPosition + 10_000L) }) {
+                        Icon(Icons.Default.Forward10, "+10 seconds")
+                    }
+                }
+            }
+        }
+
+        if (controlsVisible && error == null) {
+            Column(Modifier.fillMaxWidth().background(PlayerPanel).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatPlayerTime(position), color = PlayerMuted, fontSize = 10.sp)
+                    Slider(
+                        value = position.coerceAtMost(duration.coerceAtLeast(1L)).toFloat(),
+                        onValueChange = { position = it.toLong() },
+                        onValueChangeFinished = { player.seekTo(position) },
+                        valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        colors = SliderDefaults.colors(thumbColor = PlayerRose, activeTrackColor = PlayerRose)
+                    )
+                    Text(formatPlayerTime(duration), color = PlayerMuted, fontSize = 10.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    PlayerMenuButton("Speed", "${speed}×") { menu = "speed" }
+                    PlayerMenuButton("Quality", quality) { menu = "quality" }
+                    PlayerMenuButton("Audio", "Track") { menu = "audio" }
+                    PlayerMenuButton("Subtitles", if (tracks.any { it.type == C.TRACK_TYPE_TEXT }) "Tracks" else "Off") { menu = "subtitles" }
+                    PlayerMenuButton("More", "⋯") { menu = "more" }
+                }
+                if (abStart >= 0L) {
+                    Text(if (abEnd >= 0L) "A–B repeat active" else "A point set • choose B", color = PlayerRose, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+
+    if (menu != null) {
+        val currentMenu = menu
+        AlertDialog(
+            onDismissRequest = { menu = null },
+            containerColor = PlayerPanel,
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            title = { Text(when (currentMenu) { "speed" -> "Playback speed"; "quality" -> "Video quality"; "audio" -> "Audio track"; "subtitles" -> "Subtitles"; else -> "Player settings & tools" }) },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+                    when (currentMenu) {
+                        "speed" -> listOf(.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { value ->
+                            PlayerMenuRow("${value}×", speed == value) { speed = value; menu = null }
+                        }
+                        "quality" -> listOf("Auto", "4K", "1080p", "720p", "480p").forEach { value ->
+                            PlayerMenuRow(value, quality == value) { quality = value; menu = null }
+                        }
+                        "audio", "subtitles" -> {
+                            val kind = if (currentMenu == "audio") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+                            if (kind == C.TRACK_TYPE_TEXT) PlayerMenuRow("Off", !tracks.any { it.type == kind && player.currentTracks.groups.any { g -> g.type == kind && (0 until g.length).any { i -> g.isTrackSelected(i) } } }) {
+                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                                menu = null
+                            }
+                            tracks.filter { it.type == kind }.forEach { choice ->
+                                PlayerMenuRow(choice.label, false) {
+                                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                        .setTrackTypeDisabled(kind, false)
+                                        .setOverrideForType(TrackSelectionOverride(choice.group, listOf(choice.index)))
+                                        .build()
+                                    menu = null
+                                }
+                            }
+                            if (tracks.none { it.type == kind }) Text("No alternate tracks are provided by this stream.", color = PlayerMuted, fontSize = 11.sp)
+                        }
+                        else -> {
+                            PlayerMenuRow("Aspect ratio: $aspect") { menu = "aspect" }
+                            PlayerMenuRow("A–B repeat: set A / set B / clear") {
+                                if (abStart < 0L) { abStart = player.currentPosition; abEnd = -1L }
+                                else if (abEnd < 0L) abEnd = player.currentPosition
+                                else { abStart = -1L; abEnd = -1L }
+                                menu = null
+                            }
+                            PlayerMenuRow("Sleep timer: ${if (sleepMinutes == 0) "Off" else "$sleepMinutes min"}") { menu = "sleep" }
+                            PlayerMenuRow("Stats for Nerds: ${if (showStats) "On" else "Off"}") { showStats = !showStats; menu = null }
+                            PlayerMenuRow("Double-tap gestures: ${if (gestureEnabled) "On" else "Off"}") { gestureEnabled = !gestureEnabled; prefs.edit().putBoolean("gestures", gestureEnabled).apply(); menu = null }
+                            PlayerMenuRow("Picture-in-Picture: ${if (pipEnabled) "On" else "Off"}") { pipEnabled = !pipEnabled; prefs.edit().putBoolean("pip", pipEnabled).apply(); menu = null }
+                            PlayerMenuRow("Background audio: ${if (backgroundAudio) "On" else "Off"}") { backgroundAudio = !backgroundAudio; prefs.edit().putBoolean("background_audio", backgroundAudio).apply(); menu = null }
+                            PlayerMenuRow("Keep screen awake: ${if (keepAwake) "On" else "Off"}") { keepAwake = !keepAwake; prefs.edit().putBoolean("keep_awake", keepAwake).apply(); menu = null }
+                            PlayerMenuRow("Repeat video: ${if (repeat) "On" else "Off"}") { repeat = !repeat; player.repeatMode = if (repeat) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF; prefs.edit().putBoolean("loop_video", repeat).apply(); menu = null }
+                            PlayerMenuRow("Subtitle delay: ${subtitleDelayMs} ms") { menu = "subtitle_delay" }
+                        }
+                    }
+                    if (currentMenu == "aspect") listOf("Fit", "Fill", "Zoom", "16:9", "4:3").forEach { value -> PlayerMenuRow(value, aspect == value) { aspect = value; menu = null } }
+                    if (currentMenu == "sleep") listOf(0, 15, 30, 45, 60, 90).forEach { value -> PlayerMenuRow(if (value == 0) "Off" else "$value minutes", sleepMinutes == value) { sleepMinutes = value; menu = null } }
+                    if (currentMenu == "subtitle_delay") {
+                        Text("Adjust stored subtitle delay. Media3's built-in text renderer does not expose per-track timestamp offset; this value is saved but is not applied to playback yet.", color = PlayerMuted, fontSize = 10.sp)
+                        PlayerMenuRow("−250 ms") { subtitleDelayMs -= 250; menu = null }
+                        PlayerMenuRow("+250 ms") { subtitleDelayMs += 250; menu = null }
+                        PlayerMenuRow("Reset") { subtitleDelayMs = 0; menu = null }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { menu = null }) { Text("Close", color = PlayerRose) } }
+        )
+    }
+}
+
+@Composable
+private fun PlayerMenuButton(label: String, value: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, color = PlayerMuted, fontSize = 9.sp)
+            Text(value, color = PlayerRose, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun PlayerMenuRow(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp)) {
+        Text(if (selected) "✓  $text" else text, color = if (selected) PlayerRose else Color.White, fontSize = 12.sp)
+    }
+}
+
+private fun formatPlayerTime(ms: Long): String {
+    val seconds = (ms / 1000L).coerceAtLeast(0L)
+    return "%d:%02d".format(seconds / 60L, seconds % 60L)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
