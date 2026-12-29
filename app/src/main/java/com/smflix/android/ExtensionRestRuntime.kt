@@ -187,15 +187,18 @@ object ExtensionRestRuntime {
             URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
         }
         val scopeKey=profile+"::"+config.id
+        val started=System.nanoTime()
         return try {
             val result=JSONObject(fetch(full, headers).let { body ->
                 if (body.trimStart().startsWith("[")) JSONObject().put("items", JSONArray(body)) else body
             })
             consecutiveFailures[scopeKey]=0
+            UniversalProviderEngine.record("rest:"+config.id,true,(System.nanoTime()-started)/1_000_000)
             result
         } catch(error:Exception) {
             val count=(consecutiveFailures[scopeKey]?:0)+1
             consecutiveFailures[scopeKey]=count
+            UniversalProviderEngine.record("rest:"+config.id,false,null,error.message?:"REST request failed")
             if(count>=5) {
                 runCatching { save(context,config.copy(enabled=false),"",profile) }
             }
