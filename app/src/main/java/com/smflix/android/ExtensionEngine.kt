@@ -50,7 +50,19 @@ object ExtensionEngine {
     fun setSafeMode(value:Boolean){ safeMode=value; log("INFO","core",if(value)"Safe Mode: external providers paused" else "Safe Mode disabled") }
     fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
     fun setApiEnabled(id:String,value:Boolean)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(enabled=value) }
-    fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){ val i=providers.indexOfFirst{it.id==id}; if(i>=0) providers[i]=providers[i].copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED) }
+    internal fun isUserEnableable(format:Format):Boolean = format==Format.MANIFEST
+    fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){
+        val i=providers.indexOfFirst{it.id==id}
+        if(i>=0) {
+            val provider=providers[i]
+            if(value && !isUserEnableable(provider.format)) {
+                providers[i]=provider.copy(enabled=false,health=Health.QUARANTINED)
+                log("WARN",id,"Executable or unsupported provider cannot be enabled; isolated runtime is unavailable")
+                return@synchronized
+            }
+            providers[i]=provider.copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED)
+        }
+    }
     fun setProvidersEnabledByUrl(url:String,value:Boolean):Int=synchronized(lock){
         val matching=providers.indices.filter{providers[it].url==url || providers[it].repositoryUrl==url}
         val affected=matching.filter{i->!value || providers[i].format==Format.MANIFEST}
