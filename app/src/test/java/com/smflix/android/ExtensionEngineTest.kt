@@ -6,8 +6,33 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.json.JSONObject
 
 class ExtensionEngineTest {
+    @Test
+    fun manifestJsonUrlIsAlwaysDetectedAsManifest() {
+        assertTrue(ExtensionEngine.isManifestPayload(
+            "https://example.com/addon/manifest.json",
+            JSONObject()
+        ))
+    }
+
+    @Test
+    fun idAndCatalogsPayloadIsDetectedAsManifest() {
+        assertTrue(ExtensionEngine.isManifestPayload(
+            "https://example.com/addon",
+            JSONObject("""{"id":"catalog-addon","catalogs":[{"type":"movie","id":"popular"}]}""")
+        ))
+    }
+
+    @Test
+    fun idAndResourcesPayloadIsDetectedAsManifestWithoutVersionOrTypes() {
+        assertTrue(ExtensionEngine.isManifestPayload(
+            "https://example.com/addon",
+            JSONObject("""{"id":"stream-addon","resources":["stream"]}""")
+        ))
+    }
+
     @Test
     fun safeModeBlocksProviderFallback() {
         ExtensionEngine.setSafeMode(true)
