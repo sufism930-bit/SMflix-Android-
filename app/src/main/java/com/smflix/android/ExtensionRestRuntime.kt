@@ -68,6 +68,12 @@ object ExtensionRestRuntime {
                 "Sensitive headers must use the encrypted authentication field, not Custom headers JSON"
             }
         }
+        listOf(config.healthPath,config.catalogPath,config.searchPath,config.metaPath,config.streamsPath).forEach { endpoint ->
+            val query=endpoint.substringAfter("?", "")
+            require(query.split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
+                "Do not place credentials in endpoint paths; use the encrypted authentication field"
+            }
+        }
         val prefs = preferences(context, profile)
         val list = JSONArray(prefs.getString("configs", "[]"))
         val next = JSONArray()
