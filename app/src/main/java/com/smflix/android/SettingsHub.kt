@@ -542,6 +542,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
     var addonName by remember { mutableStateOf("") }
     var installing by remember { mutableStateOf(false) }
     var engineProviders by remember { mutableStateOf(ExtensionEngine.state().providers) }
+    var repositories by remember { mutableStateOf(ExtensionEngine.state().repositories) }
     var safeMode by remember { mutableStateOf(prefs.getBoolean("addons_safe_mode", true)) }
     var addons by remember {
         mutableStateOf(runCatching {
@@ -569,6 +570,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                 }
             }
             engineProviders = ExtensionEngine.state().providers
+            repositories = ExtensionEngine.state().repositories
             installing = false
             result.onSuccess { providers ->
                 val message = if (providers.any { it.format == ExtensionEngine.Format.MANIFEST })
@@ -592,6 +594,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
             }
         }
         engineProviders = ExtensionEngine.state().providers
+        repositories = ExtensionEngine.state().repositories
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -619,8 +622,23 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                             Text(addon.optString("name"), color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(addon.optString("category") + " • " + url, color = Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(health, color = if (health == "ONLINE") Rose else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            repositories.firstOrNull { it.url == url }?.let { repo ->
+                                Text("Repository • ${repo.packageCount} packages • ${repo.version}", color = Muted, fontSize = 9.sp)
+                            }
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (repositories.any { it.url == url }) {
+                                IconButton(onClick = {
+                                    scope.launch {
+                                        installing = true
+                                        val refreshed = withContext(Dispatchers.IO) { runCatching { ExtensionEngine.refreshRepository(url) } }
+                                        engineProviders = ExtensionEngine.state().providers
+                                        repositories = ExtensionEngine.state().repositories
+                                        installing = false
+                                        Toast.makeText(context, refreshed.fold({ "Repository refreshed • ${it.size} packages" }, { "Refresh failed • ${it.message}" }), Toast.LENGTH_LONG).show()
+                                    }
+                                }, enabled = !installing) { Icon(Icons.Default.Refresh, "Refresh repository", tint = Rose) }
+                            }
                             Switch(addon.optBoolean("enabled", true), onCheckedChange = { value ->
                                 addons = addons.toMutableList().also { it[index].put("enabled", value) }; saveAddons()
                                 ExtensionEngine.setProvidersEnabledByUrl(url, value)
@@ -632,8 +650,10 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                                 }, enabled = index > 0) { Icon(Icons.Default.ArrowUpward, "Move up", tint = Rose) }
                                 IconButton(onClick = {
                                     addons = addons.toMutableList().also { it.removeAt(index) }; saveAddons()
-                                    ExtensionEngine.removeProvidersByUrl(url)
+                                    if (repositories.any { it.url == url }) ExtensionEngine.removeRepository(url)
+                                    else ExtensionEngine.removeProvidersByUrl(url)
                                     engineProviders = ExtensionEngine.state().providers
+                                    repositories = ExtensionEngine.state().repositories
                                 }) { Icon(Icons.Default.DeleteOutline, "Remove", tint = Muted) }
                             }
                         }
@@ -652,7 +672,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                             ExtensionEngine.setSafeMode(it)
                         })
                     }
-                    Text("Loaded engine providers: ${engineProviders.size} • Logs: ${ExtensionEngine.state().logs.size}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Loaded providers: ${engineProviders.size} • Repositories: ${repositories.size} • Logs: ${ExtensionEngine.state().logs.size}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 8.dp))
                     OutlinedButton(onClick = {
                         val json = JSONArray().apply { addons.forEach { put(it) } }.toString(2)
                         clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix add-on backup", json))
