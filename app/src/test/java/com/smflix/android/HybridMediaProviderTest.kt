@@ -205,6 +205,20 @@ class HybridMediaProviderTest {
         assertEquals(0, ExtensionEngine.compareVersions("unknown", "UNKNOWN"))
     }
 
+    @Test fun streamCandidateDiagnosticsCaptureHttpStatusWithoutChangingHealthCounters() {
+        UniversalProviderEngine.clearDiagnostics()
+        val before = UniversalProviderEngine.health("candidate-diagnostic-test")
+        UniversalProviderEngine.recordAttempt(
+            "candidate-diagnostic-test", false, 37L, "HTTP 403: access denied", 403
+        )
+        val after = UniversalProviderEngine.health("candidate-diagnostic-test")
+        val diagnostic = UniversalProviderEngine.diagnostics().first()
+        assertEquals(before, after)
+        assertEquals("candidate-diagnostic-test", diagnostic.provider)
+        assertTrue(diagnostic.reason.contains("HTTP 403"))
+        assertTrue(diagnostic.reason.contains("access denied"))
+    }
+
     private class FakeProvider(
         override val providerId: String,
         override val priority: Int
