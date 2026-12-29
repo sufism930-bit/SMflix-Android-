@@ -30,6 +30,9 @@ object UniversalProviderEngine {
     private val health= mutableMapOf<String,Health>()
     private val logs= mutableListOf<Diagnostic>()
     private val failures= mutableMapOf<String,Int>()
+    @Volatile private var diagnosticsEnabled=true
+    fun setDiagnosticsEnabled(value:Boolean){diagnosticsEnabled=value}
+    @Synchronized fun clearDiagnostics(){logs.clear()}
 
     @Synchronized fun health(id:String)=health[id] ?: Health(Status.UNKNOWN,null,0,0,0,0)
     @Synchronized fun diagnostics()=logs.toList()
@@ -40,8 +43,10 @@ object UniversalProviderEngine {
         val status=if(ok){if((latency?:0)>2500)Status.SLOW else Status.ONLINE}else if(fail>=5)Status.PAUSED else Status.ERROR
         health[id]=Health(status,latency,System.currentTimeMillis(),successes,total,fail)
         if(fail>=5) ExtensionEngine.setProvidersEnabledByUrl(id,false)
-        logs.add(0,Diagnostic(System.currentTimeMillis(),id,if(ok)"SUCCESS" else "ERROR",if(ok)"OK ${latency ?: 0}ms" else sanitize(reason)))
-        while(logs.size>100)logs.removeAt(logs.lastIndex)
+        if(diagnosticsEnabled) {
+            logs.add(0,Diagnostic(System.currentTimeMillis(),id,if(ok)"SUCCESS" else "ERROR",if(ok)"OK ${latency ?: 0}ms" else sanitize(reason)))
+            while(logs.size>100)logs.removeAt(logs.lastIndex)
+        }
     }
     private fun sanitize(s:String)=s.replace(Regex("https?://\\S+"),"[URL]").replace(Regex("(?i)(token|api[_-]?key|authorization)=?[^&\\s]+"),"$1=[REDACTED]").take(220)
 
