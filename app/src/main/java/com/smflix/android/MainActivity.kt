@@ -235,21 +235,24 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     var searchLanguage by remember { mutableStateOf("All languages") }
     val context = LocalContext.current
     val settings = context.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE)
+    var remoteCatalogue by remember(category) { mutableStateOf<List<Film>?>(null) }
+    LaunchedEffect(category) { remoteCatalogue = loadHomeCatalogue(context, category) }
+    val catalogue = remoteCatalogue.orEmpty()
     val ratingEnabled = settings.getBoolean("rating_filter_enabled", false)
     val ratingMaximum = settings.getString("maximum_content_rating", "PG-13") ?: "PG-13"
     val recommendationsEnabled = settings.getBoolean("personal_recommendations", true)
     val useWatchlistSignals = settings.getBoolean("watchlist_recommendations", true)
-    val visibleFilms = films.filter { (!hideWatched || watchedTitles.none { watchedTitle -> normalizedTitleKey(watchedTitle) == normalizedTitleKey(it.title) }) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
+    val visibleFilms = catalogue.filter { (!hideWatched || watchedTitles.none { watchedTitle -> normalizedTitleKey(watchedTitle) == normalizedTitleKey(it.title) }) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
     val recommendations = if (recommendationsEnabled) RecommendationEngine.recommend(
         catalogue = visibleFilms,
-        signalCatalogue = films,
+        signalCatalogue = catalogue,
         watchlist = saved,
         watchedTitles = watchedTitles,
         recentSearches = recentSearches,
         useWatchlistSignals = useWatchlistSignals
     ) else emptyList()
     val base = when (category) {
-        "Anime" -> films.filter { it.type.startsWith("ANIME") }
+        "Anime" -> catalogue.filter { it.type.startsWith("ANIME") }
         else -> visibleFilms.filter { !it.type.startsWith("ANIME") }
     }
     val sectionFilms = base
@@ -365,7 +368,9 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 }
             }
         }
-        if (homeMode == "Discover" && query.isBlank()) item { HeroBanner(sectionFilms, hero, setHero) { sectionFilms.getOrNull(hero % sectionFilms.size)?.let(openFilm) } }
+        if (remoteCatalogue == null && query.isBlank()) item { EmptyState("Loading catalogue", "Fetching real titles and posters from connected sources…", fg) }
+        if (remoteCatalogue != null && catalogue.isEmpty() && query.isBlank()) item { EmptyState("Catalogue unavailable", if (category == "Anime") "AniList could not be reached. Check your internet connection." else "Connect and save a TMDB credential in Extensions & APIs to load real movie and series posters.", fg) }
+        if (homeMode == "Discover" && query.isBlank() && sectionFilms.isNotEmpty()) item { HeroBanner(sectionFilms, hero, setHero) { sectionFilms.getOrNull(hero % sectionFilms.size)?.let(openFilm) } }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(CircleShape).background(Panel).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Discover", "Explore").forEach { mode ->
