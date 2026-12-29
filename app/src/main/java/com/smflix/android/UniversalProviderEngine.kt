@@ -94,7 +94,7 @@ object UniversalProviderEngine {
             return Detection(Kind.PLAYLIST,elapsed,parsePlaylist(body,url).size,body.take(12000),"M3U playlist",setOf("Streams"),emptyList())
         val json=if(body.trimStart().startsWith("[")) JSONObject().put("plugins",JSONArray(body)) else JSONObject(body)
         val kind=when {
-            json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")) -> Kind.MANIFEST
+            ExtensionEngine.isManifestPayload(url,json) -> Kind.MANIFEST
             json.has("plugins")||json.has("providers")||json.has("addons")||json.has("extensions")||json.has("items")&&json.opt("items") is JSONArray -> Kind.REPOSITORY
             else -> Kind.REST_JSON
         }
@@ -102,6 +102,7 @@ object UniversalProviderEngine {
         if(kind==Kind.MANIFEST) {
             val a=json.optJSONArray("resources")?:JSONArray()
             for(i in 0 until a.length()) { val x=a.opt(i); val n=if(x is JSONObject)x.optString("name") else x.toString(); when(n.lowercase()){"catalog"->caps.add("Catalogs");"meta"->caps.add("Metadata");"stream"->caps.add("Streams");"subtitles"->caps.add("Subtitles")} }
+            if((json.optJSONArray("catalogs")?.length()?:0)>0) caps.add("Catalogs")
         } else if(kind==Kind.REST_JSON) caps.add("Metadata")
         val samples=json.optJSONArray("metas")?:json.optJSONArray("items")?:json.optJSONArray("plugins")?:json.optJSONArray("providers")
         val count=samples?.length()?:if(json.has("title")||json.has("name"))1 else 0
