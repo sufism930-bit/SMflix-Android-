@@ -227,6 +227,20 @@ class HybridMediaProviderTest {
         assertEquals(0, ExtensionEngine.compareVersions("unknown", "UNKNOWN"))
     }
 
+    @Test fun acceptedStreamCandidateIsRecordedWithoutChangingHealthCounters() {
+        UniversalProviderEngine.clearDiagnostics()
+        val before = UniversalProviderEngine.health("accepted-candidate-test")
+        UniversalProviderEngine.recordAttempt(
+            "accepted-candidate-test", true, 24L, "Stream candidate accepted"
+        )
+        val after = UniversalProviderEngine.health("accepted-candidate-test")
+        val diagnostic = UniversalProviderEngine.diagnostics().first()
+        assertEquals(before, after)
+        assertEquals("accepted-candidate-test", diagnostic.provider)
+        assertEquals("SUCCESS", diagnostic.level)
+        assertTrue(diagnostic.reason.contains("24ms"))
+    }
+
     @Test fun streamCandidateDiagnosticsCaptureHttpStatusWithoutChangingHealthCounters() {
         UniversalProviderEngine.clearDiagnostics()
         val before = UniversalProviderEngine.health("candidate-diagnostic-test")
