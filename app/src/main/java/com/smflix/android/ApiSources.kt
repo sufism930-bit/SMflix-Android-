@@ -11,6 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +99,9 @@ private object ApiCredentialVault {
             .remove("provider_${provider}")
             .apply()
         if (provider == "tmdb") context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove("tmdb_token_encrypted").apply()
+            .remove("provider_tmdb_v3").remove("provider_tmdb_v4").remove("tmdb_token_encrypted").apply()
+        if (provider == "tmdb") context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("provider_tmdb").apply()
     }
 
     fun enabled(context: Context, provider: String): Boolean =
@@ -169,17 +175,21 @@ private suspend fun verifyProvider(context: Context, provider: ApiProvider, cred
     }
 
 
-private suspend fun verifyTmdbCredential(kind: String, credential: String): String = withContext(Dispatchers.IO) {
+private suspend fun verifyTmdbCredential(credential: String): String = withContext(Dispatchers.IO) {
+    val encoded = URLEncoder.encode(credential, "UTF-8")
     try {
-        val url = if (kind == "v3") "https://api.themoviedb.org/3/configuration?api_key=" + URLEncoder.encode(credential, "UTF-8") else "https://api.themoviedb.org/3/configuration"
-        val headers = if (kind == "v4") mapOf("Authorization" to "Bearer $credential") else emptyMap()
-        requestApi(url, headers = headers)
-        if (kind == "v3") "Connected • TMDB API Key (v3) verified" else "Connected • TMDB Read Access Token (v4) verified"
-    } catch (e: Exception) {
-        when {
-            e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true -> "Invalid credential • check this TMDB key"
-            e.message?.contains("HTTP 429") == true -> "TMDB rate limit reached • try again later"
-            else -> "Connection failed • check internet or TMDB status"
+        requestApi("https://api.themoviedb.org/3/configuration", headers = mapOf("Authorization" to "Bearer $credential"))
+        "Connected • TMDB credential verified (v4)"
+    } catch (_: Exception) {
+        try {
+            requestApi("https://api.themoviedb.org/3/configuration?api_key=$encoded")
+            "Connected • TMDB credential verified (v3)"
+        } catch (e: Exception) {
+            when {
+                e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true -> "Invalid credential • check your TMDB key"
+                e.message?.contains("HTTP 429") == true -> "TMDB rate limit reached • try again later"
+                else -> "Connection failed • check internet or TMDB status"
+            }
         }
     }
 }
@@ -188,61 +198,73 @@ private suspend fun verifyTmdbCredential(kind: String, credential: String): Stri
 private fun TmdbCredentialCard(fg: Color) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentials = listOf("v3" to "API Key (v3)", "v4" to "API Read Access Token (v4)")
+    var value by remember { mutableStateOf(
+        ApiCredentialVault.read(context, "tmdb").orEmpty()
+            .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
+            .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
+    ) }
+    var status by remember { mutableStateOf(if (value.isBlank()) "Not configured" else "Saved • not verified") }
+    var busy by remember { mutableStateOf(false) }
+    var showKey by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(13.dp)) {
         Text("TMDB", color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text("Dono keys alag-alag add, save aur verify kar sakte ho.", color = Muted, fontSize = 10.sp)
-        credentials.forEach { (kind, label) ->
-            var value by remember(kind) { mutableStateOf(ApiCredentialVault.read(context, "tmdb_$kind").orEmpty()) }
-            var status by remember(kind) { mutableStateOf(if (value.isBlank()) "Not configured" else "Saved • not verified") }
-            var busy by remember(kind) { mutableStateOf(false) }
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it; status = "Unsaved changes" },
-                modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
-                singleLine = true,
-                label = { Text(label) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rose, focusedLabelColor = Rose, cursorColor = Rose)
-            )
-            Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = {
-                    if (value.isBlank()) status = "Enter this credential first"
-                    else try {
-                        ApiCredentialVault.save(context, "tmdb_$kind", value.trim())
-                        status = "Saved securely on this device"
-                    } catch (_: Exception) { status = "Secure save failed" }
-                }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
-                    Text("Save", fontSize = 10.sp)
+        Text("Ek hi field mein API Key (v3) ya Read Access Token (v4) paste karo. App automatically detect karega.", color = Muted, fontSize = 10.sp)
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it; status = "Unsaved changes" },
+            modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
+            singleLine = true,
+            label = { Text("TMDB API Key / Read Access Token") },
+            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { showKey = !showKey }) {
+                    Icon(
+                        imageVector = if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (showKey) "Hide API key" else "Show API key",
+                        tint = Rose
+                    )
                 }
-                OutlinedButton(onClick = {
-                    if (value.isBlank()) status = "Enter this credential first"
-                    else {
-                        busy = true
-                        status = "Verifying…"
-                        scope.launch {
-                            val result = verifyTmdbCredential(kind, value.trim())
-                            busy = false
-                            status = result
-                            if (result.startsWith("Connected")) try {
-                                ApiCredentialVault.save(context, "tmdb_$kind", value.trim())
-                            } catch (_: Exception) { status = "Verified, but secure save failed" }
-                        }
-                    }
-                }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                    if (busy) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
-                    else Text("Verify", fontSize = 10.sp)
-                }
-                TextButton(onClick = {
-                    ApiCredentialVault.clear(context, "tmdb_$kind")
-                    value = ""
-                    status = "Credential removed"
-                }) { Text("Remove", color = Rose, fontSize = 10.sp) }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rose, focusedLabelColor = Rose, cursorColor = Rose)
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                if (value.isBlank()) status = "Enter your TMDB credential first"
+                else try {
+                    ApiCredentialVault.save(context, "tmdb", value.trim())
+                    status = "Saved securely on this device"
+                } catch (_: Exception) { status = "Secure save failed" }
+            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
+                Text("Save", fontSize = 10.sp)
             }
-            Text(status, color = if (status.startsWith("Connected") || status.startsWith("Saved")) Rose else Muted, fontSize = 10.sp)
+            OutlinedButton(onClick = {
+                if (value.isBlank()) status = "Enter your TMDB credential first"
+                else {
+                    busy = true
+                    status = "Verifying…"
+                    scope.launch {
+                        val result = verifyTmdbCredential(value.trim())
+                        busy = false
+                        status = result
+                        if (result.startsWith("Connected")) try {
+                            ApiCredentialVault.save(context, "tmdb", value.trim())
+                        } catch (_: Exception) { status = "Verified, but secure save failed" }
+                    }
+                }
+            }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                if (busy) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
+                else Text("Verify", fontSize = 10.sp)
+            }
+            TextButton(onClick = {
+                ApiCredentialVault.clear(context, "tmdb")
+                ApiCredentialVault.clear(context, "tmdb_v3")
+                ApiCredentialVault.clear(context, "tmdb_v4")
+                value = ""
+                status = "Credential removed"
+            }) { Text("Remove", color = Rose, fontSize = 10.sp) }
         }
-        Text("Search v4 token ko priority dega; v4 unavailable/rejected hone par saved v3 key fallback hogi.", color = Muted, fontSize = 9.sp)
+        Text(status, color = if (status.startsWith("Connected") || status.startsWith("Saved")) Rose else Muted, fontSize = 10.sp)
     }
 }
 
@@ -260,6 +282,7 @@ fun ApiManagerSection(fg: Color) {
                 mutableStateOf(if (provider.needsKey && credential.isBlank()) "Not configured" else if (provider.needsKey) "Saved • not verified" else "Ready to verify")
             }
             var busy by remember(provider.id) { mutableStateOf(false) }
+            var showCredential by remember(provider.id) { mutableStateOf(false) }
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -278,7 +301,16 @@ fun ApiManagerSection(fg: Color) {
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         singleLine = true,
                         label = { Text(provider.hint) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showCredential) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showCredential = !showCredential }) {
+                                Icon(
+                                    imageVector = if (showCredential) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showCredential) "Hide API key" else "Show API key",
+                                    tint = Rose
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Rose, focusedLabelColor = Rose, cursorColor = Rose)
                     )
@@ -335,18 +367,14 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
         if (title.isBlank()) return
         results.add(Film(title, type, year.ifBlank { "—" }, Color(0xFF394052), description.ifBlank { "Catalogue information from connected provider." }))
     }
-    val tmdbV4 = ApiCredentialVault.read(context, "tmdb_v4").orEmpty()
-    val tmdbV3 = ApiCredentialVault.read(context, "tmdb_v3").orEmpty()
+    val tmdbCredential = ApiCredentialVault.read(context, "tmdb").orEmpty()
+        .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
+        .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
     val tmdbUrl = "https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false"
-    val tmdbJson = when {
-        tmdbV4.isNotBlank() -> try {
-            requestApi(tmdbUrl, headers = mapOf("Authorization" to "Bearer $tmdbV4"))
-        } catch (_: Exception) {
-            if (tmdbV3.isNotBlank()) requestApi(tmdbUrl + "&api_key=" + URLEncoder.encode(tmdbV3, "UTF-8"))
-            else throw IllegalStateException("TMDB v4 credential rejected")
-        }
-        tmdbV3.isNotBlank() -> requestApi(tmdbUrl + "&api_key=" + URLEncoder.encode(tmdbV3, "UTF-8"))
-        else -> null
+    val tmdbJson = if (tmdbCredential.isBlank()) null else try {
+        requestApi(tmdbUrl, headers = mapOf("Authorization" to "Bearer $tmdbCredential"))
+    } catch (_: Exception) {
+        requestApi(tmdbUrl + "&api_key=" + URLEncoder.encode(tmdbCredential, "UTF-8"))
     }
     if (tmdbJson != null) {
         val root = JSONObject(tmdbJson)
