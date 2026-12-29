@@ -100,7 +100,7 @@ private fun SMflixApp(appVersion: String) {
     val reduceMotion = settingsPrefs.getBoolean("reduce_animations", false)
     val highContrast = settingsPrefs.getString("accessibility_contrast", "Standard") == "High contrast"
     var tab by remember { mutableStateOf("Home") }
-    var category by remember { mutableStateOf("For You") }
+    var category by remember { mutableStateOf("Cinema") }
     var homeMode by remember { mutableStateOf("Discover") }
     var selected by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
@@ -163,12 +163,12 @@ private fun SMflixApp(appVersion: String) {
     val bg = if (highContrast) { if (dark) Color.Black else Color.White } else if (dark) Ink else Color(0xFFF4F1F3)
     val fg = if (highContrast) { if (dark) Color.White else Color.Black } else if (dark) Color.White else Color(0xFF171318)
 
-    BackHandler(selected != null || collection != null || tab != "Home" || category != "For You") {
+    BackHandler(selected != null || collection != null || tab != "Home" || category != "Cinema") {
         when {
             selected != null -> selected = null
             collection != null -> collection = null
             tab != "Home" -> tab = "Home"
-            else -> category = "For You"
+            else -> category = "Cinema"
         }
     }
     LaunchedEffect(autoplay, hero, tab, selected, collection) {
@@ -205,7 +205,7 @@ private fun SMflixApp(appVersion: String) {
                                 { selected = it }, { collection = it }, toggleSaved, saved.toList(), recentSearches.toList(), recordSearch, clearRecentSearches, watched.toSet(), hideWatched)
                         }
                     }
-                    if (selected == null && collection == null) BottomNavigation(tab, fg) { tab = it; category = "For You" }
+                    if (selected == null && collection == null) BottomNavigation(tab, fg) { tab = it; category = "Cinema" }
                 }
             }
         }
@@ -224,7 +224,7 @@ private fun ratingAllowed(rating: String, maximum: String): Boolean {
 private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeMode: String, setHomeMode: (String) -> Unit, query: String, setQuery: (String) -> Unit,
                        hero: Int, setHero: (Int) -> Unit, openFilm: (Film) -> Unit, openCollection: (String) -> Unit,
                        toggleSave: (Film) -> Unit, saved: List<Film>, recentSearches: List<String>, onSearchSubmit: (String) -> Unit, clearRecentSearches: () -> Unit, watchedTitles: Set<String>, hideWatched: Boolean) {
-    val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
+    val categories = listOf("Cinema", "Anime")
     var searchType by remember { mutableStateOf("All") }
     var searchYear by remember { mutableStateOf("All years") }
     var searchLanguage by remember { mutableStateOf("All languages") }
@@ -244,10 +244,8 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
         useWatchlistSignals = useWatchlistSignals
     ) else emptyList()
     val base = when (category) {
-        "Movies" -> films.filter { it.type.startsWith("MOVIE") }
-        "Series" -> films.filter { it.type.startsWith("SERIES") }
         "Anime" -> films.filter { it.type.startsWith("ANIME") }
-        else -> visibleFilms
+        else -> visibleFilms.filter { !it.type.startsWith("ANIME") }
     }
     val sectionFilms = base
     val searchMatches = if (query.isBlank()) base else visibleFilms.filter {
@@ -372,17 +370,29 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 }
             }
         }
-        if (homeMode == "Discover" && query.isBlank() && category == "For You") item { HeroBanner(hero, setHero) { openFilm(films[hero % 3]) } }
+        if (homeMode == "Discover" && query.isBlank()) item { HeroBanner(sectionFilms, hero, setHero) { sectionFilms.getOrNull(hero % sectionFilms.size)?.let(openFilm) } }
         if (homeMode == "Explore") {
-            item { SectionHeader("Explore by year", "ANIME SERIES", fg) }
+            item { SectionHeader("Smart Collections", "CURATED", fg) }
+            items(listOf("Top Rated", "Recently Added", "Movies", "Series", "Anime"), key = { it }) { name ->
+                FolderRow(name, "Browse titles", fg) { openCollection(name) }
+            }
+            item { SectionHeader("Genres", "BROWSE", fg) }
             item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    items(listOf("2026", "2025", "2024", "2023"), key = { it }) { year -> FolderTile(year, "Anime series", fg) { openCollection("$year Anime") } }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Sci-Fi", "Thriller", "Romance").forEach { genre ->
+                        FolderTile(genre, "Genre", fg) { openCollection(genre) }
+                    }
                 }
             }
-            item { SectionHeader("Explore Universes", "9 COLLECTIONS", fg) }
+            item { SectionHeader("Years", "BROWSE", fg) }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    (2026 downTo 1980).forEach { year -> FolderTile(year.toString(), if (category == "Anime") "Anime series" else "Titles", fg) { openCollection(if (category == "Anime") "$year Anime" else year.toString()) } }
+                }
+            }
+            item { SectionHeader("Universes", "COLLECTIONS", fg) }
             items(universes, key = { it }) { name -> FolderRow(name, "Films • Series • Related titles", fg) { openCollection(name) } }
-            item { SectionHeader("Browse titles", "ALL CATEGORIES", fg) }
+            item { SectionHeader("All Titles", "BROWSE", fg) }
             if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
             else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
         } else if (category == "Universes") {
@@ -399,30 +409,14 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 item { SectionHeader("Continue Watching", "VIEW ALL", fg) }
                 if (filtered.isEmpty()) item { EmptyState("No titles found", "Try another title, genre or year.", fg) }
                 else item { FilmRow(filtered, fg, openFilm, toggleSave, saved) }
-                item { SectionHeader("Trending Now", "EXPLORE", fg) }
-                item { FilmRow(visibleFilms.reversed(), fg, openFilm, toggleSave, saved) }
-                if (category == "For You" && recommendations.isNotEmpty()) {
-                    item { SectionHeader("Picked for You", "BASED ON THIS PROFILE'S ACTIVITY", fg) }
-                    item { FilmRow(recommendations, fg, openFilm, toggleSave, saved) }
+                if (sectionFilms.isNotEmpty()) {
+                    item { SectionHeader("Trending Now", "EXPLORE", fg) }
+                    item { FilmRow(sectionFilms, fg, openFilm, toggleSave, saved) }
+                    item { SectionHeader("Fresh Releases", "SEE ALL", fg) }
+                    item { FilmRow(sectionFilms.sortedByDescending { it.year.toIntOrNull() ?: 0 }, fg, openFilm, toggleSave, saved) }
+                } else {
+                    item { EmptyState("No titles found", "Try another section or search.", fg) }
                 }
-                if (category == "For You" || category == "Anime") {
-                    item { SectionHeader("New & Popular Anime", "SEE ALL", fg) }
-                    item { FilmRow(visibleFilms.filter { it.type.contains("ANIME") }, fg, openFilm, toggleSave, saved) }
-                    item { SectionHeader("Currently Airing", "ANIME", fg) }
-                    item { FilmRow(films.filter { it.type.contains("ANIME") }.reversed(), fg, openFilm, toggleSave, saved) }
-                }
-                if (category == "For You" || category == "Movies") {
-                    item { SectionHeader("New Releases • 2026", "MOVIES", fg) }
-                    item { FilmRow(visibleFilms.filter { it.year == "2026" }, fg, openFilm, toggleSave, saved) }
-                }
-                if (category == "For You" || category == "Series") {
-                    item { SectionHeader("Popular Series", "SERIES", fg) }
-                    item { FilmRow(visibleFilms.filter { it.type.contains("SERIES") }, fg, openFilm, toggleSave, saved) }
-                }
-                item { SectionHeader("Explore Universes", "COLLECTIONS", fg) }
-                item { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    universes.take(5).forEach { FolderTile(it, "Collection", fg) { openCollection(it) } }
-                } }
             } else {
                 item { ApiSearchPanel(query, searchType, searchYear, searchLanguage, fg, openFilm) }
             }
@@ -431,27 +425,27 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
 }
 
 @Composable
-private fun HeroBanner(index: Int, setIndex: (Int) -> Unit, onPlay: () -> Unit) {
-    val names = listOf("THE LAST HORIZON", "CRIMSON PROTOCOL", "NEON RONIN")
-    val tones = listOf(Color(0xFF452039), Color(0xFF702D42), Color(0xFF254A59))
+private fun HeroBanner(items: List<Film>, index: Int, setIndex: (Int) -> Unit, onPlay: () -> Unit) {
+    if (items.isEmpty()) return
+    val film = items[index % items.size]
     Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(330.dp).clip(RoundedCornerShape(24.dp))
-        .background(Brush.linearGradient(listOf(tones[index % 3], Color(0xFF171725), Ink)))) {
+        .background(Brush.linearGradient(listOf(film.tint, Panel, Ink)))) {
+        FilmArtwork(film, Modifier.fillMaxSize(), 24)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.08f), Color.Transparent, Ink.copy(.96f)))))
         Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-            Text("SMFLIX ORIGINAL", color = Rose, fontSize = 9.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-            Text(names[index % 3], color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 6.dp))
-            Text("Discover your next obsession.", color = Color.White.copy(.72f), fontSize = 11.sp)
+            Text(film.type, color = Rose, fontSize = 9.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+            Text(film.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
+            Text("${film.year} • Discover your next title", color = Color.White.copy(.72f), fontSize = 11.sp)
             Row(Modifier.padding(top = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clip(CircleShape).background(Rose).clickable { onPlay() }.padding(horizontal = 17.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.PlayArrow, null, tint = Ink)
                     Text("  Explore title", color = Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 }
                 Spacer(Modifier.width(10.dp))
-                Icon(Icons.Default.SkipNext, "Next feature", tint = Color.White, modifier = Modifier.clip(CircleShape).background(Color.White.copy(.13f)).clickable { setIndex((index + 1) % 3) }.padding(10.dp))
+                Icon(Icons.Default.SkipNext, "Next feature", tint = Color.White, modifier = Modifier.clip(CircleShape).background(Color.White.copy(.13f)).clickable { setIndex((index + 1) % items.size) }.padding(10.dp))
             }
             Row(Modifier.padding(top = 15.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(3) { i -> Box(Modifier.width(if (i == index % 3) 27.dp else 6.dp).height(5.dp).clip(CircleShape)
-                    .background(if (i == index % 3) Rose else Color.White.copy(.35f)).clickable { setIndex(i) }) }
+                repeat(items.size.coerceAtMost(6)) { i -> Box(Modifier.width(if (i == index % items.size) 27.dp else 6.dp).height(5.dp).clip(CircleShape).background(if (i == index % items.size) Rose else Color.White.copy(.35f)).clickable { setIndex(i) }) }
             }
         }
     }
