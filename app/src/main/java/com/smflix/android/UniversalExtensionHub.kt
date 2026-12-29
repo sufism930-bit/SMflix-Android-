@@ -102,7 +102,8 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             ExtensionEngine.refreshRepository(sourceUrl) else ExtensionEngine.install(sourceUrl)
                         val active=ExtensionEngine.state().providers.filter{(it.url==sourceUrl||it.repositoryUrl==sourceUrl)&&it.format==ExtensionEngine.Format.MANIFEST}
                         if(active.isNotEmpty()) ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
-                        else if(installed.isEmpty()) error("No provider entries were installed from this source")
+                        else error(if(installed.isEmpty())"No provider entries were installed from this source"
+                            else "Source indexed, but it contains no supported declarative manifest providers; executable packages remain quarantined.")
                     }.onFailure{ExtensionEngine.recordFailure(sourceUrl,it)}
                 }
             }
