@@ -256,6 +256,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         var lastFailure: Exception? = null
                         var playable: ExtensionEngine.StreamSource? = null
                         for (normalized in candidates) {
+                            val probeStarted = System.nanoTime()
                             try {
                                 val safeUrl = normalized.validatedUrl()
                                 val streamType = when (normalized.mimeType) {
@@ -292,6 +293,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                                 playable = candidate
                                 break
                             } catch (failure: Exception) {
+                                val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
+                                val failureMessage = failure.message ?: failure.javaClass.simpleName
+                                val httpCode = Regex("""HTTP\\s+(\\d{3})""", RegexOption.IGNORE_CASE)
+                                    .find(failureMessage)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                UniversalProviderEngine.recordAttempt(
+                                    provider.providerId, false, probeElapsed, failureMessage, httpCode
+                                )
                                 lastFailure = failure
                             }
                         }
