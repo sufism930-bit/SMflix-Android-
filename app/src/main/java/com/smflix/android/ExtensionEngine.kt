@@ -292,7 +292,7 @@ object ExtensionEngine {
                 val text=BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use{r->val out=StringBuilder();val buf=CharArray(4096);var count=0
                     while(true){val n=r.read(buf);if(n<0)break;count+=n;require(count<=MAX_BYTES){"Provider response exceeds 2MB"};out.append(buf,0,n)};out.toString()}
                 if(code !in 200..299)throw IllegalStateException("HTTP "+code)
-                return JSONObject(text)
+                return if(text.trimStart().startsWith("[")) JSONObject().put("plugins",JSONArray(text)) else JSONObject(text)
             }finally{c.disconnect()}
         }
         throw IllegalStateException("Provider redirect did not resolve")
