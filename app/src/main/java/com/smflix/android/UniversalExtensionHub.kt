@@ -179,7 +179,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                             .onFailure{UniversalProviderEngine.record(sourceUrl,false,null,it.message?: "Test All failed")}
                                     }
                                 }
-                                ExtensionRestRuntime.configs(context).forEach { cfg ->
+                                ExtensionRestRuntime.configs(context,profile).forEach { cfg ->
                                     val result=runCatching{ExtensionRestRuntime.test(context,cfg,profile)}
                                     UniversalProviderEngine.record("rest:${cfg.id}",result.isSuccess,null,result.exceptionOrNull()?.message?: "")
                                 }
@@ -279,10 +279,10 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{
                                     ExtensionRestRuntime.save(context,cfg,restSecret,profile)
-                                    ExtensionRestRuntime.test(context,cfg)
+                                    ExtensionRestRuntime.test(context,cfg,profile)
                                 }}
                                 restMessage=result.getOrElse{"Test failed • ${it.message}"}
-                                restConfigs=ExtensionRestRuntime.configs(context);restBusy=false;refreshTick++
+                                restConfigs=ExtensionRestRuntime.configs(context,profile);restBusy=false;refreshTick++
                             }
                         },modifier=Modifier.weight(1f)){Text(if(restBusy)"Testing…" else "Save & Test")}
                         OutlinedButton(onClick={restName="";restBase="";restSecret="";restMessage=null},modifier=Modifier.weight(1f)){Text("Clear")}
@@ -294,13 +294,17 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 Text(cfg.name,color=fg,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
                                 Text(cfg.baseUrl,color=Color.LightGray,fontSize=9.sp,maxLines=1)
                             }
+                            Switch(cfg.enabled,onCheckedChange={enabled->
+                                ExtensionRestRuntime.save(context,cfg.copy(enabled=enabled),"",profile)
+                                restConfigs=ExtensionRestRuntime.configs(context,profile)
+                            })
                             TextButton(onClick={
                                 scope.launch {
                                     val result=withContext(Dispatchers.IO){runCatching{ExtensionRestRuntime.getCatalog(context,cfg,profile=profile).take(5)}}
                                     restMessage=result.fold({"Loaded ${it.size} normalized item(s)"},{"Catalog failed • ${it.message}"})
                                 }
                             }){Text("Preview")}
-                            TextButton(onClick={ExtensionRestRuntime.remove(context,cfg.id,profile);restConfigs=ExtensionRestRuntime.configs(context)}){Text("Remove",color=HubCoral)}
+                            TextButton(onClick={ExtensionRestRuntime.remove(context,cfg.id,profile);restConfigs=ExtensionRestRuntime.configs(context,profile)}){Text("Remove",color=HubCoral)}
                         }
                     }
                 }
