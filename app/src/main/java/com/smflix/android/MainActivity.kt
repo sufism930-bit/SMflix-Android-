@@ -249,6 +249,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
         "Anime" -> films.filter { it.type.startsWith("ANIME") }
         else -> visibleFilms
     }
+    val sectionFilms = base
     val searchMatches = if (query.isBlank()) base else visibleFilms.filter {
         it.title.contains(query, true) || it.type.contains(query, true) || it.year.contains(query)
     }
