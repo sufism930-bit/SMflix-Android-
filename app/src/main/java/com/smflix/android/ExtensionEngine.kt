@@ -43,6 +43,7 @@ object ExtensionEngine {
     private val apis= mutableListOf(ApiSlot("tmdb","TMDB"),ApiSlot("omdb","OMDb"),ApiSlot("mdblist","MDBList"),
         ApiSlot("trakt","Trakt"),ApiSlot("anilist","AniList"),ApiSlot("simkl","SIMKL"))
     private val logs=CopyOnWriteArrayList<Log>()
+    private val consecutiveFailures=mutableMapOf<String,Int>()
     @Volatile private var safeMode=false
 
     fun state()=synchronized(lock){ State(providers.sortedBy{it.priority},apis.toList(),safeMode,logs.toList(),repositories.toList()) }
@@ -80,7 +81,7 @@ object ExtensionEngine {
             listOf(installManifest(url,json)) else installRepository(url,json)
     }
 
-    private fun installManifest(url:String,json:JSONObject):Provider{
+    private fun installManifest(url:String,json:JSONObject,repositoryUrl:String?=null):Provider{
         val id=json.optString("id").ifBlank{"manifest_"+url.hashCode().toUInt().toString(16)}
         val resources=json.optJSONArray("resources")?:JSONArray()
         val cats=buildSet{
@@ -89,30 +90,38 @@ object ExtensionEngine {
                 when(name.lowercase()){"stream"->add(Category.STREAMS);"catalog"->add(Category.CATALOGS);"meta"->add(Category.METADATA);"subtitles"->add(Category.SUBTITLES)}
             }
         }.ifEmpty{setOf(Category.OTHER)}
-        val p=Provider(id,json.optString("name",id),json.optString("version","0.0.0"),url,Format.MANIFEST,cats,manifest=json)
+        val p=Provider(id,json.optString("name",id),json.optString("version","0.0.0"),url,Format.MANIFEST,cats,manifest=json,repositoryUrl=repositoryUrl)
         synchronized(lock){providers.removeAll{it.id==id};providers.add(p.copy(priority=providers.size))}
         log("INFO",id,"Manifest installed, version "+p.version); return p
     }
 
     private fun installRepository(url:String,json:JSONObject):List<Provider>{
-        val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:json.optJSONArray("extensions")?:JSONArray()
+        val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:json.optJSONArray("extensions")?:json.optJSONArray("items")?:JSONArray()
         val added= mutableListOf<Provider>()
         val seenIds= mutableSetOf<String>()
         for(i in 0 until list.length()){
             val entry=list.optJSONObject(i)?:continue
-            val child=entry.optString("url").ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
+            val child=entry.optString("url").ifBlank{entry.optString("manifest").ifBlank{entry.optString("file")}}.ifBlank{entry.optString("download")}
             if(child.isBlank())continue
             val resolved=URL(URL(url),child).toString()
-            validateRemoteUrl(resolved)
             val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
             seenIds.add(id)
-            val candidate=Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
-                if(resolved.endsWith(".js",true))Format.JS_QUARANTINED else Format.PACKAGE_QUARANTINED,
+            val lower=resolved.substringBefore('?').lowercase()
+            val candidate=if(lower.endsWith(".json")||lower.endsWith("manifest")){
+                val manifestJson=fetchJson(resolved)
+                if(manifestJson.has("resources")||(manifestJson.has("id")&&manifestJson.has("version")&&manifestJson.has("types"))){
+                    val installed=installManifest(resolved,manifestJson,url)
+                    installed.copy(id=id.ifBlank{installed.id},name=entry.optString("name").ifBlank{installed.name},
+                        version=entry.optString("version").ifBlank{installed.version},repositoryUrl=url,repoEntry=entry)
+                }else Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
+                    Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
+            }else Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
+                if(lower.endsWith(".js")||lower.endsWith(".mjs"))Format.JS_QUARANTINED else Format.PACKAGE_QUARANTINED,
                 setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
             synchronized(lock){
-                val old=providers.firstOrNull{it.id==id}
+                val old=providers.firstOrNull{it.id==candidate.id}
                 if(old==null||compareVersions(candidate.version,old.version)>=0){
-                    providers.removeAll{it.id==id};providers.add(candidate.copy(priority=providers.size))
+                    providers.removeAll{it.id==candidate.id};providers.add(candidate.copy(priority=providers.size))
                 }
             }
             added.add(candidate)
@@ -314,7 +323,19 @@ object ExtensionEngine {
         return StreamSource(o.optString("name").ifBlank{provider},o.optString("title").ifBlank{provider},url,
             o.optString("quality").ifBlank{null},if(url.substringBefore('?').endsWith(".m3u8",true))"HLS" else "MP4",headers,subtitles)
     }
-    private fun setHealth(id:String,health:Health,latency:Long?)=synchronized(lock){val i=providers.indexOfFirst{it.id==id};if(i>=0)providers[i]=providers[i].copy(health=health,latencyMs=latency)}
+    private fun setHealth(id:String,health:Health,latency:Long?)=synchronized(lock){
+        val i=providers.indexOfFirst{it.id==id}
+        if(i>=0){
+            val failures=if(health==Health.OFFLINE) (consecutiveFailures[id]?:0)+1 else 0
+            consecutiveFailures[id]=failures
+            providers[i]=providers[i].copy(
+                enabled=if(failures>=5)false else providers[i].enabled,
+                health=if(failures>=5)Health.PAUSED else health,
+                latencyMs=latency
+            )
+            if(failures>=5) log("WARN",id,"Provider auto-paused after 5 consecutive failures")
+        }
+    }
     private fun compareVersions(a:String,b:String):Int{
         val x=a.trimStart('v').split('.').map{it.toIntOrNull()?:0};val y=b.trimStart('v').split('.').map{it.toIntOrNull()?:0}
         for(i in 0 until maxOf(x.size,y.size)){val d=(x.getOrNull(i)?:0).compareTo(y.getOrNull(i)?:0);if(d!=0)return d};return 0
