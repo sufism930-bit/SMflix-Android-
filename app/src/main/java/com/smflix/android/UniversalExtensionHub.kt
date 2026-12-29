@@ -270,11 +270,13 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         TextButton(onClick={selected=item}){Text("View")}
                         TextButton(enabled=provider!=null,onClick={
                             scope.launch {
+                                val before=linkedProviders.maxByOrNull{it.version}?.version?:"—"
                                 val result=withContext(Dispatchers.IO){runCatching{
                                     if(linkedProviders.any{it.repositoryUrl==sourceUrl}) ExtensionEngine.refreshRepository(sourceUrl)
                                     else ExtensionEngine.install(sourceUrl)
                                 }}
-                                Toast.makeText(context,if(result.isSuccess)"Source refreshed" else "Refresh failed: ${result.exceptionOrNull()?.message}",Toast.LENGTH_LONG).show()
+                                val after=ExtensionEngine.state().providers.filter{it.url==sourceUrl||it.repositoryUrl==sourceUrl}.maxByOrNull{it.version}?.version?:"—"
+                                Toast.makeText(context,if(result.isSuccess)"Refreshed • v$before → v$after" else "Refresh failed: ${result.exceptionOrNull()?.message}",Toast.LENGTH_LONG).show()
                                 refresh()
                             }
                         }){Text("Refresh")}
