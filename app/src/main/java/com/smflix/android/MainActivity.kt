@@ -153,13 +153,25 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                        hero: Int, setHero: (Int) -> Unit, openFilm: (Film) -> Unit, openCollection: (String) -> Unit,
                        toggleSave: (Film) -> Unit, saved: List<Film>) {
     val categories = listOf("For You", "Movies", "Series", "Anime", "Universes")
+    var searchType by remember { mutableStateOf("All") }
+    var searchYear by remember { mutableStateOf("All years") }
     val base = when (category) {
         "Movies" -> films.filter { it.type.startsWith("MOVIE") }
         "Series" -> films.filter { it.type.startsWith("SERIES") }
         "Anime" -> films.filter { it.type.startsWith("ANIME") }
         else -> films
     }
-    val filtered = if (query.isBlank()) base else films.filter { it.title.contains(query, true) || it.type.contains(query, true) || it.year.contains(query) }
+    val searchMatches = if (query.isBlank()) base else films.filter {
+        it.title.contains(query, true) || it.type.contains(query, true) || it.year.contains(query)
+    }
+    val filtered = searchMatches.filter { film ->
+        val typeMatches = searchType == "All" ||
+            (searchType == "Movies" && film.type.startsWith("MOVIE")) ||
+            (searchType == "Series" && film.type.startsWith("SERIES")) ||
+            (searchType == "Anime" && film.type.startsWith("ANIME"))
+        val yearMatches = searchYear == "All years" || film.year == searchYear
+        typeMatches && yearMatches
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -183,6 +195,32 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
                 BasicTextField(query, setQuery, Modifier.weight(1f), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontSize = 14.sp),
                     decorationBox = { inner -> if (query.isEmpty()) Text("Search movies, series, anime…", color = Muted, fontSize = 14.sp); inner() })
                 if (query.isNotEmpty()) Icon(Icons.Default.Close, "Clear", tint = Muted, modifier = Modifier.clickable { setQuery("") })
+            }
+        }
+        if (query.isNotBlank()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Text("TYPE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(start = 20.dp, bottom = 8.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("All", "Movies", "Series", "Anime"), key = { it }) { type ->
+                            Box(Modifier.clip(CircleShape).background(if (searchType == type) Rose else Panel)
+                                .clickable { searchType = type }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                Text(type, color = if (searchType == type) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Text("YEAR", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("All years") + films.map { it.year }.distinct().sortedDescending(), key = { it }) { year ->
+                            Box(Modifier.clip(CircleShape).background(if (searchYear == year) Rose else Panel)
+                                .clickable { searchYear = year }.padding(horizontal = 13.dp, vertical = 8.dp)) {
+                                Text(year, color = if (searchYear == year) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
