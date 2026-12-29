@@ -134,6 +134,27 @@ private fun requestApi(url: String, method: String = "GET", headers: Map<String,
     } finally { connection.disconnect() }
 }
 
+private fun requestKitsu(path: String): String {
+    val headers = mapOf(
+        "Accept" to "application/vnd.api+json",
+        "Content-Type" to "application/vnd.api+json",
+        "User-Agent" to "SMflix-Android"
+    )
+    var lastError: Exception? = null
+    // Kitsu's current client uses kitsu.app; retain kitsu.io as a compatible fallback.
+    for (base in listOf("https://kitsu.app/api/edge", "https://kitsu.io/api/edge")) {
+        try {
+            val response = requestApi("$base/$path", headers = headers)
+            val document = JSONObject(response)
+            if (!document.has("data")) throw IllegalStateException("Unexpected JSON:API response")
+            return response
+        } catch (e: Exception) {
+            lastError = e
+        }
+    }
+    throw IllegalStateException("Kitsu endpoints unavailable: ${lastError?.message ?: "unknown error"}")
+}
+
 private suspend fun verifyProvider(context: Context, provider: ApiProvider, credential: String): String =
     withContext(Dispatchers.IO) {
         try {
@@ -160,8 +181,9 @@ private suspend fun verifyProvider(context: Context, provider: ApiProvider, cred
                     "Connected • AniList GraphQL available"
                 }
                 "kitsu" -> {
-                    requestApi("https://kitsu.io/api/edge/anime?page%5Blimit%5D=1")
-                    "Connected • Kitsu public API available"
+                    val document = JSONObject(requestKitsu("anime?page%5Blimit%5D=1"))
+                    if (document.optJSONArray("data") != null) "Connected • Kitsu public API available"
+                    else "Kitsu replied, but its JSON:API response was unexpected"
                 }
                 else -> "Unknown provider"
             }
@@ -169,6 +191,7 @@ private suspend fun verifyProvider(context: Context, provider: ApiProvider, cred
             when {
                 e.message?.contains("HTTP 401") == true || e.message?.contains("HTTP 403") == true -> "Authentication failed • check the key"
                 e.message?.contains("HTTP 429") == true -> "Rate limit reached • try again later"
+                provider.id == "kitsu" -> "Kitsu connection failed • ${e.message ?: "check network or API availability"}"
                 else -> "Connection failed • check internet or provider status"
             }
         }
@@ -437,7 +460,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                     }
                 }
                 "kitsu" -> {
-                    val root = JSONObject(requestApi("https://kitsu.io/api/edge/anime?filter%5Btext%5D=$q&page%5Blimit%5D=10"))
+                    val root = JSONObject(requestKitsu("anime?filter%5Btext%5D=$q&page%5Blimit%5D=10"))
                     val arr = root.optJSONArray("data") ?: continue
                     for (i in 0 until arr.length()) {
                         val attrs = arr.getJSONObject(i).optJSONObject("attributes") ?: continue
