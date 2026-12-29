@@ -107,9 +107,11 @@ object ExtensionEngine {
         // Use opt(...).toString().orEmpty() instead of optString(...): Android's
         // local JVM android.jar stubs may return null from optString in unit tests.
         val hasId = json.opt("id")?.toString().orEmpty().isNotBlank()
-        val hasResources = json.optJSONArray("resources") != null
-        val hasCatalogs = json.optJSONArray("catalogs") != null
-        val hasTypes = json.optJSONArray("types") != null
+        // JSONObject.optJSONArray() can be a null-returning Android local-JVM stub.
+        // Read the raw value through opt() and verify the JSON array type instead.
+        val hasResources = json.opt("resources") is JSONArray
+        val hasCatalogs = json.opt("catalogs") is JSONArray
+        val hasTypes = json.opt("types") is JSONArray
         val hasVersion = json.opt("version")?.toString().orEmpty().isNotBlank()
         return path.endsWith("/manifest.json") ||
             (hasId && (hasResources || hasCatalogs)) ||
