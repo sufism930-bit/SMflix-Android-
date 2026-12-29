@@ -76,6 +76,9 @@ object ExtensionEngine {
         val parsed=URL(url)
         require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) extension URLs are accepted"}
         require(parsed.userInfo==null){"URLs containing embedded credentials are not accepted"}
+        require(parsed.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
+            "Do not put credentials in extension URLs; configure credentials through a secure provider setting"
+        }
         val lower=url.lowercase()
         if(lower.substringBefore('?').endsWith(".js")) return listOf(quarantine(url,Format.JS_QUARANTINED))
         if(lower.substringBefore('?').endsWith(".zip")||lower.substringBefore('?').endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
@@ -108,10 +111,16 @@ object ExtensionEngine {
             val child=entry.optString("url").ifBlank{entry.optString("manifest").ifBlank{entry.optString("file")}}.ifBlank{entry.optString("download")}
             if(child.isBlank())continue
             val resolved=URL(URL(url),child).toString()
+            val resolvedUrl=URL(resolved)
+            require(resolvedUrl.userInfo==null){"Repository package URLs cannot contain embedded credentials"}
+            require(resolvedUrl.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
+                "Repository package URLs cannot contain credential query parameters"
+            }
             val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
             seenIds.add(id)
             val lower=resolved.substringBefore('?').lowercase()
             val candidate=if(lower.endsWith(".json")||lower.endsWith("manifest")){
+                validateRemoteUrl(resolved)
                 val manifestJson=fetchJson(resolved)
                 if(manifestJson.has("resources")||(manifestJson.has("id")&&manifestJson.has("version")&&manifestJson.has("types"))){
                     val newVersion=entry.optString("version").ifBlank{manifestJson.optString("version","0.0.0")}
