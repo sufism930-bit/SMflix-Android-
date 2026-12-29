@@ -253,7 +253,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         })
                     }
                     val h=UniversalProviderEngine.health(sourceUrl)
-                    Text("${h.status} • ${h.latencyMs?.let{"${it}ms"}?:"not checked"} • ${h.ok}/${h.total} OK",color=HubCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
+                    Text("Priority #${i+1} • ${h.status} • ${h.latencyMs?.let{"${it}ms"}?:"not checked"} • ${h.ok}/${h.total} OK",color=HubCyan,fontSize=10.sp,modifier=Modifier.padding(top=5.dp))
                     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick={selected=item}){Text("View")}
                         TextButton(enabled=provider!=null,onClick={
@@ -271,6 +271,11 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             linkedProviders.forEach{ExtensionEngine.reorder(it.id,(it.priority-1).coerceAtLeast(0))}
                             persist()
                         }){Icon(Icons.Default.ArrowUpward,null);Text("Up")}
+                        TextButton(enabled=i<sources.lastIndex,onClick={
+                            sources=sources.toMutableList().also{val v=it.removeAt(i);it.add(i+1,v)}
+                            linkedProviders.forEach{ExtensionEngine.reorder(it.id,it.priority+1)}
+                            persist()
+                        }){Icon(Icons.Default.ArrowDownward,null);Text("Down")}
                         TextButton(onClick={
                             sources=sources.toMutableList().also{it.removeAt(i)};persist()
                             if(linkedProviders.any{it.repositoryUrl==sourceUrl})ExtensionEngine.removeRepository(sourceUrl)
