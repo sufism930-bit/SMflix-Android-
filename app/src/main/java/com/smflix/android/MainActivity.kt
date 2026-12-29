@@ -373,21 +373,33 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
         }
         if (homeMode == "Explore") {
             item { SectionHeader("Smart Collections", "CURATED", fg) }
-            items(listOf("Top Rated", "Recently Added", "Movies", "Series", "Anime"), key = { it }) { name ->
-                FolderRow(name, "Browse titles", fg) { openCollection(name) }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("4K Ultra HD", "Dual Audio", "Top Rated 9+", "Weekend Binge").forEach { name ->
+                        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).clickable { openCollection(name) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                            Text(name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
             item { SectionHeader("Genres", "BROWSE", fg) }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Sci-Fi", "Thriller", "Romance").forEach { genre ->
-                        FolderTile(genre, "Genre", fg) { openCollection(genre) }
+                        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).clickable { openCollection(genre) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                            Text(genre, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
             item { SectionHeader("Years", "BROWSE", fg) }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    (2026 downTo 1980).forEach { year -> FolderTile(year.toString(), if (category == "Anime") "Anime series" else "Titles", fg) { openCollection(if (category == "Anime") "$year Anime" else year.toString()) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (2026 downTo 1980).forEach { year ->
+                        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Panel).clickable { openCollection(if (category == "Anime") "$year Anime" else year.toString()) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                            Text(year.toString(), color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
             item { SectionHeader("Universes", "COLLECTIONS", fg) }
