@@ -59,9 +59,7 @@ object ExtensionRestRuntime {
         val parsed=URL(config.baseUrl)
         require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)) { "Only HTTP(S) base URLs are supported" }
         require(parsed.userInfo==null&&parsed.host.isNotBlank()) { "Invalid REST base URL" }
-        require(parsed.query.orEmpty().split("&").none { it.substringBefore("=").lowercase().matches(Regex(".*(api[_-]?key|token|auth|secret|password).*")) }) {
-            "Do not place API credentials in the URL; use the encrypted authentication field"
-        }
+        require(parsed.query.isNullOrBlank()) { "Keep query parameters in endpoint paths, not the base URL" }
         val customHeaders=runCatching { JSONObject(config.headersJson) }.getOrElse { throw IllegalArgumentException("Custom headers must be a valid JSON object") }
         customHeaders.keys().forEach { header ->
             require(!header.lowercase().matches(Regex(".*(authorization|cookie|api[_-]?key|token|secret|password).*"))) {
@@ -220,7 +218,8 @@ object ExtensionRestRuntime {
             "API_KEY_HEADER" -> if (secret.isNotBlank()) headers[config.authName.ifBlank { "X-API-Key" }] = secret
             "API_KEY_QUERY" -> if (secret.isNotBlank()) params[config.authName.ifBlank { "api_key" }] = secret
         }
-        val full = base + if (params.isEmpty()) "" else params.entries.joinToString("&", "?") {
+        val separator=if(base.contains("?")) "&" else "?"
+        val full = base + if (params.isEmpty()) "" else params.entries.joinToString("&", separator) {
             URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
         }
         val scopeKey=profile+"::"+config.id
