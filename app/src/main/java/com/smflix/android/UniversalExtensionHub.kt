@@ -59,10 +59,11 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var restStreamField by remember{mutableStateOf("url")}
     var restAuthMode by remember{mutableStateOf("NONE")}
     var restAuthName by remember{mutableStateOf("Authorization")}
+    var restHeaders by remember{mutableStateOf("{}")}
     var restSecret by remember{mutableStateOf("")}
     var restBusy by remember{mutableStateOf(false)}
     var restMessage by remember{mutableStateOf<String?>(null)}
-    var restConfigs by remember{mutableStateOf(ExtensionRestRuntime.configs(context))}
+    var restConfigs by remember{mutableStateOf(ExtensionRestRuntime.configs(context,profile))}
     var logFilter by remember{mutableStateOf("All")}
     var testingAll by remember{mutableStateOf(false)}
     var refreshTick by remember{mutableIntStateOf(0)}
@@ -74,7 +75,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
         return ExtensionRestRuntime.Config(id=id,name=restName.ifBlank{"REST provider"},baseUrl=restBase.trim(),
             catalogPath=restCatalog,searchPath=restSearch,metaPath=restMeta,streamsPath=restStreams,
             authMode=restAuthMode,authName=restAuthName,itemsPath=restItemsPath,idField=restIdField,
-            titleField=restTitleField,posterField=restPosterField,streamUrlField=restStreamField)
+            titleField=restTitleField,posterField=restPosterField,streamUrlField=restStreamField,headersJson=restHeaders)
     }
     LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri:Uri? ->
@@ -82,7 +83,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             val backup=JSONObject().put("schemaVersion",1).put("profile",profile)
                 .put("engine",ExtensionEngine.exportBackup())
                 .put("hubSources",JSONArray().apply{sources.forEach{put(it)}})
-                .put("restProviders",ExtensionRestRuntime.exportConfigs(context))
+                .put("restProviders",ExtensionRestRuntime.exportConfigs(context,profile))
             val result=withContext(Dispatchers.IO){runCatching{
                 context.contentResolver.openOutputStream(uri)?.use{it.write(backup.toString(2).toByteArray(Charsets.UTF_8))}
                     ?:error("Could not open backup destination")
@@ -102,8 +103,8 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     val imported=backup.optJSONArray("hubSources")
                     if(imported!=null) sources=(0 until imported.length()).mapNotNull{imported.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}
                     persist()
-                    backup.optJSONArray("restProviders")?.let{ExtensionRestRuntime.importConfigs(context,it)}
-                    restConfigs=ExtensionRestRuntime.configs(context);refresh()
+                    backup.optJSONArray("restProviders")?.let{ExtensionRestRuntime.importConfigs(context,it,profile)}
+                    restConfigs=ExtensionRestRuntime.configs(context,profile);refresh()
                 }.onSuccess{Toast.makeText(context,"Backup restored • secrets stay on this device",Toast.LENGTH_LONG).show()}
                     .onFailure{Toast.makeText(context,"Restore failed: ${it.message}",Toast.LENGTH_LONG).show()}
             }.onFailure{Toast.makeText(context,"Import failed: ${it.message}",Toast.LENGTH_LONG).show()}
@@ -179,7 +180,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                     }
                                 }
                                 ExtensionRestRuntime.configs(context).forEach { cfg ->
-                                    val result=runCatching{ExtensionRestRuntime.test(context,cfg)}
+                                    val result=runCatching{ExtensionRestRuntime.test(context,cfg,profile)}
                                     UniversalProviderEngine.record("rest:${cfg.id}",result.isSuccess,null,result.exceptionOrNull()?.message?: "")
                                 }
                             }
@@ -270,13 +271,14 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     }
                     OutlinedTextField(restAuthName,{restAuthName=it},label={Text("Auth header / query parameter name")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(restSecret,{restSecret=it},label={Text("API secret (encrypted on device)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(restHeaders,{restHeaders=it},label={Text("Custom headers JSON")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(enabled=restBase.isNotBlank()&&!restBusy,onClick={
                             restBusy=true;restMessage=null
                             val cfg=currentRestConfig()
                             scope.launch {
                                 val result=withContext(Dispatchers.IO){runCatching{
-                                    ExtensionRestRuntime.save(context,cfg,restSecret)
+                                    ExtensionRestRuntime.save(context,cfg,restSecret,profile)
                                     ExtensionRestRuntime.test(context,cfg)
                                 }}
                                 restMessage=result.getOrElse{"Test failed • ${it.message}"}
@@ -294,11 +296,11 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                             }
                             TextButton(onClick={
                                 scope.launch {
-                                    val result=withContext(Dispatchers.IO){runCatching{ExtensionRestRuntime.getCatalog(context,cfg).take(5)}}
+                                    val result=withContext(Dispatchers.IO){runCatching{ExtensionRestRuntime.getCatalog(context,cfg,profile=profile).take(5)}}
                                     restMessage=result.fold({"Loaded ${it.size} normalized item(s)"},{"Catalog failed • ${it.message}"})
                                 }
                             }){Text("Preview")}
-                            TextButton(onClick={ExtensionRestRuntime.remove(context,cfg.id);restConfigs=ExtensionRestRuntime.configs(context)}){Text("Remove",color=HubCoral)}
+                            TextButton(onClick={ExtensionRestRuntime.remove(context,cfg.id,profile);restConfigs=ExtensionRestRuntime.configs(context)}){Text("Remove",color=HubCoral)}
                         }
                     }
                 }
