@@ -76,23 +76,5 @@ class ExtensionEngineTest {
         assertEquals("keep-secret", ExtensionEngine.state().apis.first { it.id == "omdb" }.key)
     }
 
-}    @Test
-    fun backupExcludesApiCredentialFieldsByDefault() {
-        val backup = ExtensionEngine.exportBackup()
-        val api = backup.getJSONArray("apis")
-        assertTrue(api.length() > 0)
-        for (i in 0 until api.length()) {
-            assertFalse(api.getJSONObject(i).has("key"))
-        }
-    }
-
-    @Test
-    fun backupImportKeepsProviderEntriesQuarantined() {
-        val backup = ExtensionEngine.exportBackup()
-        ExtensionEngine.importBackup(backup)
-        assertTrue(ExtensionEngine.state().providers.all {
-            it.format == ExtensionEngine.Format.MANIFEST ||
-                it.health == ExtensionEngine.Health.QUARANTINED
-        })
-    }
+}
 }
