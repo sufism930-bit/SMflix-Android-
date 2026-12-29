@@ -1,0 +1,228 @@
+package com.smflix.android
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Unified data-only extension engine. Remote JS/ZIP/CS3 content is quarantined and NEVER
+ * executed in the app process. A future reviewed capability sandbox may support execution.
+ */
+object ExtensionEngine {
+    const val REQUEST_TIMEOUT_MS = 6_000
+    private const val MAX_BYTES = 2 * 1024 * 1024
+
+    enum class Format { MANIFEST, REPOSITORY, JS_QUARANTINED, PACKAGE_QUARANTINED }
+    enum class Category { STREAMS, CATALOGS, SUBTITLES, METADATA, OTHER }
+    enum class Health { UNKNOWN, ONLINE, OFFLINE, PAUSED, QUARANTINED }
+
+    data class CatalogItem(val id:String, val title:String, val poster:String?=null, val type:String?=null,
+        val year:Int?=null, val rating:Double?=null, val genre:List<String> = emptyList())
+    data class Subtitle(val id:String?=null, val url:String, val lang:String?=null, val label:String?=null)
+    data class StreamSource(val name:String, val title:String, val url:String, val quality:String?=null,
+        val type:String, val headers:Map<String,String> = emptyMap(), val subtitles:List<Subtitle> = emptyList())
+    data class Provider(val id:String, val name:String, val version:String, val url:String, val format:Format,
+        val categories:Set<Category>, val enabled:Boolean=true, val priority:Int=0, val health:Health=Health.UNKNOWN,
+        val latencyMs:Long?=null, val manifest:JSONObject?=null, val repoEntry:JSONObject?=null)
+    data class ApiSlot(val id:String, val name:String, val key:String="", val enabled:Boolean=true)
+    data class Log(val at:Long, val level:String, val source:String, val message:String)
+    data class State(val providers:List<Provider>, val apis:List<ApiSlot>, val safeMode:Boolean, val logs:List<Log>)
+
+    private val lock=Any()
+    private val providers= mutableListOf<Provider>()
+    private val apis= mutableListOf(ApiSlot("tmdb","TMDB"),ApiSlot("omdb","OMDb"),ApiSlot("mdblist","MDBList"),
+        ApiSlot("trakt","Trakt"),ApiSlot("anilist","AniList"),ApiSlot("simkl","SIMKL"))
+    private val logs=CopyOnWriteArrayList<Log>()
+    @Volatile private var safeMode=false
+
+    fun state()=synchronized(lock){ State(providers.sortedBy{it.priority},apis.toList(),safeMode,logs.toList()) }
+    fun setSafeMode(value:Boolean){ safeMode=value; log("INFO","core",if(value)"Safe Mode: external providers paused" else "Safe Mode disabled") }
+    fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
+    fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){ val i=providers.indexOfFirst{it.id==id}; if(i>=0) providers[i]=providers[i].copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED) }
+    fun reorder(id:String,newIndex:Int)=synchronized(lock){
+        val sorted=providers.sortedBy{it.priority}.toMutableList(); val p=sorted.firstOrNull{it.id==id}?:return
+        sorted.remove(p); sorted.add(newIndex.coerceIn(0,sorted.size),p); providers.clear()
+        sorted.forEachIndexed{index,item->providers.add(item.copy(priority=index))}
+    }
+
+    /** Detects Stremio manifest, repository JSON, direct JS, ZIP or CS3 by URL and content. */
+    fun install(source:String):List<Provider>{
+        val url=source.trim()
+        require(url.startsWith("https://",true)||url.startsWith("http://",true)){"Only HTTP(S) extension URLs are accepted"}
+        val lower=url.lowercase()
+        if(lower.endsWith(".js")) return listOf(quarantine(url,Format.JS_QUARANTINED))
+        if(lower.endsWith(".zip")||lower.endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
+        val json=fetchJson(url)
+        return if(json.has("resources") || (json.has("id")&&json.has("version")&&json.has("types")))
+            listOf(installManifest(url,json)) else installRepository(url,json)
+    }
+
+    private fun installManifest(url:String,json:JSONObject):Provider{
+        val id=json.optString("id").ifBlank{"manifest_"+url.hashCode().toUInt().toString(16)}
+        val resources=json.optJSONArray("resources")?:JSONArray()
+        val cats=buildSet{
+            for(i in 0 until resources.length()){
+                val item=resources.opt(i); val name=if(item is JSONObject)item.optString("name") else item.toString()
+                when(name.lowercase()){"stream"->add(Category.STREAMS);"catalog"->add(Category.CATALOGS);"meta"->add(Category.METADATA);"subtitles"->add(Category.SUBTITLES)}
+            }
+        }.ifEmpty{setOf(Category.OTHER)}
+        val p=Provider(id,json.optString("name",id),json.optString("version","0.0.0"),url,Format.MANIFEST,cats,manifest=json)
+        synchronized(lock){providers.removeAll{it.id==id};providers.add(p.copy(priority=providers.size))}
+        log("INFO",id,"Manifest installed, version "+p.version); return p
+    }
+
+    private fun installRepository(url:String,json:JSONObject):List<Provider>{
+        val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:json.optJSONArray("extensions")?:JSONArray()
+        val added= mutableListOf<Provider>()
+        for(i in 0 until list.length()){
+            val entry=list.optJSONObject(i)?:continue
+            val child=entry.optString("url").ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
+            if(child.isBlank())continue
+            val resolved=URL(URL(url),child).toString()
+            val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
+            val candidate=Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
+                if(resolved.endsWith(".js",true))Format.JS_QUARANTINED else Format.PACKAGE_QUARANTINED,
+                setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry)
+            synchronized(lock){
+                val old=providers.firstOrNull{it.id==id}
+                if(old==null||compareVersions(candidate.version,old.version)>0){
+                    providers.removeAll{it.id==id};providers.add(candidate.copy(priority=providers.size))
+                }
+            }
+            added.add(candidate)
+        }
+        log("INFO",url,"Repository indexed: "+added.size+" packages; executable packages remain quarantined")
+        return added
+    }
+
+    private fun quarantine(url:String,format:Format):Provider{
+        val p=Provider("quarantine_"+url.hashCode().toUInt().toString(16),url.substringAfterLast('/'),"unknown",
+            url,format,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED)
+        synchronized(lock){providers.removeAll{it.id==p.id};providers.add(p.copy(priority=providers.size))}
+        log("WARN",p.id,"Imported to quarantine; external code is not executed")
+        return p
+    }
+
+    fun catalog(providerId:String,type:String,id:String?=null,extra:Map<String,String> = emptyMap()):List<CatalogItem>{
+        val p=activeManifest(providerId,Category.CATALOGS)
+        val data=requestJson(p,route(p,"catalog",type,id,extra))
+        val arr=data.optJSONArray("metas")?:data.optJSONArray("items")?:JSONArray()
+        return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let(::normalizeCatalog)}
+    }
+    fun meta(providerId:String,type:String,id:String):CatalogItem?{
+        val p=activeManifest(providerId,Category.METADATA)
+        val data=requestJson(p,route(p,"meta",type,id,emptyMap()))
+        return (data.optJSONObject("meta")?:data.optJSONArray("metas")?.optJSONObject(0))?.let(::normalizeCatalog)
+    }
+    fun streams(providerId:String,type:String,id:String):List<StreamSource>{
+        val p=activeManifest(providerId,Category.STREAMS)
+        val arr=requestJson(p,route(p,"stream",type,id,emptyMap())).optJSONArray("streams")?:JSONArray()
+        return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->normalizeStream(obj,p.name)}}
+    }
+    fun subtitles(providerId:String,type:String,id:String):List<Subtitle>{
+        val p=activeManifest(providerId,Category.SUBTITLES)
+        val arr=requestJson(p,route(p,"subtitles",type,id,emptyMap())).optJSONArray("subtitles")?:JSONArray()
+        return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->
+            obj.optString("url").takeIf{it.isNotBlank()}?.let{Subtitle(obj.optString("id").ifBlank{null},it,obj.optString("lang").ifBlank{null},obj.optString("label").ifBlank{null})}
+        }}
+    }
+
+    /** Ordered fallback: provider #2 is attempted when #1 errors, times out or returns null. */
+    fun <T:Any> withFallback(category:Category,call:(Provider)->T?):T?{
+        if(safeMode){log("WARN","core","Safe Mode blocked provider requests");return null}
+        val candidates=synchronized(lock){providers.filter{it.enabled&&it.format==Format.MANIFEST&&category in it.categories}.sortedBy{it.priority}}
+        for(p in candidates){
+            try{
+                val start=System.nanoTime();val value=call(p);val elapsed=(System.nanoTime()-start)/1_000_000
+                setHealth(p.id,if(value==null)Health.OFFLINE else Health.ONLINE,elapsed)
+                if(value!=null)return value
+            }catch(e:Exception){setHealth(p.id,Health.OFFLINE,null);log("ERROR",p.id,e.message?:"Provider failed")}
+        }
+        return null
+    }
+
+    /** JSON backup includes API keys; caller MUST encrypt it before writing to shared storage. */
+    fun exportBackup():JSONObject=synchronized(lock){
+        JSONObject().put("schemaVersion",1).put("safeMode",safeMode)
+            .put("providers",JSONArray().apply{providers.forEach{p->put(JSONObject().put("id",p.id).put("name",p.name).put("version",p.version)
+                .put("url",p.url).put("format",p.format.name).put("enabled",p.enabled).put("priority",p.priority)
+                .put("categories",JSONArray().apply{p.categories.forEach{put(it.name)}}))}})
+            .put("apis",JSONArray().apply{apis.forEach{put(JSONObject().put("id",it.id).put("name",it.name).put("key",it.key).put("enabled",it.enabled))}})
+    }
+    fun importBackup(json:JSONObject){
+        require(json.optInt("schemaVersion")==1){"Unsupported backup version"}
+        val restored= mutableListOf<Provider>();val arr=json.optJSONArray("providers")?:JSONArray()
+        for(i in 0 until arr.length()){
+            val o=arr.optJSONObject(i)?:continue
+            val format=runCatching{Format.valueOf(o.optString("format"))}.getOrDefault(Format.PACKAGE_QUARANTINED)
+            val ca=o.optJSONArray("categories")?:JSONArray()
+            val cats=(0 until ca.length()).mapNotNull{runCatching{Category.valueOf(ca.optString(it))}.getOrNull()}.toSet()
+            restored.add(Provider(o.optString("id"),o.optString("name"),o.optString("version"),o.optString("url"),format,cats,
+                enabled=o.optBoolean("enabled")&&format==Format.MANIFEST,priority=o.optInt("priority"),
+                health=if(format==Format.MANIFEST)Health.UNKNOWN else Health.QUARANTINED))
+        }
+        synchronized(lock){
+            providers.clear();restored.sortedBy{it.priority}.forEachIndexed{i,p->providers.add(p.copy(priority=i))}
+            val apiArr=json.optJSONArray("apis")?:JSONArray()
+            for(i in 0 until apiArr.length()){val a=apiArr.optJSONObject(i)?:continue;val n=apis.indexOfFirst{it.id==a.optString("id")}
+                if(n>=0)apis[n]=apis[n].copy(key=a.optString("key"),enabled=a.optBoolean("enabled",true))}
+        }
+        setSafeMode(json.optBoolean("safeMode"));log("INFO","backup","Configuration restored")
+    }
+
+    private fun activeManifest(id:String,category:Category):Provider{
+        check(!safeMode){"Safe Mode is enabled"}
+        return synchronized(lock){providers.firstOrNull{it.id==id&&it.enabled&&it.format==Format.MANIFEST&&category in it.categories}
+            ?:throw IllegalStateException("Provider disabled or unsupported category")}
+    }
+    private fun route(p:Provider,resource:String,type:String,id:String?,extra:Map<String,String>):String{
+        val root=p.url.substringBeforeLast('/').trimEnd('/')
+        return buildString{append(root).append('/').append(resource).append('/').append(enc(type))
+            if(!id.isNullOrBlank())append('/').append(enc(id))
+            if(extra.isNotEmpty())append('.').append(extra.entries.joinToString("."){enc(it.key)+"="+enc(it.value)})}
+    }
+    private fun requestJson(p:Provider,url:String):JSONObject{
+        val start=System.nanoTime()
+        return try{fetchJson(url).also{setHealth(p.id,Health.ONLINE,(System.nanoTime()-start)/1_000_000)}}
+        catch(e:Exception){setHealth(p.id,Health.OFFLINE,null);log("ERROR",p.id,e.message?:"Request failed");throw e}
+    }
+    private fun fetchJson(address:String):JSONObject{
+        val c=URL(address).openConnection() as HttpURLConnection
+        try{
+            c.requestMethod="GET";c.connectTimeout=REQUEST_TIMEOUT_MS;c.readTimeout=REQUEST_TIMEOUT_MS
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","SMflix-ProviderEngine/1.0")
+            val code=c.responseCode;val stream=if(code in 200..299)c.inputStream else c.errorStream
+            val text=BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use{r->val out=StringBuilder();val buf=CharArray(4096);var count=0
+                while(true){val n=r.read(buf);if(n<0)break;count+=n;require(count<=MAX_BYTES){"Provider response exceeds 2MB"};out.append(buf,0,n)};out.toString()}
+            if(code !in 200..299)throw IllegalStateException("HTTP "+code)
+            return JSONObject(text)
+        }finally{c.disconnect()}
+    }
+    private fun normalizeCatalog(o:JSONObject)=CatalogItem(o.optString("id").ifBlank{o.optString("imdb_id")},
+        o.optString("name").ifBlank{o.optString("title")},o.optString("poster").ifBlank{o.optString("poster_path")}.ifBlank{null},
+        o.optString("type").ifBlank{o.optString("media_type")}.ifBlank{null},o.optString("year").take(4).toIntOrNull(),
+        if(o.has("imdbRating"))o.optString("imdbRating").toDoubleOrNull() else o.optDouble("rating").takeIf{it>0},
+        when(val g=o.opt("genre")){is JSONArray->(0 until g.length()).map{g.optString(it)};is String->g.split(",").map{it.trim()}.filter{it.isNotEmpty()};else->emptyList()})
+    private fun normalizeStream(o:JSONObject,provider:String):StreamSource?{
+        val url=o.optString("url").ifBlank{o.optString("externalUrl")};if(url.isBlank())return null
+        val subs=o.optJSONArray("subtitles")?:JSONArray()
+        val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->s.optString("url").takeIf{it.isNotBlank()}?.let{Subtitle(s.optString("id").ifBlank{null},it,s.optString("lang").ifBlank{null},s.optString("label").ifBlank{null})}}}
+        val headers= mutableMapOf<String,String>()
+        o.optJSONObject("headers")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
+        o.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
+        return StreamSource(o.optString("name").ifBlank{provider},o.optString("title").ifBlank{provider},url,
+            o.optString("quality").ifBlank{null},if(url.substringBefore('?').endsWith(".m3u8",true))"HLS" else "MP4",headers,subtitles)
+    }
+    private fun setHealth(id:String,health:Health,latency:Long?)=synchronized(lock){val i=providers.indexOfFirst{it.id==id};if(i>=0)providers[i]=providers[i].copy(health=health,latencyMs=latency)}
+    private fun compareVersions(a:String,b:String):Int{
+        val x=a.trimStart('v').split('.').map{it.toIntOrNull()?:0};val y=b.trimStart('v').split('.').map{it.toIntOrNull()?:0}
+        for(i in 0 until maxOf(x.size,y.size)){val d=(x.getOrNull(i)?:0).compareTo(y.getOrNull(i)?:0);if(d!=0)return d};return 0
+    }
+    private fun enc(v:String)=URLEncoder.encode(v,"UTF-8")
+    private fun log(level:String,source:String,message:String){logs.add(Log(System.currentTimeMillis(),level,source,message.take(500)));while(logs.size>300)logs.removeAt(0)}
+}
