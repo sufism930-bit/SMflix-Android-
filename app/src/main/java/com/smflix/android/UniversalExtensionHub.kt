@@ -75,6 +75,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     var logFilter by remember{mutableStateOf("All")}
     var testingAll by remember{mutableStateOf(false)}
     var refreshTick by remember{mutableIntStateOf(0)}
+    var sourceReloadToken by remember{mutableIntStateOf(0)}
     var lastBackup by remember(profile){mutableLongStateOf(prefs.getLong("addons_last_backup_"+profile.lowercase().replace(Regex("[^a-z0-9]+"),"_"),0L))}
     var selected by remember{mutableStateOf<JSONObject?>(null)}
     fun persist(){prefs.edit().putString(sourcePrefsKey,JSONArray().apply{sources.forEach{put(it)}}.toString()).apply()}
@@ -88,7 +89,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     }
     LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
     LaunchedEffect(tracking){UniversalProviderEngine.setDiagnosticsEnabled(tracking)}
-    LaunchedEffect(profile,safe) {
+    LaunchedEffect(profile,safe,sourceReloadToken) {
         ExtensionEngine.deactivateAllProviders()
         val profileSources=sources.toList()
         if(!safe) withContext(Dispatchers.IO) {
@@ -153,13 +154,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                     persist()
                     backup.optJSONArray("restProviders")?.let{ExtensionRestRuntime.importConfigs(context,it,profile)}
                     restConfigs=ExtensionRestRuntime.configs(context,profile)
-                    ExtensionEngine.deactivateAllProviders()
-                    if(!restoredSafe) withContext(Dispatchers.IO) {
-                        sources.filter{it.optBoolean("enabled",true)}.forEach { entry ->
-                            val sourceUrl=entry.optString("url").trim()
-                            if(sourceUrl.isNotBlank()) runCatching { ExtensionEngine.install(sourceUrl);ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true) }
-                        }
-                    }
+                    sourceReloadToken++
                     refresh()
                 }.onSuccess{Toast.makeText(context,"Backup restored • secrets stay on this device",Toast.LENGTH_LONG).show()}
                     .onFailure{Toast.makeText(context,"Restore failed: ${it.message}",Toast.LENGTH_LONG).show()}
