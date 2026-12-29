@@ -72,7 +72,7 @@ internal object StreamInspector {
             "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl"
         )
         val dashBody = bodyPrefix.startsWith("<") && bodyPrefix.contains("<mpd")
-        when {
+        return when {
             path.endsWith(".m3u8") || hlsMime || bodyPrefix.startsWith("#extm3u") -> Format.HLS
             path.endsWith(".mpd") || mime == "application/dash+xml" || dashBody -> Format.DASH
             path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mkv") ||
