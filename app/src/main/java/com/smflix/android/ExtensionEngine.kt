@@ -29,7 +29,8 @@ object ExtensionEngine {
         val type:String, val headers:Map<String,String> = emptyMap(), val subtitles:List<Subtitle> = emptyList())
     data class Provider(val id:String, val name:String, val version:String, val url:String, val format:Format,
         val categories:Set<Category>, val enabled:Boolean=true, val priority:Int=0, val health:Health=Health.UNKNOWN,
-        val latencyMs:Long?=null, val manifest:JSONObject?=null, val repoEntry:JSONObject?=null)
+        val latencyMs:Long?=null, val manifest:JSONObject?=null, val repoEntry:JSONObject?=null,
+        val repositoryUrl:String?=null)
     data class ApiSlot(val id:String, val name:String, val key:String="", val enabled:Boolean=true)
     data class Repository(val id:String, val name:String, val url:String, val version:String, val packageCount:Int, val updatedAt:Long)
     data class Log(val at:Long, val level:String, val source:String, val message:String)
@@ -103,7 +104,7 @@ object ExtensionEngine {
             val id=entry.optString("id").ifBlank{"repo_"+resolved.hashCode().toUInt().toString(16)}
             val candidate=Provider(id,entry.optString("name",id),entry.optString("version","0.0.0"),resolved,
                 if(resolved.endsWith(".js",true))Format.JS_QUARANTINED else Format.PACKAGE_QUARANTINED,
-                setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry)
+                setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,repoEntry=entry,repositoryUrl=url)
             synchronized(lock){
                 val old=providers.firstOrNull{it.id==id}
                 if(old==null||compareVersions(candidate.version,old.version)>0){
@@ -129,8 +130,10 @@ object ExtensionEngine {
     }
 
     fun removeRepository(url:String){
-        synchronized(lock){repositories.removeAll{it.url==url}}
-        removeProvidersByUrl(url)
+        synchronized(lock){
+            repositories.removeAll{it.url==url}
+            providers.removeAll{it.repositoryUrl==url}
+        }
         log("INFO",url,"Repository removed from the repository index")
     }
 
@@ -185,6 +188,7 @@ object ExtensionEngine {
         JSONObject().put("schemaVersion",1).put("safeMode",safeMode)
             .put("providers",JSONArray().apply{providers.forEach{p->put(JSONObject().put("id",p.id).put("name",p.name).put("version",p.version)
                 .put("url",p.url).put("format",p.format.name).put("enabled",p.enabled).put("priority",p.priority)
+                .apply{p.repositoryUrl?.let{put("repositoryUrl",it)}}
                 .put("categories",JSONArray().apply{p.categories.forEach{put(it.name)}}))}})
             .put("apis",JSONArray().apply{apis.forEach{slot->
                 put(JSONObject().put("id",slot.id).put("name",slot.name).put("enabled",slot.enabled)
@@ -201,7 +205,8 @@ object ExtensionEngine {
             val cats=(0 until ca.length()).mapNotNull{runCatching{Category.valueOf(ca.optString(it))}.getOrNull()}.toSet()
             restored.add(Provider(o.optString("id"),o.optString("name"),o.optString("version"),o.optString("url"),format,cats,
                 enabled=o.optBoolean("enabled")&&format==Format.MANIFEST,priority=o.optInt("priority"),
-                health=if(format==Format.MANIFEST)Health.UNKNOWN else Health.QUARANTINED))
+                health=if(format==Format.MANIFEST)Health.UNKNOWN else Health.QUARANTINED,
+                repositoryUrl=o.optString("repositoryUrl").ifBlank{null}))
         }
         synchronized(lock){
             providers.clear();restored.sortedBy{it.priority}.forEachIndexed{i,p->providers.add(p.copy(priority=i))}
