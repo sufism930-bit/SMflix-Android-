@@ -341,7 +341,11 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 Text("Allows repository indexing and manual checks only. JS / ZIP / CS3 code is never executed.",color=Color.LightGray,fontSize=9.sp)
                             }
                             Switch(checked=item.optBoolean("trust_unverified",false),onCheckedChange={trusted->
-                                sources=sources.toMutableList().also{it[i].put("trust_unverified",trusted);if(!trusted && manifestProviders.isEmpty())it[i].put("enabled",false)}
+                                sources=sources.toMutableList().also{
+                                    it[i].put("trust_unverified",trusted)
+                                    if(trusted) it[i].put("enabled",true)
+                                    else if(manifestProviders.isEmpty()) it[i].put("enabled",false)
+                                }
                                 persist()
                                 if(trusted) Toast.makeText(context,"Repository trust enabled • executable packages remain quarantined",Toast.LENGTH_LONG).show()
                                 refreshTick++
