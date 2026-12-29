@@ -434,7 +434,23 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 val repo=ExtensionEngine.state().repositories.firstOrNull{it.url==item.optString("url")}
                 if(repo!=null) Text("Repository v${repo.version} • ${repo.packageCount} indexed package(s)",fontSize=10.sp)
                 if(linked.isEmpty()) Text("No active manifest provider is linked yet.",fontSize=10.sp)
-                linked.forEach{p->Text("${p.name} • v${p.version} • ${p.categories.joinToString()} • ${p.health}",fontSize=10.sp)}
+                linked.forEach{p->
+                    Text("${p.name} • v${p.version} • ${p.categories.joinToString()} • ${p.health}",fontSize=10.sp)
+                    p.manifest?.let { manifest ->
+                        TextButton(onClick={
+                            val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Provider manifest",manifest.toString(2)))
+                            Toast.makeText(context,"Manifest JSON copied",Toast.LENGTH_SHORT).show()
+                        }){Text("Copy manifest JSON")}
+                    }
+                    p.repoEntry?.let { entry ->
+                        TextButton(onClick={
+                            val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Repository entry",entry.toString(2)))
+                            Toast.makeText(context,"Repository entry copied",Toast.LENGTH_SHORT).show()
+                        }){Text("Copy repository entry")}
+                    }
+                }
                 Text("Status: "+UniversalProviderEngine.health(item.optString("url")).status,fontSize=11.sp)
                 Text("Declarative JSON manifests are supported. Remote executable JS/package code remains quarantined.",fontSize=10.sp,color=HubCoral)
                 TextButton(onClick={
