@@ -650,15 +650,19 @@ private object ApiTokenVault {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString(TOKEN_KEY, encoded).apply()
     }
 
-    fun read(context: android.content.Context): String? = try {
-        val encoded = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(TOKEN_KEY, null) ?: return null
-        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-        val iv = bytes.copyOfRange(0, 12)
-        val encrypted = bytes.copyOfRange(12, bytes.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-        String(cipher.doFinal(encrypted), Charsets.UTF_8)
-    } catch (_: Exception) { null }
+    fun read(context: android.content.Context): String? {
+        return try {
+            val encoded = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(TOKEN_KEY, null)
+            if (encoded.isNullOrBlank()) null else {
+                val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+                val iv = bytes.copyOfRange(0, 12)
+                val encrypted = bytes.copyOfRange(12, bytes.size)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+                String(cipher.doFinal(encrypted), Charsets.UTF_8)
+            }
+        } catch (_: Exception) { null }
+    }
 
     fun clear(context: android.content.Context) {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().remove(TOKEN_KEY).apply()
