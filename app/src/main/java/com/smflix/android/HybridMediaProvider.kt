@@ -128,7 +128,8 @@ object StreamMime {
 
 /** Stremio /manifest.json adapter backed by the existing, tested manifest engine. */
 class ManifestAdapter(
-    private val provider: ExtensionEngine.Provider
+    private val provider: ExtensionEngine.Provider,
+    private val contentType: String = "movie"
 ) : MediaProvider {
     override val providerId get() = provider.id
     override val displayName get() = provider.name
@@ -151,7 +152,7 @@ class ManifestAdapter(
 
     override suspend fun getMeta(id: String): MediaMeta = withContext(Dispatchers.IO) {
         check(enabled) { "Manifest provider is disabled: $providerId" }
-        val item = ExtensionEngine.meta(providerId, "movie", id)
+        val item = ExtensionEngine.meta(providerId, contentType, id)
             ?: throw IllegalStateException("Provider returned no metadata for $id")
         MediaMeta(item.id, item.title, poster = item.poster, type = item.type,
             year = item.year, rating = item.rating,
@@ -160,7 +161,7 @@ class ManifestAdapter(
 
     override suspend fun getStreams(id: String): List<StreamSource> = withContext(Dispatchers.IO) {
         check(enabled) { "Manifest provider is disabled: $providerId" }
-        ExtensionEngine.streams(providerId, "movie", id).map { it.toCommon() }
+        ExtensionEngine.streams(providerId, contentType, id).map { it.toCommon() }
     }
 }
 
@@ -183,7 +184,7 @@ class RepoIndexAdapter(
     fun enabledManifestProviders(): List<MediaProvider> =
         entries().filter {
             it.format == ExtensionEngine.Format.MANIFEST && it.enabled
-        }.map(::ManifestAdapter)
+        }.map { ManifestAdapter(it) }
 
     fun setManifestProviderAllowed(id: String, allowed: Boolean) {
         val entry = entries().firstOrNull { it.id == id }
@@ -278,7 +279,7 @@ class MediaProviderRouter(
             } catch (error: Exception) {
                 val elapsed = (System.nanoTime() - started) / 1_000_000
                 val message = error.message ?: error.javaClass.simpleName
-                val code = Regex("""HTTP\\s+(\\d{3})""", RegexOption.IGNORE_CASE)
+                val code = Regex("""HTTP\s+(\d{3})""", RegexOption.IGNORE_CASE)
                     .find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 onAttempt(ProviderAttempt(provider.providerId, code, elapsed, false, message.take(300)))
                 UniversalProviderEngine.record(provider.providerId, false, elapsed, message)
