@@ -22,7 +22,8 @@ internal object StreamInspector {
 
     fun inspect(url: String, headers: Map<String, String>): Result {
         var current = URL(UniversalProviderEngine.validateRemoteUrl(url).toString())
-        repeat(6) { redirectCount ->
+        var redirectCount = 0
+        while (redirectCount <= 5) {
             val connection = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 10_000
@@ -42,6 +43,7 @@ internal object StreamInspector {
                     if (redirectCount == 5) throw IllegalStateException("Too many stream redirects")
                     val next = URL(current, location)
                     current = URL(UniversalProviderEngine.validateRemoteUrl(next.toString()).toString())
+                    redirectCount++
                     continue
                 }
                 val contentType = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
