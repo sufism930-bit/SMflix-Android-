@@ -78,6 +78,20 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
             titleField=restTitleField,posterField=restPosterField,streamUrlField=restStreamField,headersJson=restHeaders)
     }
     LaunchedEffect(safe){ExtensionEngine.setSafeMode(safe)}
+    LaunchedEffect(profile) {
+        ExtensionEngine.deactivateAllProviders()
+        val profileSources=sources.toList()
+        withContext(Dispatchers.IO) {
+            profileSources.filter{it.optBoolean("enabled",true)}.forEach { entry ->
+                val sourceUrl=entry.optString("url").trim()
+                if(sourceUrl.isNotBlank()) runCatching {
+                    ExtensionEngine.install(sourceUrl)
+                    ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,true)
+                }
+            }
+        }
+        refreshTick++
+    }
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri:Uri? ->
         if(uri!=null) scope.launch {
             val backup=JSONObject().put("schemaVersion",1).put("profile",profile)
@@ -360,7 +374,6 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
 }
 
 private fun loadHubSources(prefs:android.content.SharedPreferences,key:String):List<JSONObject> = runCatching {
-    val legacy=if(key=="smflix_addons") "[]" else prefs.getString("smflix_addons","[]")
-    val a=JSONArray(prefs.getString(key,legacy))
+    val a=JSONArray(prefs.getString(key,"[]"))
     (0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{v->JSONObject(v.toString())}}
 }.getOrDefault(emptyList())
