@@ -47,6 +47,12 @@ class HybridMediaProviderTest {
         )
     }
 
+    @Test fun onlyDeclarativeManifestProvidersCanBeEnabled() {
+        assertTrue(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.MANIFEST))
+        assertFalse(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.JS_QUARANTINED))
+        assertFalse(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.PACKAGE_QUARANTINED))
+    }
+
     @Test fun repositoryIndexReadsNestedDataArrays() {
         val entries = ExtensionEngine.repositoryEntries(
             JSONObject().put("data", JSONObject().put("packages",
