@@ -95,8 +95,24 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
     }
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri:Uri? ->
         if(uri!=null) scope.launch {
+            val engineBackup=ExtensionEngine.exportBackup()
+            val sourceUrls=sources.map{it.optString("url")}.toSet()
+            val allProviders=engineBackup.optJSONArray("providers")?:JSONArray()
+            engineBackup.put("providers",JSONArray().apply{
+                for(i in 0 until allProviders.length()) {
+                    val provider=allProviders.optJSONObject(i)?:continue
+                    if(provider.optString("url") in sourceUrls || provider.optString("repositoryUrl") in sourceUrls) put(provider)
+                }
+            })
+            val allRepositories=engineBackup.optJSONArray("repositories")?:JSONArray()
+            engineBackup.put("repositories",JSONArray().apply{
+                for(i in 0 until allRepositories.length()) {
+                    val repository=allRepositories.optJSONObject(i)?:continue
+                    if(repository.optString("url") in sourceUrls) put(repository)
+                }
+            })
             val backup=JSONObject().put("schemaVersion",1).put("profile",profile)
-                .put("engine",ExtensionEngine.exportBackup())
+                .put("engine",engineBackup)
                 .put("hubSources",JSONArray().apply{sources.forEach{put(it)}})
                 .put("restProviders",ExtensionRestRuntime.exportConfigs(context,profile))
             val result=withContext(Dispatchers.IO){runCatching{
