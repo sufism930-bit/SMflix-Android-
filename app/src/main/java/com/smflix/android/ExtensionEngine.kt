@@ -85,8 +85,14 @@ object ExtensionEngine {
             if(lower.substringBefore('?').endsWith(".zip")||lower.substringBefore('?').endsWith(".cs3")) return listOf(quarantine(url,Format.PACKAGE_QUARANTINED))
             validateRemoteUrl(url)
             val json=fetchJson(url)
-            return if(isManifestPayload(url,json))
-                listOf(installManifest(url,json)) else installRepository(url,json)
+            if(isManifestPayload(url,json)) {
+                synchronized(lock) {
+                    repositories.removeAll{it.url==url}
+                    providers.removeAll{it.repositoryUrl==url}
+                }
+                return listOf(installManifest(url,json))
+            }
+            return installRepository(url,json)
         } catch(e:Exception) {
             val reason=technicalReason(e)
             log("ERROR",url,"Install failed: $reason")
@@ -246,7 +252,13 @@ object ExtensionEngine {
         try {
             validateRemoteUrl(url)
             val json=fetchJson(url)
-            if(isManifestPayload(url,json)) return listOf(installManifest(url,json))
+            if(isManifestPayload(url,json)) {
+                synchronized(lock) {
+                    repositories.removeAll{it.url==url}
+                    providers.removeAll{it.repositoryUrl==url}
+                }
+                return listOf(installManifest(url,json))
+            }
             return installRepository(url,json)
         } catch(e:Exception) {
             recordFailure(url,e)
