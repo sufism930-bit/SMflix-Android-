@@ -30,6 +30,9 @@ object SandboxIpcProtocol {
     const val VERSION = 1
     const val MAX_SCRIPT_CHARS = 512 * 1024
     const val MAX_ARGUMENTS_CHARS = 64 * 1024
+    const val MAX_SCRIPT_BYTES = 512 * 1024
+    const val MAX_ARGUMENTS_BYTES = 64 * 1024
+    const val MAX_RESULT_BYTES = 256 * 1024
     const val MAX_PLUGIN_ID_CHARS = 160
     const val MAX_RESULT_CHARS = 256 * 1024
     private val SHA256_PATTERN = Regex("^[a-f0-9]{64}$")
@@ -40,6 +43,8 @@ object SandboxIpcProtocol {
     const val OP_STREAMS = "streams"
 
     private val allowedOperations = setOf(OP_CATALOG, OP_SEARCH, OP_META, OP_STREAMS)
+    private const val MAX_REQUEST_BYTES = 2 * (MAX_SCRIPT_BYTES + MAX_ARGUMENTS_BYTES) + 16 * 1024
+    private const val MAX_RESPONSE_BYTES = 2 * MAX_RESULT_BYTES + 8 * 1024
 
     fun validate(request: SandboxIpcRequest) {
         require(request.requestId > 0L) { "Invalid sandbox request ID" }
@@ -50,9 +55,19 @@ object SandboxIpcProtocol {
         require(request.script.isNotBlank() && request.script.length <= MAX_SCRIPT_CHARS) {
             "Plugin script is empty or exceeds the sandbox limit"
         }
+        require(request.script.toByteArray(Charsets.UTF_8).size <= MAX_SCRIPT_BYTES) {
+            "Plugin script exceeds the UTF-8 byte limit"
+        }
         require(request.argumentsJson.length <= MAX_ARGUMENTS_CHARS) {
             "Sandbox arguments exceed the IPC limit"
         }
+        require(request.argumentsJson.toByteArray(Charsets.UTF_8).size <= MAX_ARGUMENTS_BYTES) {
+            "Sandbox arguments exceed the UTF-8 byte limit"
+        }
+        require(runCatching { JSONObject(request.argumentsJson) }.isSuccess) {
+            "Sandbox arguments must be a valid JSON object"
+        }
+        SandboxHttpPolicy.validateTarget(request.pluginUrl)
         require(SHA256_PATTERN.matches(request.scriptSha256)) { "Invalid plugin script digest" }
         require(sha256(request.script) == request.scriptSha256) { "Plugin script digest mismatch" }
         val parsed = URL(request.pluginUrl)
@@ -63,7 +78,7 @@ object SandboxIpcProtocol {
 
     fun encode(request: SandboxIpcRequest): String {
         validate(request)
-        return JSONObject()
+        val encoded = JSONObject()
             .put("version", VERSION)
             .put("requestId", request.requestId)
             .put("operation", request.operation)
@@ -73,11 +88,15 @@ object SandboxIpcProtocol {
             .put("argumentsJson", request.argumentsJson)
             .put("scriptSha256", request.scriptSha256)
             .toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_REQUEST_BYTES) {
+            "Sandbox IPC request exceeds the Binder payload budget"
+        }
+        return encoded
     }
 
     fun decodeRequest(raw: String): SandboxIpcRequest {
-        require(raw.length <= MAX_SCRIPT_CHARS + MAX_ARGUMENTS_CHARS + 4096) {
-            "Sandbox IPC request exceeds the message limit"
+        require(raw.toByteArray(Charsets.UTF_8).size <= MAX_REQUEST_BYTES) {
+            "Sandbox IPC request exceeds the Binder payload budget"
         }
         val json = JSONObject(raw)
         require(json.optInt("version", -1) == VERSION) { "Unsupported sandbox IPC version" }
@@ -101,7 +120,10 @@ object SandboxIpcProtocol {
         require(response.resultJson.orEmpty().length <= MAX_RESULT_CHARS) {
             "Sandbox result exceeds the IPC limit"
         }
-        return JSONObject()
+        require(response.resultJson.orEmpty().toByteArray(Charsets.UTF_8).size <= MAX_RESULT_BYTES) {
+            "Sandbox result exceeds the UTF-8 byte limit"
+        }
+        val encoded = JSONObject()
             .put("version", VERSION)
             .put("requestId", response.requestId)
             .put("ok", response.ok)
@@ -109,10 +131,14 @@ object SandboxIpcProtocol {
             .put("errorCode", response.errorCode)
             .put("errorMessage", response.errorMessage?.take(500))
             .toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_RESPONSE_BYTES) {
+            "Sandbox IPC response exceeds the Binder payload budget"
+        }
+        return encoded
     }
     fun decodeResponse(raw: String, expectedRequestId: Long): SandboxIpcResponse {
-        require(raw.length <= MAX_RESULT_CHARS + 4096) {
-            "Sandbox IPC response exceeds the message limit"
+        require(raw.toByteArray(Charsets.UTF_8).size <= MAX_RESPONSE_BYTES) {
+            "Sandbox IPC response exceeds the Binder payload budget"
         }
         val json = JSONObject(raw)
         require(json.optInt("version", -1) == VERSION) { "Unsupported sandbox IPC response version" }
@@ -120,6 +146,9 @@ object SandboxIpcProtocol {
         require(requestId == expectedRequestId) { "Sandbox IPC response ID mismatch" }
         val result = if (json.isNull("resultJson")) null else json.getString("resultJson")
         require(result.orEmpty().length <= MAX_RESULT_CHARS) { "Sandbox result exceeds the IPC limit" }
+        require(result.orEmpty().toByteArray(Charsets.UTF_8).size <= MAX_RESULT_BYTES) {
+            "Sandbox result exceeds the UTF-8 byte limit"
+        }
         return SandboxIpcResponse(
             requestId = requestId,
             ok = json.getBoolean("ok"),
