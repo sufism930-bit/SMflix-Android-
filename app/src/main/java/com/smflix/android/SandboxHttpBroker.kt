@@ -49,11 +49,13 @@ class SandboxHttpBroker(
             val pinned = SandboxDnsPinning.resolveAndPin(target.url, resolver)
             val client = OkHttpClient.Builder()
                 .proxy(Proxy.NO_PROXY)
-                .dns(Dns { host ->
-                    if (!host.equals(pinned.target.asciiHost, ignoreCase = true)) {
-                        throw java.net.UnknownHostException("Unpinned DNS lookup rejected")
+                .dns(object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> {
+                        if (!hostname.equals(pinned.target.asciiHost, ignoreCase = true)) {
+                            throw java.net.UnknownHostException("Unpinned DNS lookup rejected")
+                        }
+                        return pinned.addresses
                     }
-                    pinned.addresses
                 })
                 .followRedirects(false)
                 .followSslRedirects(false)
