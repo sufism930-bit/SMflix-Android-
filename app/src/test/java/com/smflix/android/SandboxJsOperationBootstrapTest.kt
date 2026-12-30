@@ -17,6 +17,7 @@ class SandboxJsOperationBootstrapTest {
         assertTrue(code.contains("android.getNamedPort(\"smflixHost\")"))
         assertTrue(code.contains("globalThis.fetch = async"))
         assertTrue(code.contains("globalThis.smflixPlugin"))
+        assertTrue(code.indexOf("globalThis.fetch = async") < code.indexOf("globalThis.smflixPlugin"))
         assertTrue(code.contains("\"search\""))
         assertTrue(code.contains("HOST_REQUEST_FAILED"))
     }
