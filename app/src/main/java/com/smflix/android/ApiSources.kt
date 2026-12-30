@@ -583,7 +583,8 @@ private suspend fun loadManifestProviderFilms(category: String, query: String? =
         else -> listOf("movie")
     }
     val providers = state.providers
-        .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST }
+        .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
+            ExtensionEngine.Category.CATALOGS in it.categories }
         .sortedBy { it.priority }
     return providers.flatMap { provider ->
         mediaTypes.flatMap { mediaType ->
@@ -1169,12 +1170,22 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
 /** Resolve TMDB numeric IDs to IMDb IDs before asking Stremio-compatible stream add-ons. */
 internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film): String = withContext(Dispatchers.IO) {
     val fallback = film.externalId.trim()
-    if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) return@withContext fallback
+    fun withEpisode(id: String): String {
+        val season = film.seasonNumber
+        val episode = film.episodeNumber
+        if (season == null || episode == null || season < 0 || episode < 1) return id
+        // Stremio series stream IDs use the base media ID followed by :season:episode.
+        val suffix = ":$season:$episode"
+        return if (id.endsWith(suffix)) id else id + suffix
+    }
+    if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) {
+        return@withContext withEpisode(fallback)
+    }
     val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
-    if (token.isBlank()) return@withContext fallback
-    val kind = if (film.type.startsWith("SERIES", true)) "tv" else "movie"
+    if (token.isBlank()) return@withContext withEpisode(fallback)
+    val kind = if (film.type.startsWith("SERIES", true) || film.type.startsWith("ANIME", true)) "tv" else "movie"
     runCatching {
         val endpoint = "https://api.themoviedb.org/3/" + kind + "/" + fallback + "/external_ids"
         val json = try {
@@ -1182,6 +1193,6 @@ internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film)
         } catch (_: Exception) {
             JSONObject(requestApi(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8")))
         }
-        json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback
-    }.getOrDefault(fallback)
+        withEpisode(json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback)
+    }.getOrDefault(withEpisode(fallback))
 }
