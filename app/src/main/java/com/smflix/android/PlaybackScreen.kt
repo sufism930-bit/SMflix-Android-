@@ -293,10 +293,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                             .filter { it.isNotBlank() }
                         fun supportsLookupId(id: String): Boolean {
                             if (advertisedPrefixes.isEmpty()) return true
-                            val prefix = id.substringBefore(':').lowercase()
-                            return advertisedPrefixes.any { advertised ->
-                                prefix == advertised || id.lowercase().startsWith(advertised)
-                            }
+                            return advertisedPrefixes.any { id.lowercase().startsWith(it) }
                         }
                         val providerLookupIds = lookupIds.filter(::supportsLookupId)
                         if (providerLookupIds.isEmpty()) {
@@ -321,61 +318,55 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                 Log.i("SMflixPlayback", "getStreams empty provider=${provider.providerId} type=$type lookupId=$lookupId; trying next ID")
                                 continue
                             }
-                        var playable: ExtensionEngine.StreamSource? = null
-                        for (normalized in candidates) {
-                            val probeStarted = System.nanoTime()
-                            try {
-                                val safeUrl = normalized.validatedUrl()
-                                val streamType = when (normalized.mimeType) {
-                                    StreamMime.DASH -> "DASH"
-                                    StreamMime.HLS -> "HLS"
-                                    StreamMime.MATROSKA -> "MKV"
-                                    StreamMime.MP4 -> "MP4"
-                                    else -> "HTTP"
-                                }
-                                val candidate = ExtensionEngine.StreamSource(
-                                    normalized.name, normalized.name, safeUrl, null, streamType,
-                                    normalized.headers,
-                                    normalized.subtitles.map {
-                                        ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
+                            for (normalized in candidates) {
+                                val probeStarted = System.nanoTime()
+                                try {
+                                    val safeUrl = normalized.validatedUrl()
+                                    val streamType = when (normalized.mimeType) {
+                                        StreamMime.DASH -> "DASH"
+                                        StreamMime.HLS -> "HLS"
+                                        StreamMime.MATROSKA -> "MKV"
+                                        StreamMime.MP4 -> "MP4"
+                                        else -> "HTTP"
                                     }
-                                )
-                                // Probe candidates before accepting a provider so HTTP errors or
-                                // HTML landing pages trigger fallback to the next stream/provider.
-                                val probe = StreamInspector.inspect(
-                                    safeUrl,
-                                    normalized.headers,
-                                    "$streamType $safeUrl",
-                                    connectTimeoutMs = 3_000,
-                                    readTimeoutMs = 3_000,
-                                    maxRedirects = 2
-                                )
-                                if (probe.httpStatus !in 200..299) {
-                                    throw IllegalStateException("HTTP ${probe.httpStatus}: stream probe failed")
+                                    val candidate = ExtensionEngine.StreamSource(
+                                        normalized.name, normalized.name, safeUrl, null, streamType,
+                                        normalized.headers,
+                                        normalized.subtitles.map {
+                                            ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
+                                        }
+                                    )
+                                    val probe = StreamInspector.inspect(
+                                        safeUrl, normalized.headers, "$streamType $safeUrl",
+                                        connectTimeoutMs = 3_000, readTimeoutMs = 3_000, maxRedirects = 2
+                                    )
+                                    if (probe.httpStatus !in 200..299) {
+                                        throw IllegalStateException("HTTP ${probe.httpStatus}: stream probe failed")
+                                    }
+                                    if (probe.isHtml || probe.contentType.equals("text/html", true) ||
+                                        probe.contentType.equals("application/xhtml+xml", true)) {
+                                        throw IllegalStateException("HTTP ${probe.httpStatus}: provider returned an HTML page, not media")
+                                    }
+                                    val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
+                                    UniversalProviderEngine.recordAttempt(
+                                        provider.providerId, true, probeElapsed, "Stream candidate accepted"
+                                    )
+                                    playable = candidate
+                                    break
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
+                                    val failureMessage = failure.message ?: failure.javaClass.simpleName
+                                    val httpCode = Regex("""HTTP\s+(\d{3})""", RegexOption.IGNORE_CASE)
+                                        .find(failureMessage)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                    UniversalProviderEngine.recordAttempt(
+                                        provider.providerId, false, probeElapsed, failureMessage, httpCode
+                                    )
+                                    lastFailure = failure
                                 }
-                                if (probe.isHtml || probe.contentType.equals("text/html", true) ||
-                                    probe.contentType.equals("application/xhtml+xml", true)) {
-                                    throw IllegalStateException("HTTP ${probe.httpStatus}: provider returned an HTML page, not media")
-                                }
-                                val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
-                                UniversalProviderEngine.recordAttempt(
-                                    provider.providerId, true, probeElapsed, "Stream candidate accepted"
-                                )
-                                playable = candidate
-                                break
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                // Never turn lifecycle/user cancellation into a provider fallback.
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                val probeElapsed = (System.nanoTime() - probeStarted) / 1_000_000
-                                val failureMessage = failure.message ?: failure.javaClass.simpleName
-                                val httpCode = Regex("""HTTP\s+(\d{3})""", RegexOption.IGNORE_CASE)
-                                    .find(failureMessage)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                                UniversalProviderEngine.recordAttempt(
-                                    provider.providerId, false, probeElapsed, failureMessage, httpCode
-                                )
-                                lastFailure = failure
                             }
+                            if (playable != null) break
                         }
                         if (playable == null && lastFailure != null) {
                             throw IllegalStateException(
