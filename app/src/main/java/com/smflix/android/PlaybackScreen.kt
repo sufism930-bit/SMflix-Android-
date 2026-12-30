@@ -143,6 +143,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
     var availableSources by remember(film) { mutableStateOf<List<ExtensionEngine.StreamSource>>(emptyList()) }
     var switchTarget by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
     var showSourceDialog by remember(film) { mutableStateOf(false) }
+    var providerSetupComplete by remember(film) { mutableStateOf(false) }
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
     var playbackDiagnostic by remember(film) { mutableStateOf<String?>(null) }
@@ -246,6 +247,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 error = failure.message ?: "Could not prepare the selected addon stream."
                 loading = false
             }
+            providerSetupComplete = true
             return@LaunchedEffect
         }
         stream = withContext(Dispatchers.IO) {
@@ -392,6 +394,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 }.firstOrNull()
             }
         }
+        providerSetupComplete = true
         val selected = stream
         if (selected == null) {
             loading = false
@@ -525,7 +528,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
 
 
     // Discover alternate manifest-provider streams without delaying the first playable source.
-    LaunchedEffect(film, stream, addonStream, loading) {
+    LaunchedEffect(film, stream, addonStream, providerSetupComplete) {
+        if (!providerSetupComplete) return@LaunchedEffect
         val first = stream
         val existingSources = availableSources
         val alreadyKnown = existingSources.map { it.url }.toSet() + listOfNotNull(first?.url)
