@@ -156,7 +156,7 @@ internal object SandboxJsOperationBootstrap {
         val call = SandboxPluginOperationContract.decodeCall(operationEnvelope)
         val quotedOperation = JSONObject.quote(call.operation.wireName)
         val quotedArguments = JSONObject.quote(call.arguments.toString())
-        return verifiedScript + "\n" + """
+        return """
             (async () => {
               const __port = await android.getNamedPort("smflixHost");
               const __pending = new Map();
@@ -208,7 +208,7 @@ internal object SandboxJsOperationBootstrap {
                 return Object.freeze(response);
               };
               globalThis.smflix = Object.freeze({ http: Object.freeze({ fetch: globalThis.fetch }) });
-              const __operation = JSON.parse($quotedOperation);
+              // Run the verified entrypoint only after the restricted HTTP bridge is installed.\n              $verifiedScript\n              const __operation = JSON.parse($quotedOperation);
               const __arguments = JSON.parse($quotedArguments);
               const __api = globalThis.smflixPlugin;
               if (!__api || typeof __api[__operation] !== "function") {
