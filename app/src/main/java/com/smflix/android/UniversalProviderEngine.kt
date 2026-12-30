@@ -44,16 +44,25 @@ object UniversalProviderEngine {
         }
     }
     /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */
+    /**
+     * Best-effort playback diagnostics. All log-list access is serialized by this object's
+     * monitor (diagnostics(), clearDiagnostics(), record(), recordAttempt() and this method).
+     * Diagnostics must never be allowed to interrupt playback, including on malformed input.
+     */
     @Synchronized fun recordPlaybackDiagnostic(provider:String, level:String, reason:String) {
-        if(!diagnosticsEnabled) return
-        val normalized = when(level.uppercase()) {
-            "ERROR" -> "ERROR"
-            "WARN", "WARNING" -> "WARN"
-            "SUCCESS" -> "SUCCESS"
-            else -> "INFO"
+        try {
+            if(!diagnosticsEnabled) return
+            val normalized = when(level.uppercase()) {
+                "ERROR" -> "ERROR"
+                "WARN", "WARNING" -> "WARN"
+                "SUCCESS" -> "SUCCESS"
+                else -> "INFO"
+            }
+            logs.add(0, Diagnostic(System.currentTimeMillis(), provider.take(80), normalized, sanitize(reason)))
+            while(logs.size > 100) logs.removeAt(logs.lastIndex)
+        } catch (_: Throwable) {
+            // Diagnostics are deliberately non-critical and must never crash playback.
         }
-        logs.add(0, Diagnostic(System.currentTimeMillis(), provider.take(80), normalized, sanitize(reason)))
-        while(logs.size > 100) logs.removeAt(logs.lastIndex)
     }
 
     /** Records each stream candidate without changing aggregate provider health counters. */
