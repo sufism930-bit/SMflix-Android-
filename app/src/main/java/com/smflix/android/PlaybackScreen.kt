@@ -589,6 +589,38 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     if (streams.isNotEmpty()) break
                 }
             }
+            val restProviders = ExtensionRestRuntime.configs(context, activeProfile).filter { it.enabled }
+            for (config in restProviders) {
+                for (lookupId in lookupIds) {
+                    val streams = try {
+                        kotlinx.coroutines.withTimeout(15_000L) {
+                            ExtensionRestRuntime.getStreams(context, config, lookupId, activeProfile)
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Log.w("SMflixPlayback", "Alternate REST source fetch failed provider=${config.name} id=$lookupId: ${failure.message}")
+                        emptyList()
+                    }
+                    for (candidate in streams) {
+                        if (candidate.url in alreadyKnown || results.any { it.url == candidate.url }) continue
+                        try {
+                            val safeUrl = validatePlayableStreamUrl(candidate.url, "REST provider ${config.name}")
+                            val probe = StreamInspector.inspect(
+                                safeUrl, candidate.headers, "${candidate.type} $safeUrl",
+                                connectTimeoutMs = 3_000, readTimeoutMs = 3_000, maxRedirects = 2
+                            )
+                            if (probe.httpStatus !in 200..299 || probe.isHtml ||
+                                probe.contentType.equals("text/html", true) ||
+                                probe.contentType.equals("application/xhtml+xml", true)) continue
+                            results += candidate.copy(name = config.name, url = safeUrl)
+                        } catch (failure: Exception) {
+                            Log.i("SMflixPlayback", "Rejected alternate REST source provider=${config.name}: ${failure.message}")
+                        }
+                    }
+                    if (streams.isNotEmpty()) break
+                }
+            }
             results
         }
         if (stream?.url == first?.url) {
