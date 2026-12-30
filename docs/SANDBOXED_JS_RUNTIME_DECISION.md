@@ -30,6 +30,7 @@ Reasons:
 ## Compatibility work required
 
 - Define and document the supported plugin entrypoint/API.
+- Connect the host message dispatcher to AndroidX `JavaScriptIsolate` message ports and validate the full request/response lifecycle.
 - Test Nuvio-style plugin examples and identify unsupported Node/browser APIs and module formats.
 - Normalize all outputs through the existing `MediaProvider` models.
 - Reject malformed JSON, oversized output, invalid stream URLs, unsafe headers, and cross-origin subtitle forwarding.
@@ -41,7 +42,9 @@ Reasons:
 - Added `AndroidXJsSandboxExecutor`, which accepts only `VerifiedSandboxPlugin`, checks runtime support, requires heap-limit, isolate-termination, message-port, and bounded-evaluation-result features, applies a 32 MiB default heap cap and 256 KiB result cap, and closes the dedicated sandbox on completion, timeout, or cancellation.
 - The executor deliberately creates AndroidX's dedicated isolated process from the app process; it is not nested inside the older isolated Messenger service.
 - Added JVM tests for the runtime feature gate. These do not replace device/WebView instrumentation tests.
-- The executor is not yet wired into `SandboxedJsRuntime` / `JsPluginAdapter`; the host HTTP message-port broker protocol and provider module compatibility layer are still outstanding.
+- Added a versioned JSON host-message protocol for bounded HTTP calls. It accepts only the `http` operation, validates request IDs, HTTPS targets, methods, headers and request bodies, and caps response payloads at 256 KiB to fit the isolate result budget.
+- Added a host-only HTTP message dispatcher that derives plugin quota identity from `VerifiedSandboxPlugin`, delegates to the existing broker bridge, filters response headers, and returns sanitized failures. JVM tests cover protocol validation, safe-header filtering, response encoding, and verified-plugin identity.
+- The executor is not yet wired into `SandboxedJsRuntime` / `JsPluginAdapter`; the host protocol and dispatcher are implemented as testable foundations but are not yet connected to AndroidX message-port callbacks. Provider module compatibility remains outstanding.
 - No explicit JS stack-size control is exposed by this AndroidX API. The design therefore relies on heap limits, bounded evaluation results, wall-clock timeout, isolate termination, and closing the dedicated sandbox process.
 - The app's existing isolated Messenger service remains fail-closed and returns `ENGINE_UNAVAILABLE`.
 - No JavaScript is executed yet.
