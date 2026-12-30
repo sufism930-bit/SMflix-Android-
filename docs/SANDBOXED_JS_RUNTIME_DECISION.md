@@ -109,3 +109,8 @@ Before any provider is enabled, add and run device tests covering:
 7. Process termination and repeated open/close cycles: termination is handled without leaking callback executors or reusing dead ports.
 
 Run the suite on at least one supported physical Android device and one emulator where the AndroidX JavaScriptEngine provider is available. Record API level, provider availability, supported feature set, and test outcome. A device without the required sandbox features is a valid fail-closed test, not a successful IPC coverage substitute.
+
+
+- Added an Android instrumentation smoke test for the real AndroidX sandbox/message-port boundary. It creates a sandbox and isolate, opens the same lifecycle-scoped HTTP session used by the operation runner, sends a versioned HTTP envelope from JavaScript, and verifies the host dispatcher reply and verified-plugin quota identity using a fake in-memory transport.
+- Configured the Android instrumentation runner and added an emulator-backed `connectedDebugAndroidTest` CI step. The test explicitly skips when JavaScriptEngine or any required feature is unavailable; such a skip is a fail-closed compatibility result, not proof that message-port execution passed on that runtime.
+- The emulator test has not yet completed for this commit. A successful JVM test/debug build alone is insufficient; inspect the instrumentation job result and its test report before treating the device IPC path as verified.
