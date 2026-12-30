@@ -209,7 +209,10 @@ internal object SandboxJsOperationBootstrap {
               };
               globalThis.smflix = Object.freeze({ http: Object.freeze({ fetch: globalThis.fetch }) });
               // Run the verified entrypoint only after the restricted HTTP bridge is installed.
-              {\n                $verifiedScript\n              }\n              const __operation = JSON.parse($quotedOperation);
+              {
+                $verifiedScript
+              }
+              const __operation = JSON.parse($quotedOperation);
               const __arguments = JSON.parse($quotedArguments);
               const __api = globalThis.smflixPlugin;
               if (!__api || typeof __api[__operation] !== "function") {
