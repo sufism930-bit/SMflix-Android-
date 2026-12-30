@@ -53,7 +53,9 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     kapt("androidx.room:room-compiler:2.6.1")
-    // Stable AndroidX isolated JavaScript runtime; exact version pinned for reproducible builds.
+    // QuickJS is loaded only by the dedicated isolated addon service process.
+    implementation("app.cash.quickjs:quickjs-android:0.9.2")
+    // Existing AndroidX isolated JS support remains available for the separate verified-provider path.
     implementation("androidx.javascriptengine:javascriptengine:1.1.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
     implementation(composeBom)
