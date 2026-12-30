@@ -261,7 +261,23 @@ class IsolatedQuickJsAddonService : Service() {
                 names = ["getStreams", "getStream", "resolveStreams", "fetchStreams", "getStreamUrls", "streams"];
               }
               var found = findFunction(names);
+              // A CommonJS module may export the provider function itself as module.exports
+              // or module.exports.default rather than exporting a named method.
+              function findDefaultFunction() {
+                for (var r = 0; r < roots.length; r++) {
+                  var root = roots[r];
+                  if (root.label !== "globalThis" && typeof root.value === "function") {
+                    return { fn: root.value, owner: root.value, name: "default", source: root.label };
+                  }
+                  var defaultValue = safeGet(root.value, "default");
+                  if (typeof defaultValue === "function") {
+                    return { fn: defaultValue, owner: root.value, name: "default", source: root.label + ".default" };
+                  }
+                }
+                return null;
+              }
               var value;
+              if (!found && $methodLiteral === "getStreams") found = findDefaultFunction();
               if (found) {
                 value = callSync(found, args);
               } else if ($methodLiteral === "getStreams") {
