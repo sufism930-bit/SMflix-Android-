@@ -112,7 +112,7 @@ internal object SandboxPluginOperationContract {
         require(value is String && value.length in min..max) {
             "Invalid plugin operation argument: $key"
         }
-        require(value.none { it == '\\r' || it == '\\n' || it == '\\u0000' }) {
+        require(value.none { it == '\r' || it == '\n' || it == '\u0000' }) {
             "Invalid plugin operation argument: $key"
         }
     }
