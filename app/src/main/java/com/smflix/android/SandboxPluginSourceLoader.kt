@@ -1,0 +1,79 @@
+package com.smflix.android
+
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
+
+/**
+ * Fetches a bounded HTTPS document through the app-owned, DNS-pinned transport.
+ * Implementations must return the final URL after redirects; callers reject redirects
+ * so signed metadata cannot silently change its retrieval origin.
+ */
+fun interface SandboxPluginDocumentFetcher {
+    fun fetch(url: String, maxBytes: Int): FetchedPluginDocument
+}
+
+data class FetchedPluginDocument(
+    val finalUrl: String,
+    val body: ByteArray
+)
+
+/**
+ * Loads publisher-signed plugin metadata and then its exact script. Trust is never
+ * inherited from the repository: only SandboxPluginTrustVerifier's app-pinned key
+ * source can mint a VerifiedSandboxPlugin.
+ */
+class SandboxPluginSourceLoader(
+    private val fetcher: SandboxPluginDocumentFetcher,
+    private val verifier: SandboxPluginTrustVerifier
+) {
+    fun load(metadataUrl: String): VerifiedSandboxPlugin {
+        val safeMetadataUrl = canonicalHttpsUrl(metadataUrl)
+        val metadataDocument = fetcher.fetch(safeMetadataUrl, MAX_METADATA_BYTES)
+        require(canonicalHttpsUrl(metadataDocument.finalUrl) == safeMetadataUrl) {
+            "Plugin metadata redirects are not allowed"
+        }
+        require(metadataDocument.body.size in 1..MAX_METADATA_BYTES) {
+            "Plugin metadata document is empty or exceeds the limit"
+        }
+        val metadataJson = JSONObject(decodeUtf8(metadataDocument.body))
+        val metadata = SignedSandboxPlugin(
+            pluginId = metadataJson.getString("pluginId"),
+            pluginUrl = canonicalHttpsUrl(metadataJson.getString("pluginUrl")),
+            version = metadataJson.getString("version"),
+            scriptSha256 = metadataJson.getString("scriptSha256"),
+            publisherKeyId = metadataJson.getString("publisherKeyId"),
+            signatureBase64 = metadataJson.getString("signature")
+        )
+
+        val scriptDocument = fetcher.fetch(metadata.pluginUrl, MAX_SCRIPT_BYTES)
+        require(canonicalHttpsUrl(scriptDocument.finalUrl) == metadata.pluginUrl) {
+            "Plugin script redirects are not allowed"
+        }
+        require(scriptDocument.body.size in 1..MAX_SCRIPT_BYTES) {
+            "Plugin script is empty or exceeds the limit"
+        }
+        val script = decodeUtf8(scriptDocument.body)
+        return verifier.verify(metadata, script)
+            ?: throw SecurityException("Plugin publisher signature or script digest verification failed")
+    }
+
+    private fun canonicalHttpsUrl(value: String): String {
+        val validated = SandboxHttpPolicy.validateTarget(value)
+        require(validated.url == value) { "Plugin URLs must use canonical HTTPS form" }
+        return validated.url
+    }
+
+    private fun decodeUtf8(bytes: ByteArray): String =
+        StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+
+    companion object {
+        const val MAX_METADATA_BYTES = 16 * 1024
+        const val MAX_SCRIPT_BYTES = 512 * 1024
+    }
+}
