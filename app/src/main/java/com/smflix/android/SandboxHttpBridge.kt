@@ -14,7 +14,7 @@ fun interface SandboxHttpTransport {
     fun execute(
         request: SandboxHttpRequestPolicy.Request,
         pluginId: String,
-        cancellationSignal: CancellationSignal? = null
+        cancellationSignal: CancellationSignal?
     ): SandboxHttpBroker.Response
 }
 
