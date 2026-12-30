@@ -44,8 +44,8 @@ Reasons:
 - Added JVM tests for the runtime feature gate. These do not replace device/WebView instrumentation tests.
 - Added a versioned JSON host-message protocol for bounded HTTP calls. It accepts only the `http` operation, validates request IDs, HTTPS targets, methods, headers and request bodies, and caps response payloads at 256 KiB to fit the isolate result budget.
 - Added a host-only HTTP message dispatcher that derives plugin quota identity from `VerifiedSandboxPlugin`, delegates to the existing broker bridge, filters response headers, and returns sanitized failures. JVM tests cover protocol validation, safe-header filtering, response encoding, and verified-plugin identity.
-- Added `AndroidXHttpMessagePortSession`, which creates the AndroidX `MessagePortClient` channel, bounds inbound UTF-8 message size, dispatches only versioned HTTP envelopes through the verified-plugin dispatcher, returns sanitized protocol replies, and closes the port/cancels broker work/shuts down its callback executor with the session. This is the first actual IPC connection; the plugin operation/module adapter is still not wired.
-- The executor is not yet wired into `SandboxedJsRuntime` / `JsPluginAdapter`; the host protocol and dispatcher are implemented as testable foundations but are not yet connected to AndroidX message-port callbacks. Provider module compatibility remains outstanding.
+- Added `AndroidXHttpMessagePortSession`, which creates the AndroidX `MessagePortClient` channel, bounds inbound UTF-8 message size, dispatches only versioned HTTP envelopes through the verified-plugin dispatcher, returns sanitized protocol replies, and closes the port/cancels broker work/shuts down its callback executor with the session.
+- The AndroidX operation runner opens this session for each verified plugin operation and installs the restricted fetch shim before running the verified entrypoint. The runtime factory composes the loader, signature/version checks, runner, and dispatcher, but is deliberately not installed in the default provider graph. Provider module compatibility remains outstanding.
 - No explicit JS stack-size control is exposed by this AndroidX API. The design therefore relies on heap limits, bounded evaluation results, wall-clock timeout, isolate termination, and closing the dedicated sandbox process.
 - The app's existing isolated Messenger service remains fail-closed and returns `ENGINE_UNAVAILABLE`.
 - No JavaScript is executed yet.
@@ -92,3 +92,20 @@ Reasons:
 - Factory construction requires a non-empty, explicitly supplied app-pinned publisher-key map (maximum 64 keys; bounded key IDs). It does not ship default publishers, trust repository-provided keys, or enable repository entries.
 - The factory is not currently installed into the app's default provider graph or user interface. This keeps executable providers quarantined until approved publisher keys are provisioned and device instrumentation is completed.
 - The operation runner and message-port session are connected within this factory-created runtime. The remaining gate is device/WebView instrumentation and explicit product-level integration/approval; no claim of Nuvio/Node.js/ESM compatibility is made.
+
+
+## Device instrumentation gate (not yet run)
+
+The current GitHub Actions workflow runs JVM unit tests and a debug APK build only; it does not provision an Android emulator or execute `connectedAndroidTest`. Therefore a green PR workflow is not evidence that the AndroidX sandbox service or message-port IPC works on a real device.
+
+Before any provider is enabled, add and run device tests covering:
+
+1. Runtime availability and required-feature gating: unsupported devices must fail closed without creating a provider session.
+2. Message-port round trip: app-to-isolate and isolate-to-app messages arrive with the expected request IDs and protocol envelope.
+3. Session close: the app port closes, queued broker work observes cancellation, and callbacks after close cannot restart work.
+4. Timeout and coroutine cancellation: pending evaluation is cancelled and the isolate/sandbox is closed; late sandbox creation is also closed.
+5. Malformed, non-string, and oversized inbound messages: no broker request is issued and the session remains bounded.
+6. Broker boundary: non-HTTPS/private-address targets, disallowed methods/headers, unsafe redirects, and oversized responses are rejected.
+7. Process termination and repeated open/close cycles: termination is handled without leaking callback executors or reusing dead ports.
+
+Run the suite on at least one supported physical Android device and one emulator where the AndroidX JavaScriptEngine provider is available. Record API level, provider availability, supported feature set, and test outcome. A device without the required sandbox features is a valid fail-closed test, not a successful IPC coverage substitute.
