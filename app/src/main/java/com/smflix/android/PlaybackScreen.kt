@@ -140,6 +140,9 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
         }
     }
     var stream by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
+    var availableSources by remember(film) { mutableStateOf<List<ExtensionEngine.StreamSource>>(emptyList()) }
+    var switchTarget by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
+    var showSourceDialog by remember(film) { mutableStateOf(false) }
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
     var playbackDiagnostic by remember(film) { mutableStateOf<String?>(null) }
@@ -510,6 +513,185 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
         }
     }
 
+
+    // Discover alternate manifest-provider streams without delaying the first playable source.
+    LaunchedEffect(film, stream, addonStream) {
+        val first = stream ?: return@LaunchedEffect
+        val alreadyKnown = availableSources.map { it.url }.toSet()
+        val discovered = withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
+            val activeProfile = prefs.getString("active_profile", "Main Profile") ?: "Main Profile"
+            val type = resolveStreamProviderContentType(film)
+            val lookupIds = resolvePlaybackExternalLookupIds(context, film)
+            val snapshot = ExtensionEngine.state()
+            if (snapshot.safeMode) return@withContext emptyList()
+            val providers = snapshot.providers.filter {
+                it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
+                    ExtensionEngine.Category.STREAMS in it.categories
+            }.sortedBy { it.priority }
+            val results = mutableListOf<ExtensionEngine.StreamSource>()
+            for (provider in providers) {
+                val prefixes = provider.manifest?.optJSONArray("idPrefixes")
+                val supportedPrefixes = (0 until (prefixes?.length() ?: 0))
+                    .map { prefixes?.optString(it).orEmpty().trim().lowercase() }
+                    .filter { it.isNotBlank() }
+                val ids = lookupIds.filter { id ->
+                    supportedPrefixes.isEmpty() || supportedPrefixes.any { id.lowercase().startsWith(it) }
+                }
+                for (lookupId in ids) {
+                    val streams = try {
+                        kotlinx.coroutines.withTimeout(15_000L) {
+                            ManifestAdapter(provider, type).getStreams(lookupId)
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Log.w("SMflixPlayback", "Alternate source fetch failed provider=${provider.name} id=$lookupId: ${failure.message}")
+                        emptyList()
+                    }
+                    for (candidate in streams) {
+                        if (candidate.url in alreadyKnown || results.any { it.url == candidate.url }) continue
+                        try {
+                            val safeUrl = candidate.validatedUrl()
+                            val probe = StreamInspector.inspect(
+                                safeUrl, candidate.headers, "${candidate.mimeType} $safeUrl",
+                                connectTimeoutMs = 3_000, readTimeoutMs = 3_000, maxRedirects = 2
+                            )
+                            if (probe.httpStatus !in 200..299 || probe.isHtml ||
+                                probe.contentType.equals("text/html", true) ||
+                                probe.contentType.equals("application/xhtml+xml", true)) continue
+                            results += ExtensionEngine.StreamSource(
+                                provider.name, candidate.name, safeUrl, candidate.mimeType,
+                                candidate.mimeType, candidate.headers,
+                                candidate.subtitles.map {
+                                    ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
+                                }
+                            )
+                        } catch (failure: Exception) {
+                            Log.i("SMflixPlayback", "Rejected alternate source provider=${provider.name}: ${failure.message}")
+                        }
+                    }
+                    if (streams.isNotEmpty()) break
+                }
+            }
+            results
+        }
+        if (stream === first || stream?.url == first.url) {
+            availableSources = (listOf(first) + discovered)
+                .distinctBy { it.url }
+        }
+    }
+
+    // User-initiated source changes are isolated from the initial autoplay path.
+    LaunchedEffect(switchTarget) {
+        val selected = switchTarget ?: return@LaunchedEffect
+        val resumeAt = player.currentPosition.coerceAtLeast(0L)
+        loading = true
+        error = null
+        playbackDiagnostic = null
+        detectedFormatLabel = null
+        try {
+            val playableUrl = validatePlayableStreamUrl(selected.url, "source switch: ${selected.name}")
+            val inspection = withContext(Dispatchers.IO) {
+                StreamInspector.inspect(playableUrl, selected.headers, "${selected.type} $playableUrl")
+            }
+            playbackDiagnostic = StreamInspector.diagnostic(selected.name, inspection)
+            if (inspection.httpStatus !in 200..299 || inspection.isHtml ||
+                inspection.contentType.equals("text/html", true) ||
+                inspection.contentType.equals("application/xhtml+xml", true)) {
+                throw IllegalStateException(playbackDiagnostic ?: "Selected source is not playable.")
+            }
+            detectedFormatLabel = when (inspection.format) {
+                StreamInspector.Format.HLS -> "HLS"
+                StreamInspector.Format.DASH -> "DASH"
+                StreamInspector.Format.PROGRESSIVE -> "MP4 / Progressive"
+            }
+            val finalUrl = validatePlayableStreamUrl(inspection.finalUrl, "source switch redirect")
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(selected.headers)
+            val itemBuilder = MediaItem.Builder().setUri(Uri.parse(finalUrl))
+            when (inspection.format) {
+                StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                StreamInspector.Format.PROGRESSIVE -> {
+                    val path = runCatching { java.net.URL(finalUrl).path.lowercase(Locale.ROOT) }.getOrDefault("")
+                    if (inspection.contentType.equals("video/mp4", true) ||
+                        inspection.contentType.equals("application/mp4", true) ||
+                        path.endsWith(".mp4") || path.endsWith(".m4v")) {
+                        itemBuilder.setMimeType(MimeTypes.VIDEO_MP4)
+                    }
+                }
+            }
+            val subtitles = selected.subtitles.mapNotNull { subtitle ->
+                if (!isSameOriginSubtitleUrl(finalUrl, subtitle.url)) return@mapNotNull null
+                val safe = runCatching { validatePlayableStreamUrl(subtitle.url, "source subtitle") }.getOrNull()
+                    ?: return@mapNotNull null
+                val uri = Uri.parse(safe)
+                val path = uri.path.orEmpty().lowercase()
+                val mime = when {
+                    path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
+                    path.endsWith(".ttml") || path.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+                    else -> MimeTypes.TEXT_VTT
+                }
+                MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime)
+                    .setLanguage(subtitle.lang ?: "und")
+                    .setLabel(subtitle.label ?: subtitle.lang ?: "External subtitle").build()
+            }
+            if (subtitles.isNotEmpty()) itemBuilder.setSubtitleConfigurations(subtitles)
+            val source = DefaultMediaSourceFactory(context)
+                .setDataSourceFactory(httpFactory).createMediaSource(itemBuilder.build())
+            player.stop()
+            player.clearMediaItems()
+            player.setMediaSource(source)
+            player.seekTo(resumeAt)
+            player.prepare()
+            player.playWhenReady = true
+            player.setPlaybackSpeed(speed)
+            if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            stream = selected
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.e("SMflixPlayback", "Source switch failed provider=${selected.name}", failure)
+            error = failure.message ?: "Could not switch to the selected source."
+            loading = false
+        } finally {
+            switchTarget = null
+        }
+    }
+
+    if (showSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showSourceDialog = false },
+            containerColor = PlayerPanel,
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            title = { Text("Select playback source") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    if (availableSources.isEmpty()) {
+                        Text("No alternate sources are available yet.", color = PlayerMuted)
+                    } else {
+                        availableSources.forEachIndexed { index, source ->
+                            val provider = source.name.ifBlank { "Provider ${index + 1}" }
+                            val title = source.title.ifBlank { film.title }
+                            val qualityLabel = source.quality?.takeIf { it.isNotBlank() }
+                                ?: source.type.takeIf { it.isNotBlank() } ?: "Auto"
+                            PlayerMenuRow("$provider • $title • $qualityLabel", source.url == stream?.url) {
+                                showSourceDialog = false
+                                if (source.url != stream?.url) switchTarget = source
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSourceDialog = false }) { Text("Close", color = PlayerRose) }
+            }
+        )
+    }
+
     LaunchedEffect(sleepMinutes) {
         if (sleepMinutes > 0) {
             delay(sleepMinutes * 60_000L)
@@ -646,6 +828,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     Text(error.orEmpty(), color = PlayerMuted, fontSize = 11.sp)
                     playbackDiagnostic?.let { Text(it, color = PlayerRose, fontSize = 10.sp) }
                     Text("Check the provider stream URL, access headers and supported format.", color = PlayerMuted, fontSize = 10.sp)
+                    OutlinedButton(onClick = { showSourceDialog = true }) { Text("Source (${availableSources.size})") }
                     if (stream != null) {
                         OutlinedButton(onClick = {
                             error = null
@@ -705,6 +888,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     PlayerMenuButton("Quality", quality) { menu = "quality" }
                     PlayerMenuButton("Audio", "Track") { menu = "audio" }
                     PlayerMenuButton("Subtitles", if (tracks.any { it.type == C.TRACK_TYPE_TEXT }) "Tracks" else "Off") { menu = "subtitles" }
+                    PlayerMenuButton("Source", "${availableSources.size}") { showSourceDialog = true }
                     PlayerMenuButton("More", "⋯") { menu = "more" }
                 }
                 if (abStart >= 0L) {
