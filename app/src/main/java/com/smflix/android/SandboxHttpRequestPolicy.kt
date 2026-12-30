@@ -17,6 +17,9 @@ object SandboxHttpRequestPolicy {
     private val allowedResponseMediaTypes = setOf(
         "application/json",
         "application/manifest+json",
+        "application/javascript",
+        "text/javascript",
+        "application/ecmascript",
         "text/html",
         "text/plain",
         "application/xml",
