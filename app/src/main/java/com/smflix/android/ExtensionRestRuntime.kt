@@ -51,7 +51,7 @@ object ExtensionRestRuntime {
     private const val PREFS = "smflix_rest_providers"
     private const val KEY_ALIAS = "smflix_rest_provider_secret_v1"
     private const val MAX_BYTES = 2 * 1024 * 1024
-    private const val TIMEOUT = 8000
+    private const val TIMEOUT = 15_000
     private val consecutiveFailures = ConcurrentHashMap<String,Int>()
 
     fun save(context: Context, config: Config, secret: String, profile: String = "Main Profile") {

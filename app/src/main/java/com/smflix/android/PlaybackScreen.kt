@@ -54,6 +54,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.max
 import org.json.JSONArray
+import com.smflix.android.addons.AddonRepository
+import com.smflix.android.addons.JsAddonRunner
 
 private val PlayerInk = Color(0xFF050507)
 private val PlayerPanel = Color(0xE617161B)
@@ -280,6 +282,10 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                         // Repository children remain opt-in and are never bulk-enabled here.
                         imported.filter { it.format == ExtensionEngine.Format.MANIFEST && it.repositoryUrl == null }
                             .forEach { ExtensionEngine.setProviderEnabled(it.id, true) }
+                        val indexedRepository = ExtensionEngine.state().repositories.firstOrNull { it.url == url }
+                        if (indexedRepository != null && entry.optBoolean("trust_unverified", false)) {
+                            RepositoryTrustStore.restore(context, RepoIndexAdapter(indexedRepository))
+                        }
                     }
                 }
                 val type = resolveStreamProviderContentType(film)
@@ -382,7 +388,56 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                         playable
                     }
                 }
-                manifestStream ?: ExtensionRestRuntime.configs(context,activeProfile).asSequence().filter{it.enabled}.mapNotNull { cfg ->
+                val jsProviders = providerSnapshot.providers.filter {
+                    it.enabled && it.format == ExtensionEngine.Format.JS_QUARANTINED &&
+                        ExtensionEngine.Category.STREAMS in it.categories
+                }.sortedBy { it.priority }
+                val jsStream = if (providerSnapshot.safeMode) null else {
+                    val addonRepository = AddonRepository(context)
+                    var playable: ExtensionEngine.StreamSource? = null
+                    for (provider in jsProviders) {
+                        try {
+                            val installedAddon = addonRepository.installQuarantinedScript(provider)
+                            for (lookupId in lookupIds) {
+                                Log.i("SMflixPlayback", "QuickJS getStreams provider=${provider.name} providerId=${provider.id} type=$type lookupId=$lookupId")
+                                val response = kotlinx.coroutines.withTimeout(18_000L) {
+                                    JsAddonRunner(context, installedAddon).getStreams(lookupId, type)
+                                }
+                                for (candidate in response.streams) {
+                                    try {
+                                        val safeUrl = validatePlayableStreamUrl(candidate.url, "QuickJS provider ${provider.name}")
+                                        val probe = StreamInspector.inspect(
+                                            safeUrl, candidate.headers, "Addon $safeUrl",
+                                            connectTimeoutMs = 3_000, readTimeoutMs = 3_000, maxRedirects = 2
+                                        )
+                                        if (probe.httpStatus !in 200..299 || probe.isHtml ||
+                                            probe.contentType.equals("text/html", true) ||
+                                            probe.contentType.equals("application/xhtml+xml", true)) continue
+                                        playable = ExtensionEngine.StreamSource(
+                                            provider.name,
+                                            candidate.title?.takeIf { it.isNotBlank() } ?: candidate.quality ?: provider.name,
+                                            safeUrl,
+                                            candidate.quality,
+                                            "Addon",
+                                            candidate.headers
+                                        )
+                                        break
+                                    } catch (failure: Exception) {
+                                        Log.i("SMflixPlayback", "Rejected QuickJS stream provider=${provider.id}: ${failure.message}")
+                                    }
+                                }
+                                if (playable != null) break
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            Log.w("SMflixPlayback", "QuickJS getStreams failed provider=${provider.id} type=$type: ${failure.message}")
+                        }
+                        if (playable != null) break
+                    }
+                    playable
+                }
+                manifestStream ?: jsStream ?: ExtensionRestRuntime.configs(context,activeProfile).asSequence().filter{it.enabled}.mapNotNull { cfg ->
                     lookupIds.asSequence().mapNotNull { lookupId ->
                         runCatching {
                             ExtensionRestRuntime.getStreams(context,cfg,lookupId,activeProfile).firstOrNull()?.let { value ->
@@ -587,6 +642,56 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                         }
                     }
                     if (streams.isNotEmpty()) break
+                }
+            }
+            val jsProviders = snapshot.providers.filter {
+                it.enabled && it.format == ExtensionEngine.Format.JS_QUARANTINED &&
+                    ExtensionEngine.Category.STREAMS in it.categories
+            }.sortedBy { it.priority }
+            val addonRepository = AddonRepository(context)
+            for (provider in jsProviders) {
+                try {
+                    val installedAddon = addonRepository.installQuarantinedScript(provider)
+                    for (lookupId in lookupIds) {
+                        val addonStreams = try {
+                            kotlinx.coroutines.withTimeout(18_000L) {
+                                JsAddonRunner(context, installedAddon).getStreams(lookupId, type).streams
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            Log.w("SMflixPlayback", "Alternate QuickJS source fetch failed provider=${provider.id} id=$lookupId: ${failure.message}")
+                            emptyList()
+                        }
+                        for (candidate in addonStreams) {
+                            if (candidate.url in alreadyKnown || results.any { it.url == candidate.url }) continue
+                            try {
+                                val safeUrl = validatePlayableStreamUrl(candidate.url, "QuickJS provider ${provider.name}")
+                                val probe = StreamInspector.inspect(
+                                    safeUrl, candidate.headers, "Addon $safeUrl",
+                                    connectTimeoutMs = 3_000, readTimeoutMs = 3_000, maxRedirects = 2
+                                )
+                                if (probe.httpStatus !in 200..299 || probe.isHtml ||
+                                    probe.contentType.equals("text/html", true) ||
+                                    probe.contentType.equals("application/xhtml+xml", true)) continue
+                                results += ExtensionEngine.StreamSource(
+                                    provider.name,
+                                    candidate.title?.takeIf { it.isNotBlank() } ?: candidate.quality ?: provider.name,
+                                    safeUrl,
+                                    candidate.quality,
+                                    "Addon",
+                                    candidate.headers
+                                )
+                            } catch (failure: Exception) {
+                                Log.i("SMflixPlayback", "Rejected alternate QuickJS source provider=${provider.id}: ${failure.message}")
+                            }
+                        }
+                        if (addonStreams.isNotEmpty()) break
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("SMflixPlayback", "Alternate QuickJS provider install failed provider=${provider.id}: ${failure.message}")
                 }
             }
             val restProviders = ExtensionRestRuntime.configs(context, activeProfile).filter { it.enabled }

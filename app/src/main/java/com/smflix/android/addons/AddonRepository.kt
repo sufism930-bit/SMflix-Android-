@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URL
 import java.util.UUID
+import com.smflix.android.ExtensionEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -123,6 +124,73 @@ class AddonRepository(
             temporaryFile.delete()
         }
     }
+
+    /**
+     * Caches a repository JS provider for the isolated QuickJS runner.
+     * The source is fetched only through AddonHttpBroker (HTTPS, public-DNS validation,
+     * bounded redirects and response size); the script is never evaluated in this process.
+     */
+    suspend fun installQuarantinedScript(provider: ExtensionEngine.Provider): AddonEntity =
+        withContext(Dispatchers.IO) {
+            require(provider.format == ExtensionEngine.Format.JS_QUARANTINED) {
+                "Only quarantined JavaScript providers can use this installation path"
+            }
+            require(provider.enabled) { "JavaScript provider is not enabled by its repository permission" }
+            val addonId = provider.id.takeIf { ADDON_ID_PATTERN.matches(it) }
+                ?: "repo_" + Integer.toUnsignedString(provider.id.hashCode(), 16)
+            val script = AddonHttpBroker().httpGet(provider.url, "{}")
+            val bytes = script.toByteArray(Charsets.UTF_8)
+            require(bytes.isNotEmpty()) { "Repository provider script is empty" }
+            require(bytes.size <= 512 * 1024) { "Repository provider script exceeds the isolated runner size limit" }
+
+            val directory = File(addonRoot, addonId).canonicalFile
+            val canonicalRoot = addonRoot.canonicalFile
+            require(directory.toPath().startsWith(canonicalRoot.toPath())) {
+                "Repository addon id resolves outside the private cache directory"
+            }
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw IOException("Unable to create repository addon cache directory")
+            }
+            val scriptFile = File(directory, PROVIDER_FILE_NAME)
+            val temporary = File(directory, ".$PROVIDER_FILE_NAME.${UUID.randomUUID()}.tmp")
+            try {
+                temporary.writeBytes(bytes)
+                try {
+                    java.nio.file.Files.move(
+                        temporary.toPath(), scriptFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    java.nio.file.Files.move(
+                        temporary.toPath(), scriptFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+            } finally {
+                temporary.delete()
+            }
+
+            val metadata = provider.repoEntry ?: provider.manifest ?: JSONObject()
+            val typesArray = metadata.optJSONArray("types") ?: metadata.optJSONArray("mediaTypes")
+            val types = if (typesArray != null && typesArray.length() > 0) {
+                List(typesArray.length()) { typesArray.optString(it) }.filter { it.isNotBlank() }
+            } else listOf("movie", "series", "anime")
+            val logo = metadata.optString("logo").takeUnless { it.isBlank() || it == "null" }
+            val installed = AddonEntity(
+                id = addonId,
+                name = provider.name,
+                version = provider.version,
+                manifestUrl = provider.url,
+                localScriptPath = scriptFile.absolutePath,
+                types = types,
+                logo = logo,
+                installedAt = System.currentTimeMillis(),
+                isEnabled = true
+            )
+            dao.upsert(installed)
+            installed
+        }
 
     /**
      * Reloads the installed addon's catalog declarations from its manifest.

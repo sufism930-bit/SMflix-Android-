@@ -133,4 +133,32 @@ class ExtensionEngineTest {
         assertNull(ApertureAddonAdapter.parse(entry, manifest))
     }
 
+    @Test
+    fun streamResourceAliasesAndObjectDescriptorsAreClassifiedAsStreams() {
+        val categories = ExtensionEngine.inferCategories(
+            JSONObject("""{"id":"stream-addon","resources":[{"name":"streams","types":["movie","series"]}]}""")
+        )
+        assertTrue(ExtensionEngine.Category.STREAMS in categories)
+    }
+
+    @Test
+    fun explicitStreamEndpointIsClassifiedAndRecognizedAsManifest() {
+        val manifest = JSONObject(
+            """{"id":"endpoint-addon","endpoints":{"stream":"/stream/{type}/{id}.json"}}"""
+        )
+        assertTrue(ExtensionEngine.Category.STREAMS in ExtensionEngine.inferCategories(manifest))
+        assertTrue(ExtensionEngine.isManifestPayload("https://example.org/addon", manifest))
+    }
+
+    @Test
+    fun explicitlyEnabledQuarantinedJavaScriptProviderCanBeEnabledForQuickJs() {
+        val provider = ExtensionEngine.install("https://example.invalid/provider.js").single()
+        assertEquals(ExtensionEngine.Format.JS_QUARANTINED, provider.format)
+        ExtensionEngine.setProviderEnabled(provider.id, true)
+        val enabled = ExtensionEngine.state().providers.first { it.id == provider.id }
+        assertTrue(enabled.enabled)
+        assertTrue(ExtensionEngine.Category.STREAMS in enabled.categories)
+        ExtensionEngine.setProviderEnabled(provider.id, false)
+    }
+
 }

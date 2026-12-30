@@ -273,13 +273,15 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                 val engineState=ExtensionEngine.state()
                 val linkedProviders=engineState.providers.filter{it.url==sourceUrl || it.repositoryUrl==sourceUrl}
                 val manifestProviders=linkedProviders.filter{it.format==ExtensionEngine.Format.MANIFEST}
+                val jsProviders=linkedProviders.filter{it.format==ExtensionEngine.Format.JS_QUARANTINED}
                 val apertureProviders=linkedProviders.filter{it.format==ExtensionEngine.Format.JS_QUARANTINED&&it.repoEntry?.optString("ecosystem").equals("aperture",true)}
                 val provider=manifestProviders.firstOrNull()
                 val repository=engineState.repositories.firstOrNull{it.url==sourceUrl}
                 val repositoryPresent=repository!=null
                 val isSyncing=sourceUrl in syncingUrls
                 val sourceEnabled=item.optBoolean("enabled",false) &&
-                    (manifestProviders.any{it.enabled} || (repositoryPresent && item.optBoolean("trust_unverified",false)))
+                    (manifestProviders.any{it.enabled} || jsProviders.any{it.enabled} ||
+                        (repositoryPresent && item.optBoolean("trust_unverified",false)))
                 val caps=linkedProviders.flatMap{it.categories}.distinct().map{it.name}
                 val matches=filter=="All"||caps.any{it.equals(filter,true)}||item.optString("category").contains(filter,true)
                 if(matches) Column(Modifier.fillMaxWidth().background(HubSurface,RoundedCornerShape(16.dp)).padding(12.dp)) {
@@ -296,7 +298,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 color=Color.LightGray,fontSize=9.sp,maxLines=1)
                             Text(sourceUrl,color=Color.LightGray,fontSize=9.sp,maxLines=2)
                             if(apertureProviders.isNotEmpty()) Text(
-                                "${apertureProviders.size} Aperture addon(s) indexed • ${caps.filter{it!="OTHER"}.joinToString()} • JavaScript quarantined",
+                                "${apertureProviders.size} Aperture addon(s) indexed • ${caps.filter{it!="OTHER"}.joinToString()} • QuickJS permission required",
                                 color=HubCoral,fontSize=9.sp,maxLines=2
                             )
                         }
@@ -305,7 +307,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 sources=sources.toMutableList().also{it[i].put("enabled",false)};persist()
                                 val affected=ExtensionEngine.setProvidersEnabledByUrl(sourceUrl,false)
                                 repository?.let { repo ->
-                                    RepoIndexAdapter(repo).entries().filter{it.format==ExtensionEngine.Format.MANIFEST}
+                                    RepoIndexAdapter(repo).entries().filter{it.format==ExtensionEngine.Format.MANIFEST || it.format==ExtensionEngine.Format.JS_QUARANTINED}
                                         .forEach{RepositoryTrustStore.setAllowed(context,RepoIndexAdapter(repo),it.id,false)}
                                 }
                                 refreshTick++
@@ -350,7 +352,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                         }
                                         refreshTick++
                                         val note=if(hasManifest) "Sync complete • $count provider(s) enabled"
-                                            else "Repository trusted for indexing • unverified packages remain non-executable"
+                                            else "Repository indexed • choose JS providers for isolated QuickJS execution"
                                         Toast.makeText(context,note,Toast.LENGTH_LONG).show()
                                     }.onFailure{failure->
                                         sources=sources.toMutableList().also{it[i].put("enabled",false)};persist()
@@ -368,7 +370,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                         Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().padding(top=6.dp)) {
                             Column(Modifier.weight(1f).padding(end=8.dp)) {
                                 Text("Trust / Allow unverified packages",color=fg,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
-                                Text("Allows repository indexing and manual checks only. JS / ZIP / CS3 code is never executed.",color=Color.LightGray,fontSize=9.sp)
+                                Text("Allows repository indexing. JS providers still require an individual isolated QuickJS permission below; ZIP / CS3 remain blocked.",color=Color.LightGray,fontSize=9.sp)
                             }
                             Switch(checked=item.optBoolean("trust_unverified",false),onCheckedChange={trusted->
                                 sources=sources.toMutableList().also{
@@ -379,7 +381,7 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                 persist()
                                 if(!trusted) repository?.let{repo->
                                     val adapter=RepoIndexAdapter(repo)
-                                    adapter.entries().filter{it.format==ExtensionEngine.Format.MANIFEST}
+                                    adapter.entries().filter{it.format==ExtensionEngine.Format.MANIFEST || it.format==ExtensionEngine.Format.JS_QUARANTINED}
                                         .forEach{RepositoryTrustStore.setAllowed(context,adapter,it.id,false)}
                                 }
                                 if(trusted) Toast.makeText(context,"Repository indexing allowed • choose each manifest provider below to enable it",Toast.LENGTH_LONG).show()
@@ -403,6 +405,27 @@ fun UniversalExtensionHub(fg:Color,prefs:android.content.SharedPreferences,profi
                                     refreshTick++
                                     Toast.makeText(context,
                                         if(permit) "${child.name} allowed" else "${child.name} disabled",
+                                        Toast.LENGTH_SHORT).show()
+                                })
+                            }
+                        }
+                    }
+                    if(repository != null && jsProviders.isNotEmpty()) {
+                        Text("ISOLATED QUICKJS PROVIDER PERMISSIONS",color=HubCyan,fontSize=9.sp,fontWeight=FontWeight.Bold,
+                            modifier=Modifier.padding(top=9.dp))
+                        jsProviders.forEach { child ->
+                            val allowed=RepositoryTrustStore.isAllowed(context,repository.url,child.id)
+                            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f).padding(end=8.dp)) {
+                                    Text(child.name,color=fg,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+                                    Text("v${child.version} • ${child.categories.joinToString { it.name }} • isolated JS",
+                                        color=Color.LightGray,fontSize=9.sp)
+                                }
+                                Switch(checked=allowed,enabled=item.optBoolean("trust_unverified",false),onCheckedChange={permit->
+                                    RepositoryTrustStore.setAllowed(context,RepoIndexAdapter(repository),child.id,permit)
+                                    refreshTick++
+                                    Toast.makeText(context,
+                                        if(permit) "${child.name} allowed in isolated QuickJS" else "${child.name} disabled",
                                         Toast.LENGTH_SHORT).show()
                                 })
                             }

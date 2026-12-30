@@ -55,14 +55,14 @@ object ExtensionEngine {
     fun setSafeMode(value:Boolean){ safeMode=value; log("INFO","core",if(value)"Safe Mode: external providers paused" else "Safe Mode disabled") }
     fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
     fun setApiEnabled(id:String,value:Boolean)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(enabled=value) }
-    internal fun isUserEnableable(format:Format):Boolean = format==Format.MANIFEST
+    internal fun isUserEnableable(format:Format):Boolean = format==Format.MANIFEST || format==Format.JS_QUARANTINED
     fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){
         val i=providers.indexOfFirst{it.id==id}
         if(i>=0) {
             val provider=providers[i]
             if(value && !isUserEnableable(provider.format)) {
                 providers[i]=provider.copy(enabled=false,health=Health.QUARANTINED)
-                log("WARN",id,"Executable or unsupported provider cannot be enabled; isolated runtime is unavailable")
+                log("WARN",id,"Unsupported package provider cannot be enabled; JavaScript providers require the isolated QuickJS runtime")
                 return@synchronized
             }
             providers[i]=provider.copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED)
@@ -70,10 +70,11 @@ object ExtensionEngine {
     }
     fun setProvidersEnabledByUrl(url:String,value:Boolean):Int=synchronized(lock){
         val matching=providers.indices.filter{providers[it].url==url || providers[it].repositoryUrl==url}
-        val affected=matching.filter{i->!value || providers[i].format==Format.MANIFEST}
+        val affected=matching.filter{i->!value || isUserEnableable(providers[i].format)}
         affected.forEach{i->
-            providers[i]=providers[i].copy(enabled=value && providers[i].format==Format.MANIFEST,
-                health=if(!value)Health.PAUSED else if(providers[i].format==Format.MANIFEST)Health.UNKNOWN else Health.QUARANTINED)
+            val canEnable=isUserEnableable(providers[i].format)
+            providers[i]=providers[i].copy(enabled=value && canEnable,
+                health=if(!value)Health.PAUSED else if(canEnable)Health.UNKNOWN else Health.QUARANTINED)
         }
         affected.size
     }
@@ -118,6 +119,58 @@ object ExtensionEngine {
         }
     }
 
+    /** Infer capabilities from Stremio resources, capability lists and explicit stream endpoints. */
+    internal fun inferCategories(metadata:JSONObject):Set<Category> {
+        val result=linkedSetOf<Category>()
+        fun addName(raw:String) {
+            val token=raw.trim().lowercase().replace(Regex("[^a-z]"),"")
+            when {
+                token.contains("stream") -> result.add(Category.STREAMS)
+                token.startsWith("catalog") -> result.add(Category.CATALOGS)
+                token=="meta" || token.startsWith("metadata") -> result.add(Category.METADATA)
+                token.contains("subtitle") -> result.add(Category.SUBTITLES)
+            }
+        }
+        fun visitResource(value:Any?) {
+            when(value) {
+                is String -> addName(value)
+                is JSONArray -> for(i in 0 until value.length()) visitResource(value.opt(i))
+                is JSONObject -> {
+                    listOf("name","id","type","resource","endpoint","path").forEach { key ->
+                        value.opt(key)?.takeIf { it !is JSONObject && it !is JSONArray }?.toString()?.let(::addName)
+                    }
+                    val keys=value.keys()
+                    while(keys.hasNext()) {
+                        val key=keys.next()
+                        if(key.lowercase().contains("stream") && value.opt(key)!=null) addName(key)
+                    }
+                }
+            }
+        }
+        visitResource(metadata.opt("resources"))
+        visitResource(metadata.opt("capabilities"))
+        visitResource(metadata.opt("categories"))
+        visitResource(metadata.opt("endpoints"))
+        visitResource(metadata.opt("routes"))
+        val catalogs=metadata.optJSONArray("catalogs")
+        if(catalogs!=null && catalogs.length()>0) result.add(Category.CATALOGS)
+        val keys=metadata.keys()
+        while(keys.hasNext()) {
+            val key=keys.next()
+            if(key.lowercase().contains("stream")) {
+                val value=metadata.opt(key)
+                val valid=when(value) {
+                    is String -> value.isNotBlank()
+                    is JSONObject -> value.length()>0
+                    is JSONArray -> value.length()>0
+                    else -> false
+                }
+                if(valid) result.add(Category.STREAMS)
+            }
+        }
+        return result
+    }
+
     /** URL and payload-aware Stremio manifest detection shared by install and refresh. */
     internal fun isManifestPayload(url:String,json:JSONObject):Boolean {
         val path=runCatching{URL(url).path.lowercase()}.getOrDefault(url.substringBefore('?').lowercase())
@@ -126,26 +179,19 @@ object ExtensionEngine {
         val hasId = json.opt("id")?.toString().orEmpty().isNotBlank()
         // JSONObject.optJSONArray() can be a null-returning Android local-JVM stub.
         // Read the raw value through opt() and verify the JSON array type instead.
-        val hasResources = json.opt("resources") is JSONArray
+        val hasResources = json.opt("resources") is JSONArray || json.opt("resources") is JSONObject
         val hasCatalogs = json.opt("catalogs") is JSONArray
+        val hasStreamEndpoint = Category.STREAMS in inferCategories(json)
         val hasTypes = json.opt("types") is JSONArray
         val hasVersion = json.opt("version")?.toString().orEmpty().isNotBlank()
         return path.endsWith("/manifest.json") ||
-            (hasId && (hasResources || hasCatalogs)) ||
+            (hasId && (hasResources || hasCatalogs || hasStreamEndpoint)) ||
             (hasId && hasResources && hasVersion && hasTypes)
     }
 
     private fun installManifest(url:String,json:JSONObject,repositoryUrl:String?=null):Provider{
         val id=json.optString("id").ifBlank{"manifest_"+url.hashCode().toUInt().toString(16)}
-        val resources=json.optJSONArray("resources")?:JSONArray()
-        val catalogs=json.optJSONArray("catalogs")?:JSONArray()
-        val cats=buildSet{
-            for(i in 0 until resources.length()){
-                val item=resources.opt(i); val name=if(item is JSONObject)item.optString("name") else item.toString()
-                when(name.lowercase()){"stream"->add(Category.STREAMS);"catalog"->add(Category.CATALOGS);"meta"->add(Category.METADATA);"subtitles"->add(Category.SUBTITLES)}
-            }
-            if(catalogs.length()>0) add(Category.CATALOGS)
-        }.ifEmpty{setOf(Category.OTHER)}
+        val cats=inferCategories(json).ifEmpty{setOf(Category.OTHER)}
         val p=Provider(id,json.optString("name",id),json.optString("version","0.0.0"),url,Format.MANIFEST,cats,manifest=json,repositoryUrl=repositoryUrl)
         synchronized(lock){providers.removeAll{it.id==id};providers.add(p.copy(priority=providers.size))}
         log("INFO",id,"Manifest installed, version "+p.version); return p
@@ -212,10 +258,14 @@ object ExtensionEngine {
                 }
                 val lower=resolved.substringBefore('?').lowercase()
                 val candidate:Provider = when {
-                    lower.endsWith(".js")||lower.endsWith(".mjs") ->
+                    lower.endsWith(".js")||lower.endsWith(".mjs") -> {
+                        val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
+                        val categories=inferCategories(entry).ifEmpty{setOf(Category.STREAMS)}
                         Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
-                            Format.JS_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,
+                            Format.JS_QUARANTINED,categories,enabled=previous?.enabled?:false,
+                            health=if(previous?.enabled==true)Health.UNKNOWN else Health.QUARANTINED,
                             repoEntry=entry,repositoryUrl=url)
+                    }
                     lower.endsWith(".zip")||lower.endsWith(".cs3") ->
                         Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
                             Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,
@@ -238,8 +288,8 @@ object ExtensionEngine {
                                     url=safeProviderUrl,
                                     format=Format.JS_QUARANTINED,
                                     categories=aperture.categories,
-                                    enabled=false,
-                                    health=Health.QUARANTINED,
+                                    enabled=previous?.enabled?:false,
+                                    health=if(previous?.enabled==true)Health.UNKNOWN else Health.QUARANTINED,
                                     manifest=manifestJson,
                                     repoEntry=entry,
                                     repositoryUrl=url
@@ -340,8 +390,9 @@ object ExtensionEngine {
     }
 
     private fun quarantine(url:String,format:Format):Provider{
+        val categories=if(format==Format.JS_QUARANTINED)setOf(Category.STREAMS) else setOf(Category.OTHER)
         val p=Provider("quarantine_"+url.hashCode().toUInt().toString(16),url.substringAfterLast('/'),"unknown",
-            url,format,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED)
+            url,format,categories,enabled=false,health=Health.QUARANTINED)
         synchronized(lock){providers.removeAll{it.id==p.id};providers.add(p.copy(priority=providers.size))}
         log("WARN",p.id,"Imported to quarantine; external code is not executed")
         return p
@@ -421,9 +472,10 @@ object ExtensionEngine {
             val format=runCatching{Format.valueOf(o.optString("format"))}.getOrDefault(Format.PACKAGE_QUARANTINED)
             val ca=o.optJSONArray("categories")?:JSONArray()
             val cats=(0 until ca.length()).mapNotNull{runCatching{Category.valueOf(ca.optString(it))}.getOrNull()}.toSet()
-            restored.add(Provider(o.optString("id"),o.optString("name"),o.optString("version"),o.optString("url"),format,cats,
-                enabled=o.optBoolean("enabled")&&format==Format.MANIFEST,priority=o.optInt("priority"),
-                health=if(format==Format.MANIFEST)Health.UNKNOWN else Health.QUARANTINED,
+            val effectiveCategories=if(format==Format.JS_QUARANTINED && cats.all{it==Category.OTHER}) setOf(Category.STREAMS) else cats
+            restored.add(Provider(o.optString("id"),o.optString("name"),o.optString("version"),o.optString("url"),format,effectiveCategories,
+                enabled=o.optBoolean("enabled")&&isUserEnableable(format),priority=o.optInt("priority"),
+                health=if(isUserEnableable(format))Health.UNKNOWN else Health.QUARANTINED,
                 repositoryUrl=o.optString("repositoryUrl").ifBlank{null}))
         }
         synchronized(lock){

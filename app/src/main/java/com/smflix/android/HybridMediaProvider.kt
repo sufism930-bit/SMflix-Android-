@@ -275,7 +275,7 @@ data class ProviderAttempt(
 /** Ordered provider router with per-provider timeout and structured diagnostics. */
 class MediaProviderRouter(
     private val providers: () -> List<MediaProvider>,
-    private val timeoutMs: Long = 8_000L,
+    private val timeoutMs: Long = 15_000L,
     private val onAttempt: (ProviderAttempt) -> Unit = {}
 ) {
     suspend fun <T : Any> firstSuccessful(

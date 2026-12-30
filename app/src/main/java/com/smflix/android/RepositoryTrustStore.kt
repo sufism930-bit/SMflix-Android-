@@ -6,9 +6,9 @@ import java.security.MessageDigest
 /**
  * Persistent, explicit opt-in for declarative providers discovered through a repository.
  *
- * Trust is scoped to both repository URL and provider ID so that an ID collision in a
- * different repository cannot inherit permission. Executable JS/package entries are never
- * accepted by this controller; they remain quarantined until a real isolated runtime exists.
+ * Trust is scoped to both repository URL and provider ID. Declarative manifests and
+ * JavaScript providers may be explicitly allowed; JS execution is delegated only to the
+ * isolated QuickJS addon runner. ZIP/CS3 packages remain quarantined.
  */
 object RepositoryTrustStore {
     private const val PREFS = "smflix_repository_trust_v1"
@@ -24,7 +24,7 @@ object RepositoryTrustStore {
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(key(repositoryUrl, providerId), false)
 
-    /** Only declarative Stremio manifests can be explicitly allowed from a repository. */
+    /** Only declarative manifests or JS scripts backed by the isolated QuickJS runner may be allowed. */
     fun setAllowed(
         context: Context,
         repository: RepoIndexAdapter,
@@ -33,8 +33,9 @@ object RepositoryTrustStore {
     ) {
         val entry = repository.entries().firstOrNull { it.id == providerId }
             ?: throw IllegalArgumentException("Provider is not part of repository ${repository.providerId}")
-        require(entry.format == ExtensionEngine.Format.MANIFEST) {
-            "Executable or unsupported repository entries remain quarantined."
+        require(entry.format == ExtensionEngine.Format.MANIFEST ||
+            entry.format == ExtensionEngine.Format.JS_QUARANTINED) {
+            "Unsupported package entries remain quarantined."
         }
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -44,11 +45,12 @@ object RepositoryTrustStore {
         ExtensionEngine.setProviderEnabled(providerId, allowed)
     }
 
-    /** Re-applies saved permissions after repositories have been indexed on app startup. */
+    /** Re-applies saved per-provider permissions after repositories are indexed. */
     fun restore(context: Context, repository: RepoIndexAdapter) {
         repository.entries().forEach { entry ->
-            val allowed = entry.format == ExtensionEngine.Format.MANIFEST &&
-                isAllowed(context, entry.repositoryUrl.orEmpty(), entry.id)
+            val canRun = entry.format == ExtensionEngine.Format.MANIFEST ||
+                entry.format == ExtensionEngine.Format.JS_QUARANTINED
+            val allowed = canRun && isAllowed(context, entry.repositoryUrl.orEmpty(), entry.id)
             ExtensionEngine.setProviderEnabled(entry.id, allowed)
         }
     }

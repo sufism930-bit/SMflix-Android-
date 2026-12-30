@@ -33,17 +33,9 @@ internal object ApertureAddonAdapter {
 
         val rawCapabilities = strings(entry.optJSONArray("capabilities"))
             .ifEmpty { strings(manifest.optJSONArray("capabilities")) }
-        val categories = buildSet {
-            rawCapabilities.forEach { capability ->
-                when (capability.lowercase()) {
-                    "catalog", "catalogs" -> add(ExtensionEngine.Category.CATALOGS)
-                    "meta", "metadata" -> add(ExtensionEngine.Category.METADATA)
-                    "stream", "streams" -> add(ExtensionEngine.Category.STREAMS)
-                    "subtitle", "subtitles" -> add(ExtensionEngine.Category.SUBTITLES)
-                }
-            }
-            if (isEmpty()) add(ExtensionEngine.Category.OTHER)
-        }
+        val categories = (
+            ExtensionEngine.inferCategories(entry) + ExtensionEngine.inferCategories(manifest)
+        ).ifEmpty { setOf(ExtensionEngine.Category.OTHER) }
         return Descriptor(
             id = entry.optString("id").ifBlank { manifest.optString("id") }.ifBlank { "aperture_addon" },
             name = entry.optString("name").ifBlank { manifest.optString("name") }.ifBlank { "Aperture addon" },
