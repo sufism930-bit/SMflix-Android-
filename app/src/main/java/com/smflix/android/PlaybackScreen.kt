@@ -392,7 +392,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     it.enabled && it.format == ExtensionEngine.Format.JS_QUARANTINED &&
                         ExtensionEngine.Category.STREAMS in it.categories
                 }.sortedBy { it.priority }
-                val jsStream = if (providerSnapshot.safeMode) null else {
+                val jsStream = if (providerSnapshot.safeMode || manifestStream != null) null else {
                     val addonRepository = AddonRepository(context)
                     var playable: ExtensionEngine.StreamSource? = null
                     for (provider in jsProviders) {
