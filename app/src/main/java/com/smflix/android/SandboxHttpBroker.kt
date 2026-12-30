@@ -19,7 +19,7 @@ class SandboxHttpBroker(
     private val readTimeoutMs: Long = 12_000,
     private val callTimeoutMs: Long = 20_000,
     private val quotaManager: SandboxHttpQuotaManager = SandboxHttpQuotaManager()
-) {
+) : SandboxHttpTransport {
     data class Response(val finalUrl: String, val statusCode: Int, val contentType: String, val headers: Map<String, String>, val body: ByteArray)
 
     init {
