@@ -333,7 +333,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                         else -> "HTTP"
                                     }
                                     val candidate = ExtensionEngine.StreamSource(
-                                        normalized.name, normalized.name, safeUrl, null, streamType,
+                                        normalized.name, normalized.name, safeUrl, normalized.quality, streamType,
                                         normalized.headers,
                                         normalized.subtitles.map {
                                             ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
@@ -485,6 +485,16 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 loading = false
             }
         }
+    }
+
+    LaunchedEffect(addonStream) {
+        val addon = addonStream ?: return@LaunchedEffect
+        availableSources = listOf(
+            ExtensionEngine.StreamSource(
+                "Addon", addon.title?.takeIf { it.isNotBlank() } ?: film.title,
+                addon.url, addon.quality, "Addon", addon.headers
+            )
+        )
     }
 
     LaunchedEffect(film, stream, addonStream) {
