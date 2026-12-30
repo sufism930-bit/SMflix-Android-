@@ -24,13 +24,13 @@ class SandboxPluginSourceLoaderTest {
 
         val verified = loader.load(metadataUrl)
 
-        assertEquals(listOf(metadataUrl, scriptUrl), fetched)
+        assertEquals(listOf(metadataUrl), fetched)
         assertEquals(script, verified.script)
         assertEquals("provider.sample", verified.metadata.pluginId)
     }
 
     @Test
-    fun rejectsUnpinnedPublisherWithoutFetchingScript() {
+    fun rejectsUnpinnedPublisherBeforeFetchingScript() {
         val pair = newKeyPair()
         val metadata = signedMetadata(pair)
         val fetched = mutableListOf<String>()
