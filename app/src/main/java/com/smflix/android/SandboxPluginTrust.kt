@@ -34,12 +34,12 @@ class SandboxPluginTrustVerifier(
     private val trustedKeys: TrustedPublisherKeySource
 ) {
     /**
-     * Verifies the script digest and ECDSA signature over canonical metadata.
-     * Returns null on any failure. This is an authenticity gate, not a JS runtime.
+     * Verifies publisher authenticity before any script download. This lets the loader
+     * reject unknown publishers using only the small signed metadata document.
      */
-    fun verify(metadata: SignedSandboxPlugin, script: String): VerifiedSandboxPlugin? {
-        if (!isValidMetadata(metadata, script)) return null
-        val keyBytes = trustedKeys.publicKeyDer(metadata.publisherKeyId) ?: return null
+    fun isPublisherSignatureValid(metadata: SignedSandboxPlugin): Boolean {
+        if (!isValidSignedMetadata(metadata)) return false
+        val keyBytes = trustedKeys.publicKeyDer(metadata.publisherKeyId) ?: return false
         return runCatching {
             val publicKey = KeyFactory.getInstance("EC")
                 .generatePublic(X509EncodedKeySpec(keyBytes))
@@ -47,23 +47,34 @@ class SandboxPluginTrustVerifier(
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(publicKey)
             verifier.update(canonicalPayload(metadata).toByteArray(Charsets.UTF_8))
-            if (!verifier.verify(signatureBytes)) null else VerifiedSandboxPlugin(metadata, script)
-        }.getOrNull()
+            verifier.verify(signatureBytes)
+        }.getOrDefault(false)
     }
 
-    private fun isValidMetadata(metadata: SignedSandboxPlugin, script: String): Boolean {
+    /**
+     * Returns a verified executable only when both publisher signature and exact script
+     * digest match. No network access occurs in this verifier.
+     */
+    fun verify(metadata: SignedSandboxPlugin, script: String): VerifiedSandboxPlugin? {
+        if (!isPublisherSignatureValid(metadata) || !isValidScript(metadata, script)) return null
+        return VerifiedSandboxPlugin(metadata, script)
+    }
+
+    private fun isValidSignedMetadata(metadata: SignedSandboxPlugin): Boolean {
         if (!SAFE_FIELD.matches(metadata.pluginId) || metadata.pluginId.length > MAX_ID_CHARS) return false
         if (!SAFE_FIELD.matches(metadata.version) || metadata.version.length > MAX_VERSION_CHARS) return false
         if (!SAFE_FIELD.matches(metadata.publisherKeyId) || metadata.publisherKeyId.length > MAX_KEY_ID_CHARS) return false
-        if (script.isBlank() || script.length > SandboxIpcProtocol.MAX_SCRIPT_CHARS) return false
-        if (script.toByteArray(Charsets.UTF_8).size > SandboxIpcProtocol.MAX_SCRIPT_BYTES) return false
         if (!DIGEST.matches(metadata.scriptSha256)) return false
-        if (SandboxIpcProtocol.sha256(script) != metadata.scriptSha256) return false
         if (metadata.signatureBase64.isBlank() || metadata.signatureBase64.length > MAX_SIGNATURE_CHARS) return false
         val safeUrl = runCatching { SandboxHttpPolicy.validateTarget(metadata.pluginUrl) }.getOrNull()
             ?: return false
-        if (safeUrl.url != metadata.pluginUrl) return false
-        return true
+        return safeUrl.url == metadata.pluginUrl
+    }
+
+    private fun isValidScript(metadata: SignedSandboxPlugin, script: String): Boolean {
+        if (script.isBlank() || script.length > SandboxIpcProtocol.MAX_SCRIPT_CHARS) return false
+        if (script.toByteArray(Charsets.UTF_8).size > SandboxIpcProtocol.MAX_SCRIPT_BYTES) return false
+        return SandboxIpcProtocol.sha256(script) == metadata.scriptSha256
     }
 
     companion object {
