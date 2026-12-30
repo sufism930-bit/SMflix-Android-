@@ -293,7 +293,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 val providerSnapshot = ExtensionEngine.state()
                 val manifestProviders = providerSnapshot.providers
                     .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
-                        ExtensionEngine.Category.STREAMS in it.categories }
+                        ExtensionEngine.Category.STREAMS in it.categories &&
+                        !ExtensionEngine.isStaticManifestProvider(it) }
                     .map { ManifestAdapter(it, type) }
                 val manifestStream = if (providerSnapshot.safeMode) null else {
                     MediaProviderRouter({ manifestProviders }, timeoutMs = 15_000L).firstSuccessful("playable streams") { provider ->
@@ -597,7 +598,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
             if (snapshot.safeMode) return@withContext emptyList()
             val providers = snapshot.providers.filter {
                 it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
-                    ExtensionEngine.Category.STREAMS in it.categories
+                    ExtensionEngine.Category.STREAMS in it.categories &&
+                    !ExtensionEngine.isStaticManifestProvider(it)
             }.sortedBy { it.priority }
             val results = mutableListOf<ExtensionEngine.StreamSource>()
             for (provider in providers) {
