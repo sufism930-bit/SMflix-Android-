@@ -48,6 +48,8 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Stable AndroidX isolated JavaScript runtime; exact version pinned for reproducible builds.
+    implementation("androidx.javascriptengine:javascriptengine:1.1.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
