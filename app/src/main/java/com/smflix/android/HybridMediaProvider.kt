@@ -61,7 +61,8 @@ data class StreamSource(
     val url: String,
     val mimeType: String,
     val headers: Map<String, String> = emptyMap(),
-    val subtitles: List<SubtitleTrack> = emptyList()
+    val subtitles: List<SubtitleTrack> = emptyList(),
+    val quality: String? = null
 ) {
     fun validatedUrl(): String = validatePlayableStreamUrl(url, "StreamSource(name=$name)")
 }
@@ -113,7 +114,8 @@ private fun ExtensionEngine.StreamSource.toCommon() = StreamSource(
     headers = headers,
     subtitles = subtitles.map {
         SubtitleTrack(it.id, it.url, it.lang, it.label)
-    }
+    },
+    quality = quality
 )
 
 /** Central MIME resolver shared by all adapters and the player boundary. */
