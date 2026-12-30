@@ -38,9 +38,7 @@ jobs:
  
   android-instrumentation:
     needs: debug-check
-    runs-on: ubuntu-latest
-    env:
-      ANDROID_I_WANT_MY_TCG: 'yes'
+    runs-on: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,14 +56,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -wipe-data
-          script: |
-            adb wait-for-device
-            until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; do sleep 5; done
-            adb shell settings put global window_animation_scale 0
-            adb shell settings put global transition_animation_scale 0
-            adb shell settings put global animator_duration_scale 0
-            gradle --no-daemon :app:connectedDebugAndroidTest --stacktrace
+          emulator-options: -no-window -noaudio -no-boot-anim
+          script: gradle :app:connectedDebugAndroidTest
 
   release-gate:
     runs-on: ubuntu-latest
