@@ -46,8 +46,8 @@ class SandboxPluginSourceLoader(
             publisherKeyId = metadataJson.getString("publisherKeyId"),
             signatureBase64 = metadataJson.getString("signature")
         )
-        require(verifier.isPublisherSignatureValid(metadata)) {
-            "Plugin publisher is not pinned or its signed metadata is invalid"
+        if (!verifier.isPublisherSignatureValid(metadata)) {
+            throw SecurityException("Plugin publisher is not pinned or its signed metadata is invalid")
         }
 
         val scriptDocument = fetcher.fetch(metadata.pluginUrl, MAX_SCRIPT_BYTES)
