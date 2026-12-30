@@ -638,6 +638,27 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
         playbackDiagnostic = null
         detectedFormatLabel = null
         try {
+            if (selected.type.equals("Addon", true)) {
+                val addonCandidate = com.smflix.android.addons.AddonStream(
+                    url = selected.url,
+                    quality = selected.quality,
+                    title = selected.title,
+                    headers = selected.headers
+                )
+                val addonMediaSource = com.smflix.android.addons.AddonStreamMediaSourceFactory
+                    .createMediaSource(context, addonCandidate)
+                player.stop()
+                player.clearMediaItems()
+                player.setMediaSource(addonMediaSource)
+                player.seekTo(resumeAt)
+                player.prepare()
+                player.playWhenReady = true
+                player.setPlaybackSpeed(speed)
+                if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                stream = selected
+                detectedFormatLabel = selected.quality ?: "Addon"
+                return@LaunchedEffect
+            }
             val playableUrl = validatePlayableStreamUrl(selected.url, "source switch: ${selected.name}")
             val inspection = withContext(Dispatchers.IO) {
                 StreamInspector.inspect(playableUrl, selected.headers, "${selected.type} $playableUrl")
