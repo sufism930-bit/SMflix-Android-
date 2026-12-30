@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import org.json.JSONObject
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
@@ -64,8 +65,10 @@ class SandboxPluginSourceLoader(
 
     private fun canonicalHttpsUrl(value: String): String {
         val validated = SandboxHttpPolicy.validateTarget(value)
-        require(validated.url == value) { "Plugin URLs must use canonical HTTPS form" }
-        return validated.url
+        val parsed = URL(value)
+        val canonical = URL("https", validated.asciiHost, -1, parsed.file).toString()
+        require(canonical == value) { "Plugin URLs must use canonical HTTPS form" }
+        return canonical
     }
 
     private fun decodeUtf8(bytes: ByteArray): String =
