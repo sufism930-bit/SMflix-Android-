@@ -48,7 +48,7 @@ object AddonStreamMediaSourceFactory {
      * choosing one value.
      */
     fun createDataSourceFactory(stream: AddonStream): DataSource.Factory {
-        val uri = validateStreamUri(stream.url)
+        validateStreamUri(stream.url)
         val headers = normalizeHeaders(stream.headers)
 
         return DefaultHttpDataSource.Factory()
@@ -57,11 +57,6 @@ object AddonStreamMediaSourceFactory {
             .setReadTimeoutMs(READ_TIMEOUT_MS)
             .setAllowCrossProtocolRedirects(false)
             .setDefaultRequestProperties(headers)
-            .also {
-                // Force URL validation here as well, so this public entry point has
-                // the same clean failure behavior as createMediaSource().
-                require(uri.scheme.equals("https", ignoreCase = true))
-            }
     }
 
     /**
