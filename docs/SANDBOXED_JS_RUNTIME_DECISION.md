@@ -60,3 +60,6 @@ Reasons:
 - Results are checked for operation-specific top-level shapes before model conversion. Stream URLs and headers must still pass the existing stream validation boundary.
 - Added JVM tests for supported operations, invalid operations/arguments, payload limits, result-shape mismatches, oversized collections, and failed envelopes.
 - This contract is not yet connected to an executing JS module loader or `JsPluginAdapter`. No JS providers are enabled by this change.
+
+- Added `SandboxPluginResultMapper` to convert validated operation envelopes into the shared `CatalogItem`, `MediaMeta`, and `StreamSource` models. It bounds text/collection/header/subtitle fields, rejects hop-by-hop/host-controlled headers and CR/LF injection, validates stream URLs at the player boundary, and rejects cross-origin subtitles before provider models are returned.
+- Added JVM tests for catalog/meta normalization, malformed result fields, unsafe headers, cross-origin subtitle rejection, same-origin subtitle mapping, and MIME normalization.
