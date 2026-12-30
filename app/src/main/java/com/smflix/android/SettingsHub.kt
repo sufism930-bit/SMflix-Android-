@@ -537,7 +537,6 @@ private fun SettingInfo(title: String, value: String, fg: androidx.compose.ui.gr
 @Composable
 private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, prefs: android.content.SharedPreferences) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val clipboard = remember(context) { context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager }
     var selectedTab by remember { mutableStateOf("Add-ons") }
     var addDialog by remember { mutableStateOf(false) }
@@ -563,7 +562,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
         prefs.edit().putString("smflix_addons", array.toString()).apply()
     }
     fun installSource(url: String, enabled: Boolean) {
-        scope.launch {
+        AppIoScope.scope.launch {
             installing = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
