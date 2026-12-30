@@ -333,7 +333,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                         else -> "HTTP"
                                     }
                                     val candidate = ExtensionEngine.StreamSource(
-                                        normalized.name, normalized.name, safeUrl, normalized.quality, streamType,
+                                        provider.displayName, normalized.name, safeUrl, normalized.quality, streamType,
                                         normalized.headers,
                                         normalized.subtitles.map {
                                             ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
@@ -571,7 +571,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                 probe.contentType.equals("text/html", true) ||
                                 probe.contentType.equals("application/xhtml+xml", true)) continue
                             results += ExtensionEngine.StreamSource(
-                                provider.name, candidate.name, safeUrl, candidate.mimeType,
+                                provider.name, candidate.name, safeUrl, candidate.quality,
                                 candidate.mimeType, candidate.headers,
                                 candidate.subtitles.map {
                                     ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
