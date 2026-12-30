@@ -56,9 +56,7 @@ object SandboxHttpPolicy {
             "Invalid DNS hostname"
         }
 
-        // Canonical HTTPS URLs omit the default port so ordinary :443 and no-port
-        // forms do not diverge when signed metadata is compared byte-for-byte.
-        val canonical = URL("https", host, -1, parsed.file).toString()
+        val canonical = URL("https", host, 443, parsed.file).toString()
         return ValidatedTarget(canonical, host, 443)
     }
 
