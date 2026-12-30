@@ -2,9 +2,6 @@ package com.smflix.android
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.net.InetAddress
@@ -16,7 +13,6 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object ExtensionEngine {
     const val REQUEST_TIMEOUT_MS = 6_000
-    private const val MAX_BYTES = 2 * 1024 * 1024
 
     // One shared broker keeps provider-engine quotas global across all manifest/repository requests.
     @Volatile private var providerHttpTransport: SandboxHttpTransport = SandboxHttpBroker()
