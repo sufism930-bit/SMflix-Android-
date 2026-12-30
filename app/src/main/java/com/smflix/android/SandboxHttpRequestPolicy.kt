@@ -98,6 +98,32 @@ object SandboxHttpRequestPolicy {
         }.mapKeys { it.key.lowercase(Locale.ROOT) }
     }
 
+
+    data class RedirectRequest(
+        val method: String,
+        val body: ByteArray?,
+        val headers: Map<String, String>
+    )
+
+    /** Applies browser-compatible redirect method rules without forwarding a body cross-origin. */
+    fun redirectRequest(
+        statusCode: Int,
+        sameOrigin: Boolean,
+        method: String,
+        body: ByteArray?,
+        headers: Map<String, String>
+    ): RedirectRequest {
+        require(statusCode in setOf(301, 302, 303, 307, 308)) { "Unsupported redirect status" }
+        val switchToGet = statusCode == 303 || ((statusCode == 301 || statusCode == 302) && method == "POST")
+        if (!switchToGet && !sameOrigin && method == "POST" && body != null) {
+            throw SecurityException("Cross-origin redirect cannot forward a POST body")
+        }
+        val nextMethod = if (switchToGet) "GET" else method
+        val nextBody = if (switchToGet) null else body?.copyOf()
+        val nextHeaders = if (switchToGet) headers.filterKeys { it != "content-type" } else headers
+        return RedirectRequest(nextMethod, nextBody, nextHeaders.toMap())
+    }
+
     fun validateResponse(contentType: String?, responseBytes: Long) {
         require(responseBytes in 0..SandboxHttpPolicy.MAX_RESPONSE_BYTES.toLong()) {
             "Sandbox HTTP response exceeds the limit"
