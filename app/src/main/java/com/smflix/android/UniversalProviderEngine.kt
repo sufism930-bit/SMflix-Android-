@@ -43,6 +43,19 @@ object UniversalProviderEngine {
             while(logs.size>100)logs.removeAt(logs.lastIndex)
         }
     }
+    /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */
+    @Synchronized fun recordPlaybackDiagnostic(provider:String, level:String, reason:String) {
+        if(!diagnosticsEnabled) return
+        val normalized = when(level.uppercase()) {
+            "ERROR" -> "ERROR"
+            "WARN", "WARNING" -> "WARN"
+            "SUCCESS" -> "SUCCESS"
+            else -> "INFO"
+        }
+        logs.add(0, Diagnostic(System.currentTimeMillis(), provider.take(80), normalized, sanitize(reason)))
+        while(logs.size > 100) logs.removeAt(logs.lastIndex)
+    }
+
     /** Records each stream candidate without changing aggregate provider health counters. */
     @Synchronized fun recordAttempt(
         id:String,
