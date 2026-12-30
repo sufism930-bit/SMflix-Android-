@@ -51,7 +51,10 @@ internal class AndroidXJsSandboxExecutor(
                 "AndroidX JavaScript sandbox is not supported on this device"
             }
 
-            val sandbox = awaitFuture(JavaScriptSandbox.createConnectedInstanceAsync(appContext))
+            val sandbox = awaitFuture(JavaScriptSandbox.createConnectedInstanceAsync(appContext)) { created ->
+                // If cancellation wins the race with sandbox creation, do not leak its process.
+                runCatching { created.close() }
+            }
             try {
                 val missing = AndroidXJsSandboxFeaturePolicy.missingFeatures { sandbox.isFeatureSupported(it) }
                 check(missing.isEmpty()) {
@@ -79,16 +82,23 @@ internal class AndroidXJsSandboxExecutor(
             }
         }
 
-    private suspend fun <T> awaitFuture(future: ListenableFuture<T>): T =
+    private suspend fun <T> awaitFuture(
+        future: ListenableFuture<T>,
+        onLateValue: (T) -> Unit = {}
+    ): T =
         suspendCancellableCoroutine { continuation ->
             future.addListener({
-                if (!continuation.isActive) return@addListener
                 try {
-                    continuation.resume(future.get())
+                    val value = future.get()
+                    if (continuation.isActive) {
+                        continuation.resume(value)
+                    } else {
+                        onLateValue(value)
+                    }
                 } catch (error: ExecutionException) {
-                    continuation.resumeWithException(error.cause ?: error)
+                    if (continuation.isActive) continuation.resumeWithException(error.cause ?: error)
                 } catch (error: Throwable) {
-                    continuation.resumeWithException(error)
+                    if (continuation.isActive) continuation.resumeWithException(error)
                 }
             }, DIRECT_EXECUTOR)
             continuation.invokeOnCancellation { future.cancel(true) }
