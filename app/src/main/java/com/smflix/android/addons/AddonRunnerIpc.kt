@@ -25,5 +25,5 @@ internal object AddonRunnerIpc {
     const val EXECUTION_TIMEOUT_MS = 8_000L
     const val HTTP_BRIDGE_TIMEOUT_MS = 6_000L
     const val CONNECTION_TIMEOUT_MS = 5_000L
-    const val HOST_RESULT_GRACE_MS = 1_500L
+    const val HOST_RESULT_GRACE_MS = 500L
 }
