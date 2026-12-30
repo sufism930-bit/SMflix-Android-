@@ -79,3 +79,6 @@ Reasons:
 - Remaining integration work: provide an explicit app-owned pinned-key set and signed metadata format governance, inject this loader into the operation runner, then run device instrumentation for AndroidX message-port execution and cancellation. Until those steps pass, JavaScript providers remain disabled.
 
 - Added `LoaderVerifiedSandboxPluginSource`, an adapter for the AndroidX operation runner. It resolves the requested script URL to a signed-metadata URL through an injected locator, then rejects any verified metadata whose signed script URL differs from the requested provider. The locator is discovery only; it cannot grant trust.
+
+- Added a monotonic signed-plugin version policy. The source adapter now requires a version policy and will not return a verified script to the runtime unless the version is durably accepted. Downgrades, malformed numeric versions, same-version/different-digest replacements, and failed persistence are rejected; byte-identical reinstalls and higher versions are accepted.
+- Added app-private SharedPreferences persistence keyed by a SHA-256 hash of the plugin ID, plus JVM tests for upgrades, rollback rejection, same-version replacement, malformed/overflowing versions, and persistence failure. This policy is an injectable enforcement component; it does not enable JS providers or supply publisher keys.
