@@ -69,7 +69,7 @@ class JsAddonRunner(
 
         val hostMessenger = Messenger(Handler(callbackThread.looper) { message ->
             when (message.what) {
-                AddonRunnerIpc.MSG_HTTP_GET -> {
+                AddonRunnerIpc.MSG_HTTP_REQUEST, AddonRunnerIpc.MSG_HTTP_GET -> {
                     val requestData = message.data ?: Bundle()
                     val responseData = Bundle().apply {
                         putLong(
@@ -77,10 +77,17 @@ class JsAddonRunner(
                             requestData.getLong(AddonRunnerIpc.KEY_REQUEST_ID)
                         )
                         try {
-                            val body = httpBroker.httpGet(
-                                requestData.getString(AddonRunnerIpc.KEY_URL).orEmpty(),
-                                requestData.getString(AddonRunnerIpc.KEY_HEADERS_JSON).orEmpty()
-                            )
+                            val url = requestData.getString(AddonRunnerIpc.KEY_URL).orEmpty()
+                            val headers = requestData.getString(AddonRunnerIpc.KEY_HEADERS_JSON).orEmpty()
+                            val body = when (requestData.getString(AddonRunnerIpc.KEY_METHOD).orEmpty()) {
+                                "POST" -> httpBroker.httpPost(
+                                    url,
+                                    requestData.getString(AddonRunnerIpc.KEY_BODY).orEmpty(),
+                                    headers
+                                )
+                                "GET", "" -> httpBroker.httpGet(url, headers)
+                                else -> throw IOException("Unsupported addon HTTP method")
+                            }
                             putString(AddonRunnerIpc.KEY_BODY, body)
                         } catch (error: Exception) {
                             putString(

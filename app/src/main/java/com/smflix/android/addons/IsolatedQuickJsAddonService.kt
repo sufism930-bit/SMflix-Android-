@@ -21,6 +21,10 @@ internal interface QuickJsHttpBridge {
     fun httpGet(url: String, headersJson: String): String
 }
 
+internal interface QuickJsHttpPostBridge {
+    fun httpPost(url: String, body: String, headersJson: String): String
+}
+
 /**
  * Runs QuickJS in a dedicated Android isolated process. No Android Context, file path,
  * INTERNET permission, or direct network client is exposed to provider JavaScript.
@@ -100,7 +104,11 @@ class IsolatedQuickJsAddonService : Service() {
             try {
                 engine.set("httpGet", QuickJsHttpBridge::class.java, object : QuickJsHttpBridge {
                     override fun httpGet(url: String, headersJson: String): String =
-                        requestHttpFromHost(client, url, headersJson)
+                        requestHttpFromHost(client, url, "GET", null, headersJson)
+                })
+                engine.set("httpPost", QuickJsHttpPostBridge::class.java, object : QuickJsHttpPostBridge {
+                    override fun httpPost(url: String, body: String, headersJson: String): String =
+                        requestHttpFromHost(client, url, "POST", body, headersJson)
                 })
                 engine.evaluate(script, "provider.js")
                 val output = engine.evaluate(
@@ -139,7 +147,13 @@ class IsolatedQuickJsAddonService : Service() {
         runCatching { client.send(response) }
     }
 
-    private fun requestHttpFromHost(client: Messenger, url: String, headersJson: String): String {
+    private fun requestHttpFromHost(
+        client: Messenger,
+        url: String,
+        method: String,
+        body: String?,
+        headersJson: String
+    ): String {
         require(url.isNotBlank()) { "Addon HTTP URL is empty" }
         require(headersJson.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_HEADERS_JSON_BYTES) {
             "Addon HTTP headers exceed the size limit"
@@ -148,11 +162,13 @@ class IsolatedQuickJsAddonService : Service() {
         val pending = PendingHttp()
         pendingHttp[id] = pending
         try {
-            val request = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_GET).apply {
+            val request = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_REQUEST).apply {
                 replyTo = incomingMessenger
                 data = Bundle().apply {
                     putLong(AddonRunnerIpc.KEY_REQUEST_ID, id)
                     putString(AddonRunnerIpc.KEY_URL, url)
+                    putString(AddonRunnerIpc.KEY_METHOD, method)
+                    putString(AddonRunnerIpc.KEY_BODY, body)
                     putString(AddonRunnerIpc.KEY_HEADERS_JSON, headersJson)
                 }
             }
@@ -177,7 +193,7 @@ class IsolatedQuickJsAddonService : Service() {
               var args = JSON.parse($argumentsLiteral);
               var value = fn.apply(globalThis, args);
               if (value && typeof value.then === "function") {
-                throw new Error("ASYNC_PROVIDER_UNSUPPORTED_USE_SYNC_Host_httpGet");
+                throw new Error("ASYNC_PROVIDER_UNSUPPORTED_USE_SYNC_httpGet_or_httpPost");
               }
               if (typeof value === "undefined") throw new Error("ADDON_RESULT_UNDEFINED");
               return JSON.stringify(value);

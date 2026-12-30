@@ -17,34 +17,92 @@ import org.json.JSONObject
 internal class AddonHttpBroker(
     private val client: OkHttpClient = createClient()
 ) {
-    fun httpGet(rawUrl: String, headersJson: String): String {
-        val url = validateUrl(rawUrl)
-        val requestBuilder = Request.Builder().url(url).get()
-        parseHeaders(headersJson).forEach { (name, value) -> requestBuilder.header(name, value) }
+    fun httpGet(rawUrl: String, headersJson: String): String =
+        executeRequest(rawUrl, "GET", null, headersJson)
 
-        client.newCall(requestBuilder.build()).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("Addon HTTP request failed with status " + response.code)
+    fun httpPost(rawUrl: String, body: String, headersJson: String): String =
+        executeRequest(rawUrl, "POST", body, headersJson)
+
+    private fun executeRequest(
+        rawUrl: String,
+        method: String,
+        requestBody: String?,
+        headersJson: String
+    ): String {
+        require(method == "GET" || method == "POST") { "Unsupported addon HTTP method" }
+        var currentUrl = validateUrl(rawUrl)
+        var currentMethod = method
+        var currentBody = requestBody
+        var currentHeaders = parseHeaders(headersJson)
+        var redirectsFollowed = 0
+
+        while (true) {
+            val requestBuilder = Request.Builder().url(currentUrl)
+            currentHeaders.forEach { (name, value) -> requestBuilder.header(name, value) }
+            if (currentMethod == "POST") {
+                requestBuilder.post((currentBody ?: "").toRequestBody(null))
+            } else {
+                requestBuilder.get()
             }
-            val body = response.body ?: throw IOException("Addon HTTP response body is empty")
-            if (body.contentLength() > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
-                throw IOException("Addon HTTP response exceeds the size limit")
-            }
-            val output = ByteArrayOutputStream()
-            body.byteStream().use { input ->
-                val buffer = ByteArray(8 * 1024)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
-                        throw IOException("Addon HTTP response exceeds the size limit")
-                    }
-                    output.write(buffer, 0, count)
+
+            val response = client.newCall(requestBuilder.build()).execute()
+            val isRedirect = response.code == 301 || response.code == 302 ||
+                response.code == 307 || response.code == 308
+            val location = response.header("Location")
+            if (isRedirect && location != null) {
+                if (redirectsFollowed >= MAX_REDIRECTS) {
+                    response.close()
+                    throw IOException("Addon HTTP request exceeded the redirect limit")
                 }
+                val resolved = response.request.url.resolve(location)
+                response.close()
+                val nextUrl = validateUrl(
+                    resolved?.toString() ?: throw IOException("Addon redirect URL is invalid")
+                )
+                if (!currentUrl.scheme.equals(nextUrl.scheme, ignoreCase = true) ||
+                    !currentUrl.host.equals(nextUrl.host, ignoreCase = true) ||
+                    currentUrl.port != nextUrl.port
+                ) {
+                    currentHeaders = currentHeaders.filterKeys {
+                        !it.equals("Authorization", true) &&
+                            !it.equals("Cookie", true) &&
+                            !it.equals("Proxy-Authorization", true)
+                    }
+                }
+                if ((response.code == 301 || response.code == 302) && currentMethod == "POST") {
+                    currentMethod = "GET"
+                    currentBody = null
+                    currentHeaders = currentHeaders.filterKeys { !it.equals("Content-Type", true) }
+                }
+                currentUrl = nextUrl
+                redirectsFollowed++
+                continue
             }
-            return output.toByteArray().toString(Charsets.UTF_8)
+
+            response.use {
+                if (!it.isSuccessful) {
+                    throw IOException("Addon HTTP request failed with status " + it.code)
+                }
+                val responseBody = it.body ?: throw IOException("Addon HTTP response body is empty")
+                if (responseBody.contentLength() > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
+                    throw IOException("Addon HTTP response exceeds the size limit")
+                }
+                val output = ByteArrayOutputStream()
+                responseBody.byteStream().use { input ->
+                    val buffer = ByteArray(8 * 1024)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
+                            throw IOException("Addon HTTP response exceeds the size limit")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                }
+                return output.toByteArray().toString(Charsets.UTF_8)
+            }
         }
     }
 
@@ -146,7 +204,7 @@ internal class AddonHttpBroker(
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-        private const val MAX_URL_LENGTH = 4_096
+        private const val MAX_URL_LENGTH = 4_096\n        private const val MAX_REDIRECTS = 3
         private const val MAX_HEADER_COUNT = 32
         private const val MAX_HEADER_VALUE_LENGTH = 4_096
         private val IPV4_PATTERN = Regex("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$")
