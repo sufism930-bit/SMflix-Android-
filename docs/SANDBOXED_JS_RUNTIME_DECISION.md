@@ -84,3 +84,11 @@ Reasons:
 - Added app-private SharedPreferences persistence keyed by a SHA-256 hash of the plugin ID, plus JVM tests for upgrades, rollback rejection, same-version replacement, malformed/overflowing versions, and persistence failure. This policy is an injectable enforcement component; it does not enable JS providers or supply publisher keys.
 - Added `RepositorySignedPluginMetadataLocator` to discover an explicit `signedMetadataUrl` sidecar from a quarantined JS repository entry. Relative sidecar paths resolve against the repository URL. Only discovery is delegated to the repository; publisher signature verification and monotonic version acceptance remain mandatory, and the locator cannot enable or execute a provider.
 - Added JVM coverage for relative sidecar resolution, missing declarations, and rejection of non-JS provider entries. The repository format contract now expects the optional `signedMetadataUrl` field for this signed-plugin path.
+
+
+## Explicit runtime composition (not enabled by default)
+
+- Added `SandboxedJsRuntimeFactory` as the app-owned composition root for the verified source loader, repository sidecar locator, durable anti-rollback store, AndroidX operation runner, and host-brokered HTTP message dispatcher.
+- Factory construction requires a non-empty, explicitly supplied app-pinned publisher-key map (maximum 64 keys; bounded key IDs). It does not ship default publishers, trust repository-provided keys, or enable repository entries.
+- The factory is not currently installed into the app's default provider graph or user interface. This keeps executable providers quarantined until approved publisher keys are provisioned and device instrumentation is completed.
+- The operation runner and message-port session are connected within this factory-created runtime. The remaining gate is device/WebView instrumentation and explicit product-level integration/approval; no claim of Nuvio/Node.js/ESM compatibility is made.
