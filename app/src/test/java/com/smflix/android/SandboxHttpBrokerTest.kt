@@ -36,7 +36,7 @@ class SandboxHttpBrokerTest {
                 code, true, "POST", body, mapOf("content-type" to "application/json")
             )
             assertEquals("POST", next.method)
-            assertArrayEquals(body, next.body)
+            assertArrayEquals(body, next.body!!)
             assertFalse(next.body === body)
             assertFalse(runCatching {
                 SandboxHttpRequestPolicy.redirectRequest(
