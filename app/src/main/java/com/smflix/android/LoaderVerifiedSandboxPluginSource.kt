@@ -36,3 +36,25 @@ class LoaderVerifiedSandboxPluginSource(
         return verified
     }
 }
+
+
+/**
+ * Discovery-only locator for signed metadata sidecars declared by repository index entries.
+ * The field is deliberately explicit: repository URLs never become trust anchors.
+ */
+class RepositorySignedPluginMetadataLocator(
+    private val providers: () -> List<ExtensionEngine.Provider> = { ExtensionEngine.state().providers }
+) : SignedPluginMetadataLocator {
+    override fun metadataUrlFor(scriptUrl: String): String? {
+        val provider = providers().firstOrNull {
+            it.url == scriptUrl && it.format == ExtensionEngine.Format.JS_QUARANTINED
+        } ?: return null
+        val repositoryUrl = provider.repositoryUrl ?: return null
+        val metadataReference = provider.repoEntry
+            ?.optString("signedMetadataUrl")
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatching { java.net.URL(java.net.URL(repositoryUrl), metadataReference).toString() }
+            .getOrNull()
+    }
+}
