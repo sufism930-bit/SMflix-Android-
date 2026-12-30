@@ -122,7 +122,7 @@ class IsolatedQuickJsAddonService : Service() {
         }
 
         val response = Message.obtain(null, AddonRunnerIpc.MSG_EXECUTE_RESULT).apply {
-            data = Bundle().apply {
+            this.data = Bundle().apply {
                 putLong(AddonRunnerIpc.KEY_REQUEST_ID, requestId)
                 putBoolean(AddonRunnerIpc.KEY_OK, result.isSuccess)
                 if (result.isSuccess) {
