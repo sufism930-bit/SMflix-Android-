@@ -14,7 +14,7 @@ internal object SandboxHostMessageProtocol {
     const val VERSION = 1
     const val OP_HTTP = "http"
     const val MAX_MESSAGE_BYTES = 512 * 1024
-    const val MAX_RESPONSE_BYTES = SandboxHttpPolicy.MAX_RESPONSE_BYTES
+    const val MAX_RESPONSE_BYTES = 256 * 1024
     private val safeResponseHeaders = setOf(
         "content-type", "cache-control", "etag", "last-modified"
     )
