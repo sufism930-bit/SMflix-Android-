@@ -77,3 +77,31 @@ class SandboxPluginSourceLoader(
         const val MAX_SCRIPT_BYTES = 512 * 1024
     }
 }
+
+
+/** Production adapter: plugin documents are fetched through the existing DNS-pinned broker. */
+class BrokerSandboxPluginDocumentFetcher(
+    private val transport: SandboxHttpTransport
+) : SandboxPluginDocumentFetcher {
+    override fun fetch(url: String, maxBytes: Int): FetchedPluginDocument {
+        require(maxBytes in 1..SandboxPluginSourceLoader.MAX_SCRIPT_BYTES)
+        val response = transport.execute(
+            request = SandboxHttpRequestPolicy.Request(
+                url = url,
+                method = "GET",
+                headers = mapOf("accept" to "application/json, text/plain, application/javascript, text/javascript")
+            ),
+            // Metadata is not authenticated yet. Use a fixed host-owned quota bucket;
+            // never accept a plugin ID from the untrusted metadata document.
+            pluginId = SOURCE_FETCH_QUOTA_ID,
+            cancellationSignal = null
+        )
+        require(response.statusCode in 200..299) { "Plugin source request failed with HTTP ${response.statusCode}" }
+        require(response.body.size <= maxBytes) { "Plugin source document exceeds the requested limit" }
+        return FetchedPluginDocument(response.finalUrl, response.body.copyOf())
+    }
+
+    private companion object {
+        const val SOURCE_FETCH_QUOTA_ID = "smflix-plugin-source-bootstrap"
+    }
+}
