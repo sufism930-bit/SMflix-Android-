@@ -1,6 +1,8 @@
 package com.smflix.android
 
 import android.content.Context
+import java.security.KeyFactory
+import java.security.spec.X509EncodedKeySpec
 
 /**
  * Explicit composition root for the publisher-verified JavaScript provider pipeline.
@@ -34,6 +36,16 @@ class SandboxedJsRuntimeFactory(
         require(pinnedPublisherKeys.keys.all { KEY_ID.matches(it) }) {
             "Invalid JavaScript publisher key ID"
         }
+        pinnedPublisherKeys.values.forEach { encodedKey ->
+            require(encodedKey.size in 1..MAX_PUBLIC_KEY_BYTES) {
+                "Invalid JavaScript publisher public-key size"
+            }
+            require(runCatching {
+                KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encodedKey))
+            }.isSuccess) {
+                "JavaScript publisher keys must be valid DER-encoded EC public keys"
+            }
+        }
         trustedKeys = PinnedPublisherKeys(pinnedPublisherKeys)
     }
 
@@ -63,6 +75,7 @@ class SandboxedJsRuntimeFactory(
 
     private companion object {
         const val MAX_PINNED_PUBLISHERS = 64
+        const val MAX_PUBLIC_KEY_BYTES = 1024
         val KEY_ID = Regex("^[A-Za-z0-9._-]{1,128}$")
     }
 }
