@@ -1,7 +1,7 @@
 /*
  * SMflix client-side addon provider template.
  *
- * Synchronous contract (QuickJS 0.9.2 does not expose a Promise job loop):
+ * Synchronous QuickJS contract:
  *   getCatalog(catalogId, page) -> { catalogId, items, hasMore, nextPage }
  *   search(query, page)          -> { catalogId: "search", items, hasMore, nextPage }
  *   getStreams(id, type)          -> { streams: [...] }
