@@ -110,7 +110,7 @@ object SandboxHttpPolicy {
             // This includes protocol assignments, benchmarking and ORCHID ranges.
             if ((bytes[0].toInt() and 0xff) == 0x20 &&
                 (bytes[1].toInt() and 0xff) == 0x01 &&
-                (bytes[2].toInt() and 0xfe) == 0x00x00
+                (bytes[2].toInt() and 0xfe) == 0x00
             ) return false
             // Documentation prefix 2001:db8::/32 and 3fff::/20 are not routable.
             if ((bytes[0].toInt() and 0xff) == 0x20 &&
