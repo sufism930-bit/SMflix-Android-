@@ -58,7 +58,7 @@ object UniversalProviderEngine {
                 "SUCCESS" -> "SUCCESS"
                 else -> "INFO"
             }
-            logs.add(0, Diagnostic(System.currentTimeMillis(), provider.take(80), normalized, sanitize(reason)))
+            logs.add(0, Diagnostic(System.currentTimeMillis(), provider.take(80), normalized, sanitize(reason, 4096)))
             while(logs.size > 100) logs.removeAt(logs.lastIndex)
         } catch (_: Throwable) {
             // Diagnostics are deliberately non-critical and must never crash playback.
@@ -81,7 +81,7 @@ object UniversalProviderEngine {
         while(logs.size>100)logs.removeAt(logs.lastIndex)
     }
 
-    private fun sanitize(s:String)=s.replace(Regex("https?://\\S+"),"[URL]").replace(Regex("(?i)(token|api[_-]?key|authorization)=?[^&\\s]+"),"$1=[REDACTED]").take(220)
+    private fun sanitize(s:String, maxLength:Int=220)=s.replace(Regex("https?://\\S+"),"[URL]").replace(Regex("(?i)(token|api[_-]?key|authorization)=?[^&\\s]+"),"$1=[REDACTED]").take(maxLength)
 
     fun validateRemoteUrl(address:String): URL {
         val parsed=URL(address)
