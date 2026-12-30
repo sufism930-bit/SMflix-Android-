@@ -60,9 +60,7 @@ internal class AndroidXJsSandboxExecutor(
 
                 val startup = IsolateStartupParameters().apply {
                     setMaxHeapSizeBytes(heapLimitBytes)
-                    if (sandbox.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT)) {
-                        setMaxEvaluationReturnSizeBytes(MAX_RESULT_BYTES)
-                    }
+                    setMaxEvaluationReturnSizeBytes(MAX_RESULT_BYTES)
                 }
                 val isolate = sandbox.createIsolate(startup)
                 try {
@@ -112,6 +110,7 @@ internal object AndroidXJsSandboxFeaturePolicy {
     val requiredFeatures: Set<String> = setOf(
         JavaScriptSandbox.JS_FEATURE_ISOLATE_MAX_HEAP_SIZE,
         JavaScriptSandbox.JS_FEATURE_ISOLATE_TERMINATION,
+        JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT,
         JavaScriptSandbox.JS_FEATURE_MESSAGE_PORTS
     )
 
