@@ -1,5 +1,7 @@
 package com.smflix.android.addons
 
+import com.smflix.android.UniversalProviderEngine
+
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -53,8 +55,23 @@ class JsAddonRunner(
         withContext(Dispatchers.IO) {
             require(id.isNotBlank()) { "Content id is required" }
             require(type.isNotBlank()) { "Content type is required" }
+            UniversalProviderEngine.recordPlaybackDiagnostic(
+                "QuickJS:" + addon.id, "INFO", "getStreams START type=" + type
+            )
             val args = JSONArray().put(id).put(type)
-            parseStreamResponse(execute("getStreams", args.toString()))
+            try {
+                val response = parseStreamResponse(execute("getStreams", args.toString()))
+                UniversalProviderEngine.recordPlaybackDiagnostic(
+                    "QuickJS:" + addon.id, "SUCCESS", "getStreams RESULT streamCount=" + response.streams.size
+                )
+                response
+            } catch (failure: Exception) {
+                UniversalProviderEngine.recordPlaybackDiagnostic(
+                    "QuickJS:" + addon.id, "ERROR",
+                    "getStreams EXCEPTION " + failure.javaClass.simpleName + ": " + failure.message
+                )
+                throw failure
+            }
         }
 
     private fun execute(method: String, argumentsJson: String): String {
