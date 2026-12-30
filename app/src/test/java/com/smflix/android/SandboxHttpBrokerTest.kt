@@ -67,7 +67,7 @@ class SandboxHttpBrokerTest {
             url = "http://media.example/video",
             method = "GET"
         )
-        assertFalse(runCatching { broker.execute(invalid, "test-plugin") }.isSuccess)
+        assertFalse(runCatching { broker.execute(invalid, "test-plugin", null) }.isSuccess)
         assertEquals(0, resolutions)
     }
 
@@ -84,7 +84,7 @@ class SandboxHttpBrokerTest {
             method = "GET",
             headers = mapOf("accept" to "application/json")
         )
-        assertFalse(runCatching { broker.execute(request, "test-plugin") }.isSuccess)
+        assertFalse(runCatching { broker.execute(request, "test-plugin", null) }.isSuccess)
         assertEquals(1, resolutions)
     }
 }
