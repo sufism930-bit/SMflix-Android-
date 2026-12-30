@@ -111,7 +111,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                                     Text("v\${addon.version} • \${addon.types.joinToString()}", color = AddonScreenMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 Switch(checked = addon.isEnabled, onCheckedChange = { enabled ->
-                                    AppIoScope.scope.launch {
+                                    AppIoScope.AppIoScope.scope.launch {
                                         busy = true
                                         error = null
                                         runCatching { repository.setEnabled(addon.id, enabled) }.onFailure { error = it.message ?: "Unable to update addon." }
@@ -126,7 +126,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                                         selectedCatalog = null
                                         selectedItem = null
                                         error = null
-                                        scope.launch {
+                                        AppIoScope.scope.launch {
                                             busy = true
                                             try {
                                                 catalogs = repository.getCatalogDefinitions(addon.id)
@@ -141,7 +141,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                                     colors = ButtonDefaults.buttonColors(containerColor = AddonScreenRose.copy(alpha = .16f), contentColor = AddonScreenRose)
                                 ) { Text("Browse", fontSize = 11.sp) }
                                 TextButton(onClick = {
-                                    scope.launch {
+                                    AppIoScope.scope.launch {
                                         busy = true
                                         error = null
                                         runCatching { repository.uninstall(addon.id) }.onFailure { error = it.message ?: "Unable to uninstall addon." }
@@ -171,7 +171,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                     items(catalogItems, key = { it.id }) { content ->
                         Column(Modifier.fillMaxWidth().background(AddonScreenPanel, RoundedCornerShape(13.dp)).clickable(enabled = !busy) {
                             selectedItem = content
-                            scope.launch {
+                            AppIoScope.scope.launch {
                                 busy = true
                                 error = null
                                 try { streams = JsAddonRunner(context, selectedAddon!!).getStreams(content.id, content.type).streams }
@@ -189,7 +189,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                     items(catalogs, key = { it.id }) { catalog ->
                         Row(Modifier.fillMaxWidth().background(AddonScreenPanel, RoundedCornerShape(13.dp)).clickable(enabled = !busy) {
                             selectedCatalog = catalog
-                            scope.launch {
+                            AppIoScope.scope.launch {
                                 busy = true
                                 error = null
                                 try { catalogItems = JsAddonRunner(context, selectedAddon!!).getCatalog(catalog.id, 1).items }
@@ -221,7 +221,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
         },
         confirmButton = {
             TextButton(enabled = manifestUrl.isNotBlank() && !busy, onClick = {
-                scope.launch {
+                AppIoScope.scope.launch {
                     busy = true
                     error = null
                     try { repository.install(manifestUrl.trim()); showInstallDialog = false; manifestUrl = "" }
