@@ -1,0 +1,28 @@
+{
+  "id": "com.example.smflix.sample",
+  "name": "SMflix Sample Provider",
+  "version": "1.0.0",
+  "types": [
+    "movie",
+    "series",
+    "anime"
+  ],
+  "logo": "https://example.invalid/addons/sample/logo.png",
+  "catalogs": [
+    {
+      "id": "trending-movies",
+      "type": "movie",
+      "name": "Trending Movies"
+    },
+    {
+      "id": "popular-series",
+      "type": "series",
+      "name": "Popular Series"
+    },
+    {
+      "id": "popular-anime",
+      "type": "anime",
+      "name": "Popular Anime"
+    }
+  ]
+}
