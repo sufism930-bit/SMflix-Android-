@@ -1,7 +1,6 @@
 package com.smflix.android
 
 import java.util.Base64
-import java.net.URL
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
@@ -57,11 +56,13 @@ class SandboxPluginTrustVerifier(
         if (!SAFE_FIELD.matches(metadata.version) || metadata.version.length > MAX_VERSION_CHARS) return false
         if (!SAFE_FIELD.matches(metadata.publisherKeyId) || metadata.publisherKeyId.length > MAX_KEY_ID_CHARS) return false
         if (script.isBlank() || script.length > SandboxIpcProtocol.MAX_SCRIPT_CHARS) return false
+        if (script.toByteArray(Charsets.UTF_8).size > SandboxIpcProtocol.MAX_SCRIPT_BYTES) return false
         if (!DIGEST.matches(metadata.scriptSha256)) return false
         if (SandboxIpcProtocol.sha256(script) != metadata.scriptSha256) return false
         if (metadata.signatureBase64.isBlank() || metadata.signatureBase64.length > MAX_SIGNATURE_CHARS) return false
-        val url = runCatching { URL(metadata.pluginUrl) }.getOrNull() ?: return false
-        if (!url.protocol.equals("https", ignoreCase = true) || url.host.isBlank() || url.userInfo != null) return false
+        val safeUrl = runCatching { SandboxHttpPolicy.validateTarget(metadata.pluginUrl) }.getOrNull()
+            ?: return false
+        if (safeUrl.url != metadata.pluginUrl) return false
         return true
     }
 
