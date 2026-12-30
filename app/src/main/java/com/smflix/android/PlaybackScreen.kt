@@ -378,11 +378,14 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     }
                 }
                 manifestStream ?: ExtensionRestRuntime.configs(context,activeProfile).asSequence().filter{it.enabled}.mapNotNull { cfg ->
-                    runCatching {
-                        ExtensionRestRuntime.getStreams(context,cfg,lookupId,activeProfile).firstOrNull()?.let { value ->
-                            ExtensionEngine.StreamSource(value.name,value.title,value.url,value.quality,value.type,value.headers,value.subtitles)
-                        }
-                    }.getOrNull()
+                    lookupIds.asSequence().mapNotNull { lookupId ->
+                        runCatching {
+                            ExtensionRestRuntime.getStreams(context,cfg,lookupId,activeProfile).firstOrNull()?.let { value ->
+                                Log.i("SMflixPlayback", "REST getStreams provider=${cfg.name} type=$type lookupId=$lookupId")
+                                ExtensionEngine.StreamSource(value.name,value.title,value.url,value.quality,value.type,value.headers,value.subtitles)
+                            }
+                        }.getOrNull()
+                    }.firstOrNull()
                 }.firstOrNull()
             }
         }
