@@ -70,7 +70,7 @@ Reasons:
 
 ## Pinned-key source loading foundation
 
-- Added `SandboxPluginSourceLoader`: it retrieves a bounded signed-metadata JSON document, parses the publisher key ID and script digest, then retrieves the exact signed script URL and verifies both digest and ECDSA signature against an app-supplied pinned-key source.
+- Added `SandboxPluginSourceLoader`: it retrieves a bounded signed-metadata JSON document and verifies the publisher signature against an app-supplied pinned-key source **before downloading any executable script**. Only after that check does it retrieve the exact signed script URL and verify its SHA-256 digest.
 - Metadata and script redirects are rejected by comparing the broker's final URL to the canonical requested URL. URLs must be canonical HTTPS on port 443, with no credentials or IP literals.
 - Metadata is capped at 16 KiB and script content at 512 KiB after retrieval; UTF-8 decoding is strict and malformed byte sequences are rejected.
 - Added `BrokerSandboxPluginDocumentFetcher`, which uses the existing host-owned DNS-pinned/quota-enforced HTTP transport and a fixed bootstrap quota identity. The unauthenticated metadata document cannot choose its quota bucket.
