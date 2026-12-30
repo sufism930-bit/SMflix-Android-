@@ -121,7 +121,7 @@ private data class PlayerTrackChoice(
 
 @OptIn(UnstableApi::class)
 @Composable
-fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
+fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.AddonStream? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("smflix_playback", Context.MODE_PRIVATE) }
     val appPrefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
@@ -135,8 +135,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
     var playbackDiagnostic by remember(film) { mutableStateOf<String?>(null) }
-    val streamDisplayName = stream?.let { cleanStreamName(it.name).ifBlank { cleanStreamName(it.title) } }
-        ?.takeIf { it.isNotBlank() } ?: film.title
+    val streamDisplayName = addonStream?.title?.takeIf { it.isNotBlank() }
+        ?: stream?.let { cleanStreamName(it.name).ifBlank { cleanStreamName(it.title) } }
+            ?.takeIf { it.isNotBlank() } ?: film.title
     var detectedFormatLabel by remember(film) { mutableStateOf<String?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     val hoverSource = remember { MutableInteractionSource() }
@@ -207,11 +208,35 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(film) {
+    LaunchedEffect(film, addonStream) {
         loading = true
         error = null
         playbackDiagnostic = null
         detectedFormatLabel = null
+        if (addonStream != null) {
+            stream = null
+            try {
+                player.stop()
+                player.clearMediaItems()
+                // Build a fresh stream-scoped HTTP source; addon headers never enter the
+                // legacy provider pipeline or carry over to another playback session.
+                player.setMediaSource(
+                    com.smflix.android.addons.AddonStreamMediaSourceFactory.createMediaSource(context, addonStream)
+                )
+                if (resumeEnabled) player.seekTo(appPrefs.getLong("resume_position_" + film.externalId, 0L))
+                player.prepare()
+                player.playWhenReady = true
+                player.setPlaybackSpeed(speed)
+                if (repeat) player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e("SMflixPlayback", "Addon stream rejected/failed for film='\${film.title}'", failure)
+                error = failure.message ?: "Could not prepare the selected addon stream."
+                loading = false
+            }
+            return@LaunchedEffect
+        }
         stream = withContext(Dispatchers.IO) {
             val sourcePrefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
             val safeMode=sourcePrefs.getBoolean("addons_safe_mode", true)

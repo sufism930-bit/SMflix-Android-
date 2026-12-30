@@ -107,6 +107,7 @@ private fun SMflixApp(appVersion: String) {
     var homeMode by remember { mutableStateOf("Discover") }
     var selected by remember { mutableStateOf<Film?>(null) }
     var activePlayback by remember { mutableStateOf<Film?>(null) }
+    var activeAddonStream by remember { mutableStateOf<com.smflix.android.addons.AddonStream?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
     var activeProfile by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("active_profile", "Main Profile") ?: "Main Profile") }
     fun profileKey(base: String) = base + "_" + activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
@@ -205,13 +206,13 @@ private fun SMflixApp(appVersion: String) {
                         }, label = "screen"
                     ) { dest ->
                         when {
-                            activePlayback != null -> SMflixPlaybackScreen(activePlayback!!) { activePlayback = null }
-                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }, { toggleSaved(dest.second!!) }, { activePlayback = dest.second!! }) { related ->
+                            activePlayback != null -> SMflixPlaybackScreen(activePlayback!!, activeAddonStream) { activePlayback = null; activeAddonStream = null }
+                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }, { toggleSaved(dest.second!!) }, { activeAddonStream = null; activePlayback = dest.second!! }) { related ->
                                 selected = related
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, category, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }, removeSaved)
-                            dest.first == "Settings" -> SettingsHubScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion, activeProfile, { activeProfile = it; settingsPrefs.edit().putString("active_profile", it).apply() }, { url -> activePlayback = Film("Direct stream", "MOVIE • DIRECT", "", Color(0xFF12C2E9), "User-provided direct media source", externalId = url) })
+                            dest.first == "Settings" -> SettingsHubScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion, activeProfile, { activeProfile = it; settingsPrefs.edit().putString("active_profile", it).apply() }, { url -> activeAddonStream = null; activePlayback = Film("Direct stream", "MOVIE • DIRECT", "", Color(0xFF12C2E9), "User-provided direct media source", externalId = url) }, { title, addonStream -> activeAddonStream = addonStream; activePlayback = Film(title, "MOVIE • ADDON", "", Color(0xFF12C2E9), "Playback from installed addon", externalId = addonStream.url) })
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
                                 { selected = it }, { collection = it }, toggleSaved, saved.toList(), recentSearches.toList(), recordSearch, clearRecentSearches, watched.toSet(), hideWatched)
                         }

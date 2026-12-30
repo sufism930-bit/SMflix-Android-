@@ -124,6 +124,20 @@ class AddonRepository(
         }
     }
 
+    /**
+     * Reloads the installed addon's catalog declarations from its manifest.
+     * Catalog metadata is fetched on demand rather than duplicated in the Room schema.
+     */
+    suspend fun getCatalogDefinitions(addonId: String): List<AddonCatalogDefinition> =
+        withContext(Dispatchers.IO) {
+            validateAddonId(addonId)
+            val installed = dao.getById(addonId)
+                ?: throw IllegalArgumentException("Addon is not installed")
+            val manifestUrl = installed.manifestUrl.toHttpUrlOrNull()
+                ?: throw IllegalStateException("Installed addon manifest URL is invalid")
+            parseManifest(fetchText(manifestUrl, MAX_MANIFEST_BYTES)).catalogs
+        }
+
     suspend fun setEnabled(addonId: String, enabled: Boolean): Boolean =
         withContext(Dispatchers.IO) {
             validateAddonId(addonId)

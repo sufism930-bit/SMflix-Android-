@@ -41,6 +41,7 @@ private val settingsCategories = listOf(
     SettingsCategory("Search & Personalization", "Discovery and recommendation controls", Icons.Default.Tune),
     SettingsCategory("Notifications", "Choose which alerts SMflix may send", Icons.Default.Notifications),
     SettingsCategory("Accessibility", "Appearance and readability preferences", Icons.Default.Accessibility),
+    SettingsCategory("Add-ons", "Install and browse client-side addon providers", Icons.Default.Extension),
     SettingsCategory("App Info & Updates", "Version, update page and app information", Icons.Default.Info)
 )
 
@@ -53,7 +54,8 @@ fun SettingsHubScreen(
     refresh: String, setRefresh: (String) -> Unit,
     logo: String, setLogo: (String) -> Unit,
     appVersion: String,
-    activeProfile: String, onProfileChanged: (String) -> Unit, onPlayDirect: (String) -> Unit = {}
+    activeProfile: String, onProfileChanged: (String) -> Unit, onPlayDirect: (String) -> Unit = {},
+    onPlayAddonStream: (String, com.smflix.android.addons.AddonStream) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
@@ -90,6 +92,7 @@ fun SettingsHubScreen(
             }
             when {
                 extensions -> UniversalExtensionHub(fg, prefs, activeProfile, onPlayDirect)
+                page == "Add-ons" -> AddonManagerScreen(fg, onPlayAddonStream)
                 page == "Account & Profile" -> AccountProfileSettings(fg, prefs, activeProfile, onProfileChanged)
                 page == "Playback Settings" -> PlaybackSettings(fg, prefs, autoplay, setAutoplay)
                 page == "Download Settings" -> DownloadSettings(fg, prefs)
