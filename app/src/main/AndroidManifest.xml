@@ -12,6 +12,11 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:stopWithTask="true" />
+        <service
+            android:name=".addons.IsolatedQuickJsAddonService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":smflix_addon_js" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
