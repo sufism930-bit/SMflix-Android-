@@ -28,7 +28,8 @@ class LoaderVerifiedSandboxPluginSourceTest {
         )
         val source = LoaderVerifiedSandboxPluginSource(
             loader,
-            SignedPluginMetadataLocator { url -> if (url == scriptUrl) metadataUrl else null }
+            SignedPluginMetadataLocator { url -> if (url == scriptUrl) metadataUrl else null },
+            SandboxPluginVersionPolicy { true }
         )
 
         val verified = source.load(scriptUrl)
@@ -52,7 +53,8 @@ class LoaderVerifiedSandboxPluginSourceTest {
 
         val wrongMapping = LoaderVerifiedSandboxPluginSource(
             loader,
-            SignedPluginMetadataLocator { metadataUrl }
+            SignedPluginMetadataLocator { metadataUrl },
+            SandboxPluginVersionPolicy { true }
         )
         assertThrows(SecurityException::class.java) { runBlocking { wrongMapping.load("https://plugins.example/other.js") } }
     }
