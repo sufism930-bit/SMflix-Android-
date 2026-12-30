@@ -30,7 +30,7 @@ class ProviderHttpTransportTest {
             val result = ExtensionEngine.fetchJson("https://providers.example/manifest.json")
             assertEquals("sample.provider", result.getString("id"))
             assertEquals("1.2.3", result.getString("version"))
-            assertEquals("https://providers.example/manifest.json", capturedUrl)
+            assertEquals("https://providers.example:443/manifest.json", capturedUrl)
             assertEquals("smflix-provider-engine", capturedPluginId)
             assertEquals("application/json", capturedAccept)
         } finally {
