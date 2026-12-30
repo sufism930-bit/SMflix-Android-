@@ -1204,6 +1204,49 @@ internal fun resolveEpisodeAwareLookupId(film: Film, resolvedId: String = film.e
     return if (providerId.endsWith(suffix)) providerId else providerId + suffix
 }
 
+
+/** Resolve secondary Stremio-compatible IDs for anime when AniList IDs are unsupported. */
+internal suspend fun resolvePlaybackExternalLookupIds(context: Context, film: Film): List<String> =
+    withContext(Dispatchers.IO) {
+        val values = linkedSetOf<String>()
+        val primary = resolveExternalStreamLookupId(context, film)
+        if (primary.isNotBlank()) values += primary
+        val alreadyExternal = primary.startsWith("tt", true) ||
+            primary.startsWith("tmdb:", true) || (!primary.startsWith("anilist:", true) && primary.toLongOrNull() == null)
+        if (!alreadyExternal && film.title.isNotBlank()) {
+            val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
+                .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
+                .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
+            if (token.isNotBlank()) runCatching {
+                val kind = if (isEpisodicFilm(film)) "tv" else "movie"
+                val query = URLEncoder.encode(film.title, "UTF-8")
+                val year = film.year.toIntOrNull()
+                val yearParam = year?.let {
+                    if (kind == "tv") "&first_air_date_year=$it" else "&year=$it"
+                }.orEmpty()
+                val searchUrl = "https://api.themoviedb.org/3/search/$kind?query=$query$yearParam"
+                val searchJson = try {
+                    JSONObject(requestApi(searchUrl, headers = mapOf("Authorization" to "Bearer $token")))
+                } catch (_: Exception) {
+                    JSONObject(requestApi("$searchUrl&api_key=${URLEncoder.encode(token, "UTF-8")}"))
+                }
+                val results = searchJson.optJSONArray("results")
+                val tmdbId = results?.optJSONObject(0)?.optLong("id", 0L)?.takeIf { it > 0L }
+                if (tmdbId != null) {
+                    val externalUrl = "https://api.themoviedb.org/3/$kind/$tmdbId/external_ids"
+                    val externalJson = try {
+                        JSONObject(requestApi(externalUrl, headers = mapOf("Authorization" to "Bearer $token")))
+                    } catch (_: Exception) {
+                        JSONObject(requestApi("$externalUrl?api_key=${URLEncoder.encode(token, "UTF-8")}"))
+                    }
+                    externalJson.optString("imdb_id").takeIf { it.startsWith("tt") }?.let { values += resolveEpisodeAwareLookupId(film, it) }
+                    values += resolveEpisodeAwareLookupId(film, "tmdb:$tmdbId")
+                }
+            }
+        }
+        values.toList()
+    }
+
 internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film): String = withContext(Dispatchers.IO) {
     val fallback = film.externalId.trim()
     if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) {
