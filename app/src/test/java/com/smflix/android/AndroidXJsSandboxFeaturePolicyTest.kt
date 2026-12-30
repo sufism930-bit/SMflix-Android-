@@ -10,7 +10,8 @@ class AndroidXJsSandboxFeaturePolicyTest {
     fun rejectsRuntimeMissingAnyRequiredIsolationControl() {
         val supported = setOf(
             JavaScriptSandbox.JS_FEATURE_ISOLATE_MAX_HEAP_SIZE,
-            JavaScriptSandbox.JS_FEATURE_MESSAGE_PORTS
+            JavaScriptSandbox.JS_FEATURE_MESSAGE_PORTS,
+            JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT
         )
         assertEquals(
             setOf(JavaScriptSandbox.JS_FEATURE_ISOLATE_TERMINATION),
