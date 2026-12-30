@@ -111,7 +111,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                                     Text("v\${addon.version} • \${addon.types.joinToString()}", color = AddonScreenMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 Switch(checked = addon.isEnabled, onCheckedChange = { enabled ->
-                                    AppIoScope.AppIoScope.scope.launch {
+                                    AppIoScope.scope.launch {
                                         busy = true
                                         error = null
                                         runCatching { repository.setEnabled(addon.id, enabled) }.onFailure { error = it.message ?: "Unable to update addon." }
