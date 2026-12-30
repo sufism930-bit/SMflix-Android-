@@ -60,7 +60,7 @@ class LoaderVerifiedSandboxPluginSourceTest {
     }
 
     @Test
-    fun rejectsVerifiedPluginWhenMonotonicVersionPolicyDeniesIt() = runBlocking {
+    fun rejectsVerifiedPluginWhenMonotonicVersionPolicyDeniesIt(): Unit = runBlocking {
         val pair = newKeyPair()
         val metadata = signedMetadata(pair)
         val loader = SandboxPluginSourceLoader(
