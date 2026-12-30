@@ -58,11 +58,19 @@ import com.smflix.android.addons.AddonRepository
 import com.smflix.android.addons.JsAddonRunner
 
 private fun playbackDiagnosticLog(level: String, message: String, failure: Throwable? = null) {
-    UniversalProviderEngine.recordPlaybackDiagnostic("SMflixPlayback", level, message)
-    when (level) {
-        "ERROR" -> if (failure != null) playbackDiagnosticLog("ERROR", message, failure) else playbackDiagnosticLog("ERROR", message)
-        "WARN" -> if (failure != null) playbackDiagnosticLog("WARN", message, failure) else playbackDiagnosticLog("WARN", message)
-        else -> if (failure != null) playbackDiagnosticLog("INFO", message, failure) else playbackDiagnosticLog("INFO", message)
+    // Diagnostics are best-effort only. Never recurse back into this function or let logging
+    // failures (including unexpected provider/JS exceptions) take down the player.
+    runCatching {
+        UniversalProviderEngine.recordPlaybackDiagnostic("SMflixPlayback", level, message)
+    }
+    try {
+        when (level.uppercase()) {
+            "ERROR" -> if (failure != null) Log.e("SMflixPlayback", message, failure) else Log.e("SMflixPlayback", message)
+            "WARN", "WARNING" -> if (failure != null) Log.w("SMflixPlayback", message, failure) else Log.w("SMflixPlayback", message)
+            else -> if (failure != null) Log.i("SMflixPlayback", message, failure) else Log.i("SMflixPlayback", message)
+        }
+    } catch (_: Throwable) {
+        // Android logging is also non-fatal.
     }
 }
 
@@ -427,7 +435,12 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                         JsAddonRunner(context, installedAddon).getStreams(lookupId, type)
                                     }
                                 } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
-                                    playbackDiagnosticLog("WARN", "QuickJS getStreams TIMEOUT provider=${provider.name} id=${provider.id} lookupId=$lookupId timeoutMs=18000")
+                                    playbackDiagnosticLog("WARN", "QuickJS getStreams TIMEOUT provider=${provider.name} id=${provider.id} lookupId=$lookupId timeoutMs=18000", timeout)
+                                    continue
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Throwable) {
+                                    playbackDiagnosticLog("ERROR", "QuickJS getStreams FAILED provider=${provider.name} id=${provider.id} lookupId=$lookupId reason=${failure.javaClass.simpleName}: ${failure.message}", failure)
                                     continue
                                 }
                                 playbackDiagnosticLog("INFO", "QuickJS getStreams RESULT provider=${provider.name} id=${provider.id} lookupId=$lookupId streamCount=${response.streams.size}")
@@ -459,8 +472,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                             playbackDiagnosticLog("INFO", "QuickJS provider attempt END name=${provider.name} id=${provider.id} playable=${playable != null}")
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
-                        } catch (failure: Exception) {
-                            playbackDiagnosticLog("WARN", "QuickJS provider attempt EXCEPTION name=${provider.name} id=${provider.id} reason=${failure.javaClass.simpleName}: ${failure.message}", failure)
+                        } catch (failure: Throwable) {
+                            playbackDiagnosticLog("ERROR", "QuickJS provider attempt EXCEPTION name=${provider.name} id=${provider.id} reason=${failure.javaClass.simpleName}: ${failure.message}", failure)
                         }
                         if (playable != null) break
                     }
