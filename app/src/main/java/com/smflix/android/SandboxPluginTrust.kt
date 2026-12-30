@@ -1,6 +1,6 @@
 package com.smflix.android
 
-import android.util.Base64
+import java.util.Base64
 import java.net.URL
 import java.security.KeyFactory
 import java.security.Signature
@@ -44,7 +44,7 @@ class SandboxPluginTrustVerifier(
         return runCatching {
             val publicKey = KeyFactory.getInstance("EC")
                 .generatePublic(X509EncodedKeySpec(keyBytes))
-            val signatureBytes = Base64.decode(metadata.signatureBase64, Base64.DEFAULT)
+            val signatureBytes = Base64.getDecoder().decode(metadata.signatureBase64)
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(publicKey)
             verifier.update(canonicalPayload(metadata).toByteArray(Charsets.UTF_8))
@@ -53,9 +53,9 @@ class SandboxPluginTrustVerifier(
     }
 
     private fun isValidMetadata(metadata: SignedSandboxPlugin, script: String): Boolean {
-        if (metadata.pluginId.isBlank() || metadata.pluginId.length > MAX_ID_CHARS) return false
-        if (metadata.version.isBlank() || metadata.version.length > MAX_VERSION_CHARS) return false
-        if (metadata.publisherKeyId.isBlank() || metadata.publisherKeyId.length > MAX_KEY_ID_CHARS) return false
+        if (!SAFE_FIELD.matches(metadata.pluginId) || metadata.pluginId.length > MAX_ID_CHARS) return false
+        if (!SAFE_FIELD.matches(metadata.version) || metadata.version.length > MAX_VERSION_CHARS) return false
+        if (!SAFE_FIELD.matches(metadata.publisherKeyId) || metadata.publisherKeyId.length > MAX_KEY_ID_CHARS) return false
         if (script.isBlank() || script.length > SandboxIpcProtocol.MAX_SCRIPT_CHARS) return false
         if (!DIGEST.matches(metadata.scriptSha256)) return false
         if (SandboxIpcProtocol.sha256(script) != metadata.scriptSha256) return false
@@ -71,6 +71,7 @@ class SandboxPluginTrustVerifier(
         private const val MAX_KEY_ID_CHARS = 128
         private const val MAX_SIGNATURE_CHARS = 1024
         private val DIGEST = Regex("^[a-f0-9]{64}$")
+        private val SAFE_FIELD = Regex("^[A-Za-z0-9._:@/-]+$")
 
         /**
          * Newline-delimited canonical representation. Fields are restricted above so
