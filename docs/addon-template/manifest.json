@@ -1,0 +1,24 @@
+{
+  "id": "com.example.smflix.template",
+  "name": "SMflix Synchronous Addon Template",
+  "version": "1.0.0",
+  "types": ["movie", "series", "anime"],
+  "logo": "https://YOUR_HTTPS_HOST.example/assets/addon-logo.png",
+  "catalogs": [
+    {
+      "id": "featured-movies",
+      "type": "movie",
+      "name": "Featured Movies"
+    },
+    {
+      "id": "popular-series",
+      "type": "series",
+      "name": "Popular Series"
+    },
+    {
+      "id": "popular-anime",
+      "type": "anime",
+      "name": "Popular Anime"
+    }
+  ]
+}

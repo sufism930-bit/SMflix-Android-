@@ -101,7 +101,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                                 Icon(Icons.Default.Extension, null, tint = AddonScreenRose)
                                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                     Text(addon.name, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("v${addon.version} • ${addon.types.joinToString()}", color = AddonScreenMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("v\${addon.version} • \${addon.types.joinToString()}", color = AddonScreenMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 Switch(checked = addon.isEnabled, onCheckedChange = { enabled ->
                                     scope.launch {
