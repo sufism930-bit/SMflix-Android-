@@ -278,7 +278,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     }
                 }
                 val type = resolveStreamProviderContentType(film)
-                val lookupId = resolveExternalStreamLookupId(context, film)
+                val lookupIds = resolvePlaybackExternalLookupIds(context, film)
                 val providerSnapshot = ExtensionEngine.state()
                 val manifestProviders = providerSnapshot.providers
                     .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
@@ -286,8 +286,41 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     .map { ManifestAdapter(it, type) }
                 val manifestStream = if (providerSnapshot.safeMode) null else {
                     MediaProviderRouter({ manifestProviders }).firstSuccessful("playable streams") { provider ->
-                        val candidates = provider.getStreams(lookupId)
+                        val manifest = providerSnapshot.providers.firstOrNull { it.id == provider.providerId }?.manifest
+                        val prefixArray = manifest?.optJSONArray("idPrefixes")
+                        val advertisedPrefixes = (0 until (prefixArray?.length() ?: 0))
+                            .map { prefixArray?.optString(it).orEmpty().trim().lowercase() }
+                            .filter { it.isNotBlank() }
+                        fun supportsLookupId(id: String): Boolean {
+                            if (advertisedPrefixes.isEmpty()) return true
+                            val prefix = id.substringBefore(':').lowercase()
+                            return advertisedPrefixes.any { advertised ->
+                                prefix == advertised || id.lowercase().startsWith(advertised)
+                            }
+                        }
+                        val providerLookupIds = lookupIds.filter(::supportsLookupId)
+                        if (providerLookupIds.isEmpty()) {
+                            Log.i("SMflixPlayback", "Skipping provider=${provider.displayName} type=$type lookupIdCandidates=${lookupIds.joinToString()} reason=no matching manifest idPrefixes=${advertisedPrefixes.joinToString()}")
+                            return@firstSuccessful null
+                        }
                         var lastFailure: Exception? = null
+                        var playable: ExtensionEngine.StreamSource? = null
+                        for (lookupId in providerLookupIds) {
+                            Log.i("SMflixPlayback", "getStreams provider=${provider.displayName} providerId=${provider.providerId} type=$type lookupId=$lookupId")
+                            val candidates = try {
+                                provider.getStreams(lookupId)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                lastFailure = failure
+                                Log.w("SMflixPlayback", "getStreams failed provider=${provider.providerId} type=$type lookupId=$lookupId: ${failure.message}")
+                                continue
+                            }
+                            if (candidates.isEmpty()) {
+                                lastFailure = IllegalStateException("Provider returned an empty stream list for $lookupId")
+                                Log.i("SMflixPlayback", "getStreams empty provider=${provider.providerId} type=$type lookupId=$lookupId; trying next ID")
+                                continue
+                            }
                         var playable: ExtensionEngine.StreamSource? = null
                         for (normalized in candidates) {
                             val probeStarted = System.nanoTime()
@@ -346,7 +379,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                         }
                         if (playable == null && lastFailure != null) {
                             throw IllegalStateException(
-                                "Provider ${provider.displayName} returned no playable stream: ${lastFailure.message}",
+                                "Provider ${provider.displayName} returned no playable stream for lookupIds=${providerLookupIds.joinToString()}: ${lastFailure.message}",
                                 lastFailure
                             )
                         }
