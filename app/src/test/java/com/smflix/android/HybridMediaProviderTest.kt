@@ -388,6 +388,85 @@ class HybridMediaProviderTest {
         assertTrue(diagnostic.reason.contains("access denied"))
     }
 
+    @Test fun sandboxHttpPolicyRequiresHttpsDefaultPortAndDnsHostnames() {
+        assertTrue(SandboxHttpPolicy.validateTarget("https://media.example/video").asciiHost == "media.example")
+        listOf(
+            "http://media.example/video",
+            "https://media.example:8443/video",
+            "https://127.0.0.1/video",
+            "https://localhost/video",
+            "https://service.local/video",
+            "https://user:pass@media.example/video",
+            "https://media.example/video#fragment"
+        ).forEach { candidate ->
+            assertFalse("Must reject $candidate", runCatching {
+                SandboxHttpPolicy.validateTarget(candidate)
+            }.isSuccess)
+        }
+    }
+
+    @Test fun sandboxHttpPolicyRejectsPrivateOrReservedDnsAnswers() {
+        val target = SandboxHttpPolicy.validateTarget("https://media.example/video")
+        val publicAddress = java.net.InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))
+        val privateAddresses = listOf(
+            byteArrayOf(10, 0, 0, 1),
+            byteArrayOf(127, 0, 0, 1),
+            byteArrayOf(169.toByte(), 254.toByte(), 169.toByte(), 254.toByte()),
+            byteArrayOf(192.toByte(), 168.toByte(), 1, 1),
+            byteArrayOf(100, 64, 0, 1)
+        ).map { java.net.InetAddress.getByAddress(it) }
+
+        SandboxHttpPolicy.validateResolvedTarget(target, listOf(publicAddress))
+        privateAddresses.forEach { address ->
+            assertFalse("Must reject $address", runCatching {
+                SandboxHttpPolicy.validateResolvedTarget(target, listOf(address))
+            }.isSuccess)
+        }
+        assertFalse("A mixed public/private DNS answer must fail closed", runCatching {
+            SandboxHttpPolicy.validateResolvedTarget(target, listOf(publicAddress, privateAddresses.first()))
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxHttpPolicy.validateResolvedTarget(target, emptyList())
+        }.isSuccess)
+    }
+
+    @Test fun sandboxHttpPolicyRejectsIpv6NonGlobalAndDocumentationRanges() {
+        val target = SandboxHttpPolicy.validateTarget("https://media.example/video")
+        val loopback = java.net.InetAddress.getByAddress(ByteArray(16).also { it[15] = 1 })
+        val uniqueLocal = java.net.InetAddress.getByAddress(
+            byteArrayOf(0xfc.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
+        )
+        val documentation = java.net.InetAddress.getByAddress(
+            byteArrayOf(0x20, 0x01, 0x0d, 0xb8.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
+        )
+        listOf(loopback, uniqueLocal, documentation).forEach { address ->
+            assertFalse("Must reject $address", runCatching {
+                SandboxHttpPolicy.validateResolvedTarget(target, listOf(address))
+            }.isSuccess)
+        }
+    }
+
+    @Test fun sandboxHttpPolicyRevalidatesEveryRedirectTarget() {
+        val sameOrigin = SandboxHttpPolicy.validateRedirect(
+            "https://media.example/path/video.m3u8",
+            "../subtitles/en.vtt"
+        )
+        assertEquals("media.example", sameOrigin.asciiHost)
+        assertFalse(runCatching {
+            SandboxHttpPolicy.validateRedirect("https://media.example/video", "http://127.0.0.1/admin")
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxHttpPolicy.validateRedirect("https://media.example/video", "https://localhost/admin")
+        }.isSuccess)
+    }
+
+    @Test fun sandboxHttpPolicyPublishesConservativeBrokerLimits() {
+        assertEquals(5, SandboxHttpPolicy.MAX_REDIRECTS)
+        assertEquals(2 * 1024 * 1024, SandboxHttpPolicy.MAX_RESPONSE_BYTES)
+        assertEquals(256 * 1024, SandboxHttpPolicy.MAX_REQUEST_BODY_BYTES)
+        assertEquals(16, SandboxHttpPolicy.MAX_HEADER_COUNT)
+    }
+
     private class FakeProvider(
         override val providerId: String,
         override val priority: Int
