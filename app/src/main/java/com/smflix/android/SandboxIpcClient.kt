@@ -10,7 +10,6 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,6 +32,23 @@ class SandboxIpcClient(
 
     init {
         require(timeoutMs in 1L..MAX_TIMEOUT_MS) { "Invalid sandbox IPC timeout" }
+    }
+
+    /**
+     * Preferred entry point for callers holding downloaded script and signed metadata.
+     * Verification happens immediately before the request is constructed; untrusted or
+     * modified scripts never cross the process boundary.
+     */
+    suspend fun executeSigned(
+        verifier: SandboxPluginTrustVerifier,
+        metadata: SignedSandboxPlugin,
+        script: String,
+        operation: String,
+        argumentsJson: String = "{}"
+    ): SandboxIpcResponse {
+        val verified = verifier.verify(metadata, script)
+            ?: throw SecurityException("Sandbox plugin publisher signature or script digest is invalid")
+        return execute(verified, operation, argumentsJson)
     }
 
     suspend fun execute(
