@@ -24,7 +24,7 @@ class SandboxPluginSourceLoaderTest {
 
         val verified = loader.load(metadataUrl)
 
-        assertEquals(listOf(metadataUrl), fetched)
+        assertEquals(listOf(metadataUrl, scriptUrl), fetched)
         assertEquals(script, verified.script)
         assertEquals("provider.sample", verified.metadata.pluginId)
     }
@@ -40,7 +40,7 @@ class SandboxPluginSourceLoaderTest {
         )
 
         assertThrows(SecurityException::class.java) { loader.load(metadataUrl) }
-        assertEquals(listOf(metadataUrl, scriptUrl), fetched)
+        assertEquals(listOf(metadataUrl), fetched)
     }
 
     @Test
