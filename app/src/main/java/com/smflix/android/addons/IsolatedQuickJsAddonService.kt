@@ -111,9 +111,9 @@ class IsolatedQuickJsAddonService : Service() {
                 require(output.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_RESULT_BYTES) {
                     "Addon result exceeds the response size limit"
                 }
-                val parsed = JSONObject(output)
-                require(parsed.has("result") && !parsed.isNull("result")) {
-                    "Addon operation returned no JSON result"
+                val parsed = org.json.JSONTokener(output).nextValue()
+                require(parsed is JSONObject || parsed is org.json.JSONArray) {
+                    "Addon operation must return a JSON object or array"
                 }
                 output
             } finally {
@@ -180,7 +180,7 @@ class IsolatedQuickJsAddonService : Service() {
                 throw new Error("ASYNC_PROVIDER_UNSUPPORTED_USE_SYNC_Host_httpGet");
               }
               if (typeof value === "undefined") throw new Error("ADDON_RESULT_UNDEFINED");
-              return JSON.stringify({ result: value });
+              return JSON.stringify(value);
             })()
         """.trimIndent()
     }
