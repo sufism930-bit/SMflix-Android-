@@ -59,6 +59,35 @@ class LoaderVerifiedSandboxPluginSourceTest {
         assertThrows(SecurityException::class.java) { runBlocking { wrongMapping.load("https://plugins.example/other.js") } }
     }
 
+    @Test
+    fun repositoryLocatorResolvesOnlyExplicitSignedMetadataSidecars() {
+        val jsProvider = ExtensionEngine.Provider(
+            id = "repo.js.provider",
+            name = "Quarantined JS",
+            version = "1.0.0",
+            url = scriptUrl,
+            format = ExtensionEngine.Format.JS_QUARANTINED,
+            categories = setOf(ExtensionEngine.Category.OTHER),
+            enabled = false,
+            repoEntry = JSONObject().put("signedMetadataUrl", "signatures/provider.json"),
+            repositoryUrl = "https://plugins.example/repo/repo.json"
+        )
+        val locator = RepositorySignedPluginMetadataLocator { listOf(jsProvider) }
+        assertEquals(
+            "https://plugins.example/repo/signatures/provider.json",
+            locator.metadataUrlFor(scriptUrl)
+        )
+
+        val noDeclaration = RepositorySignedPluginMetadataLocator {
+            listOf(jsProvider.copy(repoEntry = JSONObject()))
+        }
+        assertEquals(null, noDeclaration.metadataUrlFor(scriptUrl))
+
+        val declarativeProvider = jsProvider.copy(format = ExtensionEngine.Format.MANIFEST)
+        val manifestLocator = RepositorySignedPluginMetadataLocator { listOf(declarativeProvider) }
+        assertEquals(null, manifestLocator.metadataUrlFor(scriptUrl))
+    }
+
     private fun metadataJson(metadata: SignedSandboxPlugin) = JSONObject()
         .put("pluginId", metadata.pluginId)
         .put("pluginUrl", metadata.pluginUrl)
