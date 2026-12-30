@@ -562,7 +562,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
         prefs.edit().putString("smflix_addons", array.toString()).apply()
     }
     fun installSource(url: String, enabled: Boolean) {
-        AppIoScope.AppIoScope.scope.launch {
+        AppIoScope.scope.launch {
             installing = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
