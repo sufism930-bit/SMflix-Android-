@@ -79,6 +79,13 @@ internal fun validatePlayableStreamUrl(rawUrl: String, caller: String = "unknown
     return parsed.toExternalForm()
 }
 
+internal fun resolveStreamProviderContentType(film: Film): String = when {
+    film.seasonNumber != null && film.episodeNumber != null -> "series"
+    film.type.startsWith("ANIME", true) -> "anime"
+    film.type.startsWith("SERIES", true) -> "series"
+    else -> "movie"
+}
+
 private fun cleanStreamName(value: String?): String {
     val cleaned = value.orEmpty().trim()
     val withoutTag = listOf("[HLS]", "[DASH]", "[MP4]", "[PROGRESSIVE]")
@@ -269,7 +276,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                             .forEach { ExtensionEngine.setProviderEnabled(it.id, true) }
                     }
                 }
-                val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
+                val type = resolveStreamProviderContentType(film)
                 val lookupId = resolveExternalStreamLookupId(context, film)
                 val providerSnapshot = ExtensionEngine.state()
                 val manifestProviders = providerSnapshot.providers
