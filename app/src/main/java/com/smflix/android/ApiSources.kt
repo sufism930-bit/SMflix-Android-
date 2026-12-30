@@ -595,10 +595,7 @@ private suspend fun loadManifestProviderFilms(category: String, query: String? =
         "Cinema" -> listOf("movie", "series")
         else -> listOf("movie")
     }
-    val providers = state.providers
-        .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
-            ExtensionEngine.Category.CATALOGS in it.categories }
-        .sortedBy { it.priority }
+    val providers = catalogEligibleManifestProviders(state.providers)
     return providers.flatMap { provider ->
         mediaTypes.flatMap { mediaType ->
             runCatching {
@@ -1183,26 +1180,35 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
 
 
 /** Resolve TMDB numeric IDs to IMDb IDs before asking Stremio-compatible stream add-ons. */
+internal fun catalogEligibleManifestProviders(
+    providers: List<ExtensionEngine.Provider>
+): List<ExtensionEngine.Provider> = providers
+    .filter {
+        it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
+            ExtensionEngine.Category.CATALOGS in it.categories
+    }
+    .sortedBy { it.priority }
+
+internal fun resolveEpisodeAwareLookupId(film: Film, resolvedId: String = film.externalId.trim()): String {
+    val providerId = if (film.source.equals("AniList", true) &&
+        resolvedId == film.externalId.trim() && resolvedId.toLongOrNull() != null
+    ) "anilist:$resolvedId" else resolvedId
+    val season = film.seasonNumber
+    val episode = film.episodeNumber
+    if (season == null || episode == null || season < 0 || episode < 1) return providerId
+    val suffix = ":$season:$episode"
+    return if (providerId.endsWith(suffix)) providerId else providerId + suffix
+}
+
 internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film): String = withContext(Dispatchers.IO) {
     val fallback = film.externalId.trim()
-    fun withEpisode(id: String): String {
-        val providerId = if (film.source.equals("AniList", true) && id == fallback && fallback.toLongOrNull() != null) {
-            "anilist:$id"
-        } else id
-        val season = film.seasonNumber
-        val episode = film.episodeNumber
-        if (season == null || episode == null || season < 0 || episode < 1) return providerId
-        // Stremio series stream IDs use the base media ID followed by :season:episode.
-        val suffix = ":$season:$episode"
-        return if (providerId.endsWith(suffix)) providerId else providerId + suffix
-    }
     if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) {
-        return@withContext withEpisode(fallback)
+        return@withContext resolveEpisodeAwareLookupId(film, fallback)
     }
     val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
-    if (token.isBlank()) return@withContext withEpisode(fallback)
+    if (token.isBlank()) return@withContext resolveEpisodeAwareLookupId(film, fallback)
     val kind = if (film.type.startsWith("SERIES", true) || film.type.startsWith("ANIME", true)) "tv" else "movie"
     runCatching {
         val endpoint = "https://api.themoviedb.org/3/" + kind + "/" + fallback + "/external_ids"
@@ -1211,6 +1217,6 @@ internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film)
         } catch (_: Exception) {
             JSONObject(requestApi(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8")))
         }
-        withEpisode(json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback)
-    }.getOrDefault(withEpisode(fallback))
+        resolveEpisodeAwareLookupId(film, json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback)
+    }.getOrDefault(resolveEpisodeAwareLookupId(film, fallback))
 }
