@@ -8,13 +8,20 @@ fun interface SignedPluginMetadataLocator {
     fun metadataUrlFor(scriptUrl: String): String?
 }
 
+/** Must durably accept a signed version before the script can reach the JS runtime. */
+fun interface SandboxPluginVersionPolicy {
+    fun accept(metadata: SignedSandboxPlugin): Boolean
+}
+
 /**
  * Connects the source loader to AndroidXVerifiedJsOperationRunner's verified-source contract.
  * Repository metadata may locate the sidecar, but cannot supply or override publisher keys.
+ * A monotonic version policy is mandatory and runs before the verified script is returned.
  */
 class LoaderVerifiedSandboxPluginSource(
     private val loader: SandboxPluginSourceLoader,
-    private val metadataLocator: SignedPluginMetadataLocator
+    private val metadataLocator: SignedPluginMetadataLocator,
+    private val versionPolicy: SandboxPluginVersionPolicy
 ) : VerifiedSandboxPluginSource {
     override suspend fun load(pluginUrl: String): VerifiedSandboxPlugin {
         val metadataUrl = metadataLocator.metadataUrlFor(pluginUrl)
@@ -22,6 +29,9 @@ class LoaderVerifiedSandboxPluginSource(
         val verified = loader.load(metadataUrl)
         if (verified.metadata.pluginUrl != pluginUrl) {
             throw SecurityException("Signed metadata does not authorize this provider URL")
+        }
+        if (!versionPolicy.accept(verified.metadata)) {
+            throw SecurityException("Plugin version rollback or same-version content replacement rejected")
         }
         return verified
     }
