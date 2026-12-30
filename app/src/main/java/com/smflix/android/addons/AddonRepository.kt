@@ -41,8 +41,8 @@ class AddonRepository(
     suspend fun install(manifestUrl: String): AddonEntity = withContext(Dispatchers.IO) {
         val manifestHttpUrl = manifestUrl.toHttpUrlOrNull()
             ?: throw IllegalArgumentException("Manifest URL must be a valid HTTP(S) URL")
-        require(manifestHttpUrl.isHttps || ALLOW_CLEARTEXT_FOR_LOCAL_TESTS && manifestHttpUrl.isHttp) {
-            "Manifest URL must use HTTPS"
+        require(manifestHttpUrl.scheme == "https" || manifestHttpUrl.scheme == "http") {
+            "Manifest URL must use HTTP or HTTPS"
         }
         require(manifestHttpUrl.encodedPath.endsWith("/manifest.json", ignoreCase = true)) {
             "Manifest URL path must end with manifest.json"
@@ -70,11 +70,24 @@ class AddonRepository(
         val temporaryFile = File(addonDirectory, ".$PROVIDER_FILE_NAME.${UUID.randomUUID()}.tmp")
         try {
             temporaryFile.writeText(providerScript, Charsets.UTF_8)
-            if (scriptFile.exists() && !scriptFile.delete()) {
-                throw IOException("Unable to replace the existing cached provider script")
-            }
-            if (!temporaryFile.renameTo(scriptFile)) {
-                throw IOException("Unable to move provider.js into the addon cache")
+            val previousScriptBytes = if (scriptFile.isFile) scriptFile.readBytes() else null
+            try {
+                try {
+                    java.nio.file.Files.move(
+                        temporaryFile.toPath(),
+                        scriptFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    java.nio.file.Files.move(
+                        temporaryFile.toPath(),
+                        scriptFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                }
+            } catch (error: Throwable) {
+                throw IOException("Unable to move provider.js into the addon cache", error)
             }
 
             val previous = dao.getById(manifest.id)
@@ -93,7 +106,11 @@ class AddonRepository(
             try {
                 dao.upsert(installed)
             } catch (error: Throwable) {
-                scriptFile.delete()
+                if (previousScriptBytes != null) {
+                    scriptFile.writeBytes(previousScriptBytes)
+                } else {
+                    scriptFile.delete()
+                }
                 throw error
             }
 
@@ -218,8 +235,7 @@ class AddonRepository(
         private const val PROVIDER_FILE_NAME = "provider.js"
         private const val MAX_MANIFEST_BYTES = 1024L * 1024L
         private const val MAX_SCRIPT_BYTES = 2L * 1024L * 1024L
-        private const val ALLOW_CLEARTEXT_FOR_LOCAL_TESTS = false
-        private val ADDON_ID_PATTERN = Regex("[A-Za-z0-9._-]{1,128}")
+        private val ADDON_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
         private fun defaultHttpClient(): OkHttpClient =
             OkHttpClient.Builder()
