@@ -110,7 +110,7 @@ object SandboxHttpPolicy {
             // This includes protocol assignments, benchmarking and ORCHID ranges.
             if ((bytes[0].toInt() and 0xff) == 0x20 &&
                 (bytes[1].toInt() and 0xff) == 0x01 &&
-                (bytes[2].toInt() and 0x80) == 0x00
+                (bytes[2].toInt() and 0xfe) == 0x00x00
             ) return false
             // Documentation prefix 2001:db8::/32 and 3fff::/20 are not routable.
             if ((bytes[0].toInt() and 0xff) == 0x20 &&
@@ -119,7 +119,8 @@ object SandboxHttpPolicy {
                 (bytes[3].toInt() and 0xff) == 0xb8
             ) return false
             if ((bytes[0].toInt() and 0xff) == 0x3f &&
-                (bytes[1].toInt() and 0xf0) == 0xf0
+                (bytes[1].toInt() and 0xff) == 0xff &&
+                (bytes[2].toInt() and 0xf0) == 0x00
             ) return false
             // Discard transition / special-use 6to4 and Teredo ranges.
             if ((bytes[0].toInt() and 0xff) == 0x20 &&
