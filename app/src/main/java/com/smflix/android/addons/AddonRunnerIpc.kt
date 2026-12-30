@@ -3,7 +3,8 @@ package com.smflix.android.addons
 /** Private Messenger contract shared by the host runner and isolated QuickJS process. */
 internal object AddonRunnerIpc {
     const val MSG_EXECUTE = 201
-    const val MSG_HTTP_GET = 202\n    const val MSG_HTTP_REQUEST = 205
+    const val MSG_HTTP_GET = 202
+    const val MSG_HTTP_REQUEST = 205
     const val MSG_HTTP_RESULT = 203
     const val MSG_EXECUTE_RESULT = 204
 
