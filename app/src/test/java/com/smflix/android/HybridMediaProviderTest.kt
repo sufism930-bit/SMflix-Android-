@@ -248,6 +248,51 @@ class HybridMediaProviderTest {
         }.isSuccess)
     }
 
+    @Test fun sandboxIpcEnforcesUtf8ByteLimitsNotOnlyCharacterCounts() {
+        val base = SandboxIpcRequest(
+            requestId = 81L,
+            operation = SandboxIpcProtocol.OP_SEARCH,
+            pluginId = "sample.plugin",
+            pluginUrl = "https://plugins.example/provider.js",
+            script = "x",
+            argumentsJson = "{}"
+        )
+        val multiByteScript = "界".repeat(SandboxIpcProtocol.MAX_SCRIPT_BYTES / 3 + 1)
+        assertTrue(multiByteScript.length < SandboxIpcProtocol.MAX_SCRIPT_CHARS)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(script = multiByteScript))
+        }.isSuccess)
+
+        val multiByteArguments = JSONObject().put(
+            "q",
+            "界".repeat(SandboxIpcProtocol.MAX_ARGUMENTS_BYTES / 3 + 1)
+        ).toString()
+        assertTrue(multiByteArguments.length < SandboxIpcProtocol.MAX_ARGUMENTS_CHARS)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(argumentsJson = multiByteArguments))
+        }.isSuccess)
+    }
+
+    @Test fun sandboxIpcRejectsMalformedArgumentsAndPrivatePluginHosts() {
+        val base = SandboxIpcRequest(
+            requestId = 82L,
+            operation = SandboxIpcProtocol.OP_SEARCH,
+            pluginId = "sample.plugin",
+            pluginUrl = "https://plugins.example/provider.js",
+            script = "export default {}",
+            argumentsJson = "{}"
+        )
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(argumentsJson = "{not-json"))
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(pluginUrl = "https://127.0.0.1/provider.js"))
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxIpcProtocol.encode(base.copy(pluginUrl = "https://localhost/provider.js"))
+        }.isSuccess)
+    }
+
     @Test fun sandboxIpcRejectsTamperedPluginScriptDigest() {
         val request = SandboxIpcRequest(
             requestId = 91L,
