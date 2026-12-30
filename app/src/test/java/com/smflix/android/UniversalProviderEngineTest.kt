@@ -6,6 +6,13 @@ import org.junit.Test
 
 class UniversalProviderEngineTest {
     @Test
+    fun validatedRemoteUrlReturnsTheValidatedHttpUrlInsteadOfUnit() {
+        val validated = UniversalProviderEngine.validateRemoteUrl("https://8.8.8.8/movie.mp4")
+        assertEquals("https://8.8.8.8/movie.mp4", validated.toExternalForm())
+        assertTrue(validated.protocol == "http" || validated.protocol == "https")
+    }
+
+    @Test
     fun directMediaExtensionsAreRecognizedWithoutNetworkAccess() {
         listOf("https://media.example/video.mp4", "https://media.example/master.m3u8",
             "https://media.example/video.mpd", "https://media.example/channel.m3u")
