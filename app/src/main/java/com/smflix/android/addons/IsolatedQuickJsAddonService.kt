@@ -165,6 +165,9 @@ class IsolatedQuickJsAddonService : Service() {
         require(headersJson.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_HEADERS_JSON_BYTES) {
             "Addon HTTP headers exceed the size limit"
         }
+        require((body ?: "").toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_HTTP_REQUEST_BODY_BYTES) {
+            "Addon HTTP request body exceeds the size limit"
+        }
         val id = nextHttpRequestId.getAndIncrement()
         val pending = PendingHttp()
         pendingHttp[id] = pending
