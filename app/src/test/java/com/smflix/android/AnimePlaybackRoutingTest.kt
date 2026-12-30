@@ -24,6 +24,13 @@ class AnimePlaybackRoutingTest {
     )
 
     @Test
+    fun episodicAnimeUsesTvMetadataLookupButAnimeMoviesUseMovieLookup() {
+        assertEquals(true, isEpisodicFilm(film("ANIME • SERIES")))
+        assertEquals(false, isEpisodicFilm(film("ANIME • MOVIE")))
+        assertEquals(true, isEpisodicFilm(film("SERIES • TMDB", "TMDB", "77")))
+    }
+
+    @Test
     fun animeTitlesUseAnimeTypeUnlessAnEpisodeIsSelected() {
         assertEquals("anime", resolveStreamProviderContentType(film("ANIME • SERIES")))
         assertEquals("anime", resolveStreamProviderContentType(film("ANIME • MOVIE")))
