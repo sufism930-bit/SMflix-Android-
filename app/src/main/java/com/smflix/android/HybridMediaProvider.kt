@@ -253,7 +253,7 @@ class JsPluginAdapter(
 
     override suspend fun getStreams(id: String): List<StreamSource> {
         requireEnabled()
-        return withTimeout(8_000L) {
+        return withTimeout(15_000L) {
             runtime.streams(pluginUrl, id).map {
                 val safeUrl = it.validatedUrl()
                 it.copy(url = safeUrl, mimeType = StreamMime.resolve(safeUrl, it.mimeType))
