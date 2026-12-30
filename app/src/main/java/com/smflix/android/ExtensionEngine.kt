@@ -18,6 +18,14 @@ object ExtensionEngine {
     const val REQUEST_TIMEOUT_MS = 6_000
     private const val MAX_BYTES = 2 * 1024 * 1024
 
+    // One shared broker keeps provider-engine quotas global across all manifest/repository requests.
+    @Volatile private var providerHttpTransport: SandboxHttpTransport = SandboxHttpBroker()
+
+    /** Internal injection point for deterministic transport tests; null restores the production broker. */
+    internal fun setProviderHttpTransportForTests(transport: SandboxHttpTransport?) {
+        providerHttpTransport = transport ?: SandboxHttpBroker()
+    }
+
     enum class Format { MANIFEST, REPOSITORY, JS_QUARANTINED, PACKAGE_QUARANTINED }
     enum class Category { STREAMS, CATALOGS, SUBTITLES, METADATA, OTHER }
     enum class Health { UNKNOWN, ONLINE, OFFLINE, PAUSED, QUARANTINED }
@@ -470,32 +478,30 @@ object ExtensionEngine {
         return parsed
     }
 
-    private fun fetchJson(address:String):JSONObject{
-        var current=address
-        repeat(4){hop->
-            validateRemoteUrl(current)
-            val c=URL(current).openConnection() as HttpURLConnection
-            try{
-                c.instanceFollowRedirects=false
-                c.requestMethod="GET";c.connectTimeout=REQUEST_TIMEOUT_MS;c.readTimeout=REQUEST_TIMEOUT_MS
-                c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","SMflix-ProviderEngine/1.0")
-                val code=c.responseCode
-                if(code in 300..399){
-                    require(hop<3){"Too many provider redirects"}
-                    val location=c.getHeaderField("Location")?:throw IllegalStateException("Redirect missing Location")
-                    current=URL(URL(current),location).toString()
-                    validateRemoteUrl(current)
-                    return@repeat
-                }
-                val stream=if(code in 200..299)c.inputStream else c.errorStream
-                    ?:throw IllegalStateException("Empty HTTP response")
-                val text=BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use{r->val out=StringBuilder();val buf=CharArray(4096);var count=0
-                    while(true){val n=r.read(buf);if(n<0)break;count+=n;require(count<=MAX_BYTES){"Provider response exceeds 2MB"};out.append(buf,0,n)};out.toString()}
-                if(code !in 200..299)throw IllegalStateException("HTTP "+code)
-                return if(text.trimStart().startsWith("[")) JSONObject().put("plugins",JSONArray(text)) else JSONObject(text)
-            }finally{c.disconnect()}
+    /**
+     * All provider metadata/index requests go through the same host-owned transport used by
+     * the sandbox bridge. The broker pins DNS per hop, validates redirects, enforces HTTPS,
+     * applies per-engine quotas, and caps response bytes before JSON parsing.
+     */
+    internal fun fetchJson(address:String):JSONObject {
+        val target = SandboxHttpPolicy.validateTarget(address)
+        val response = providerHttpTransport.execute(
+            request = SandboxHttpRequestPolicy.Request(
+                url = target.url,
+                headers = mapOf("accept" to "application/json")
+            ),
+            pluginId = "smflix-provider-engine",
+            cancellationSignal = null
+        )
+        if (response.statusCode !in 200..299) {
+            throw IllegalStateException("HTTP ${response.statusCode}")
         }
-        throw IllegalStateException("Provider redirect did not resolve")
+        val text = response.body.toString(Charsets.UTF_8)
+        return if (text.trimStart().startsWith("[")) {
+            JSONObject().put("plugins", JSONArray(text))
+        } else {
+            JSONObject(text)
+        }
     }
     internal fun normalizeCatalog(o:JSONObject)=CatalogItem(o.optString("id").ifBlank{o.optString("imdb_id")},
         o.optString("name").ifBlank{o.optString("title")},o.optString("poster").ifBlank{o.optString("poster_path")}.ifBlank{null},
