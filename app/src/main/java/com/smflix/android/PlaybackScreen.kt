@@ -449,8 +449,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
         }
     }
 
-    LaunchedEffect(film, stream) {
-        if (stream != null && loading && error == null) {
+    LaunchedEffect(film, stream, addonStream) {
+        if ((stream != null || addonStream != null) && loading && error == null) {
             delay(35_000L)
             if (loading && player.playbackState != androidx.media3.common.Player.STATE_READY) {
                 player.stop()

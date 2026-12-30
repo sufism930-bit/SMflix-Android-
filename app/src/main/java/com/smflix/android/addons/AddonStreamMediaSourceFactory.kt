@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import java.net.URI
 import java.util.TreeMap
 
@@ -63,6 +64,7 @@ object AddonStreamMediaSourceFactory {
      * Creates a Media3 MediaSource for progressive, HLS, or DASH URLs. Media3's
      * DefaultMediaSourceFactory selects the appropriate source from the URI/MIME type.
      */
+    @androidx.annotation.OptIn(UnstableApi::class)
     fun createMediaSource(context: Context, stream: AddonStream): MediaSource {
         val uri = validateStreamUri(stream.url)
         val dataSourceFactory = createDataSourceFactory(stream)
