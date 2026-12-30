@@ -1,6 +1,6 @@
 # Sandboxed JavaScript Runtime Decision
 
-Status: proposed implementation direction; execution remains disabled.
+Status: pinned runtime dependency and fail-closed execution foundation added; provider execution remains disabled.
 
 ## Candidate
 
@@ -37,6 +37,12 @@ Reasons:
 
 ## Current state
 
+- Pinned `androidx.javascriptengine:javascriptengine:1.1.1` in the app module.
+- Added `AndroidXJsSandboxExecutor`, which accepts only `VerifiedSandboxPlugin`, checks runtime support, requires heap-limit, isolate-termination, message-port, and bounded-evaluation-result features, applies a 32 MiB default heap cap and 256 KiB result cap, and closes the dedicated sandbox on completion, timeout, or cancellation.
+- The executor deliberately creates AndroidX's dedicated isolated process from the app process; it is not nested inside the older isolated Messenger service.
+- Added JVM tests for the runtime feature gate. These do not replace device/WebView instrumentation tests.
+- The executor is not yet wired into `SandboxedJsRuntime` / `JsPluginAdapter`; the host HTTP message-port broker protocol and provider module compatibility layer are still outstanding.
+- No explicit JS stack-size control is exposed by this AndroidX API. The design therefore relies on heap limits, bounded evaluation results, wall-clock timeout, isolate termination, and closing the dedicated sandbox process.
 - The app's existing isolated Messenger service remains fail-closed and returns `ENGINE_UNAVAILABLE`.
 - No JavaScript is executed yet.
 - The existing host HTTP broker, signature verification, IPC byte limits, and provider quarantine remain in force.
