@@ -50,9 +50,9 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    kapt("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.room:room-runtime:2.7.2")
+    implementation("androidx.room:room-ktx:2.7.2")
+    kapt("androidx.room:room-compiler:2.7.2")
     // QuickJS is loaded only by the dedicated isolated addon service process.
     implementation("app.cash.quickjs:quickjs-android:0.9.2")
     // Existing AndroidX isolated JS support remains available for the separate verified-provider path.
