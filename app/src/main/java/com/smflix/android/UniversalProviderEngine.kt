@@ -2,12 +2,9 @@ package com.smflix.android
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.net.InetAddress
-import java.io.BufferedReader
-import java.io.InputStreamReader
 
 /**
  * Data-only universal resolver. Remote executable modules are deliberately quarantined:
@@ -25,8 +22,6 @@ object UniversalProviderEngine {
     data class Diagnostic(val at:Long,val provider:String,val level:String,val reason:String)
     data class Health(val status:Status,val latencyMs:Long?,val checkedAt:Long,val ok:Int,val total:Int,val failures:Int)
 
-    private const val TIMEOUT=8000
-    private const val MAX_BYTES=2*1024*1024
     private val health= mutableMapOf<String,Health>()
     private val logs= mutableListOf<Diagnostic>()
     private val failures= mutableMapOf<String,Int>()
@@ -146,28 +141,5 @@ object UniversalProviderEngine {
                 })
         }
     }
-    private fun fetch(address:String):String {
-        var current=address
-        repeat(4) { hop ->
-            val parsed=URL(current); require(parsed.userInfo==null){"URL credentials are not allowed"}
-            val host=parsed.host.lowercase(); require(host !in setOf("localhost","localhost.localdomain")){"Local host blocked"}
-            val ips=InetAddress.getAllByName(parsed.host)
-            require(ips.isNotEmpty()&&ips.all{!it.isAnyLocalAddress&&!it.isLoopbackAddress&&!it.isLinkLocalAddress&&!it.isSiteLocalAddress&&!it.isMulticastAddress}){"Private network address blocked"}
-            val c=parsed.openConnection() as HttpURLConnection
-            try {
-                c.instanceFollowRedirects=false;c.connectTimeout=TIMEOUT;c.readTimeout=TIMEOUT
-                c.setRequestProperty("Accept","application/json, text/plain, */*")
-                val code=c.responseCode
-                if(code in 300..399) { require(hop<3){"Too many redirects"};current=URL(parsed,c.getHeaderField("Location")?:error("Redirect missing location")).toString();return@repeat }
-                require(code in 200..299){"HTTP $code"}
-                val stream=c.inputStream
-                return BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use { r ->
-                    val b=StringBuilder();val buf=CharArray(4096);var n=0
-                    while(true){val k=r.read(buf);if(k<0)break;n+=k;require(n<=MAX_BYTES){"Response exceeds 2MB"};b.append(buf,0,k)}
-                    b.toString()
-                }
-            } finally { c.disconnect() }
-        }
-        error("Redirect did not resolve")
-    }
-}
+    private fun fetch(address:String):String =
+        ExtensionEngine.fetchText(address, "application/json, text/plain, */*")}
