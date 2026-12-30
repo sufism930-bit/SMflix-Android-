@@ -47,7 +47,7 @@ class LoaderVerifiedSandboxPluginSourceTest {
             },
             SandboxPluginTrustVerifier(PinnedPublisherKeys(mapOf(metadata.publisherKeyId to pair.public.encoded)))
         )
-        val noMapping = LoaderVerifiedSandboxPluginSource(loader, SignedPluginMetadataLocator { null })
+        val noMapping = LoaderVerifiedSandboxPluginSource(loader, SignedPluginMetadataLocator { null }, SandboxPluginVersionPolicy { true })
         assertThrows(SecurityException::class.java) { runBlocking { noMapping.load(scriptUrl) } }
 
         val wrongMapping = LoaderVerifiedSandboxPluginSource(
