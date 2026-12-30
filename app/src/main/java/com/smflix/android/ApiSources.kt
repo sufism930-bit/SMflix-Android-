@@ -487,6 +487,19 @@ suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = w
                 } catch (_: Exception) { emptyList() } else emptyList()
                 FilmDetailData(cast, crew, related, episodes, trailers)
             }
+            "ANILIST" -> {
+                val mediaId = film.externalId.toIntOrNull() ?: return@withContext FilmDetailData()
+                val payload = JSONObject().put("query",
+                    "query { Media(id: $mediaId, type: ANIME) { episodes format } }").toString()
+                val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
+                val media = root.optJSONObject("data")?.optJSONObject("Media") ?: return@withContext FilmDetailData()
+                val episodesCount = media.optInt("episodes", 0).coerceIn(0, 500)
+                val episodes = if (media.optString("format").equals("MOVIE", true)) emptyList() else
+                    (1..episodesCount).map { number ->
+                        DetailEpisode("Episode $number", 1, number, "", "")
+                    }
+                FilmDetailData(episodes = episodes)
+            }
             "TVMAZE" -> {
                 if (film.externalId.toLongOrNull() == null) return@withContext FilmDetailData()
                 val id = film.externalId
@@ -627,7 +640,7 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
     val results = if (category == "Anime") {
         try {
             val payload = JSONObject().put("query",
-                "query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }").toString()
+                "query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id idMal format episodes title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }").toString()
             val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
             val media = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
             buildList {
@@ -642,7 +655,9 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
                         .takeIf { it > 0 }?.toString() ?: "—"
                     val description = item.optString("description").replace(Regex("<[^>]*>"), " ")
                         .replace(Regex("\\s+"), " ").trim()
-                    add(Film(title, "ANIME • ANILIST", year, Color(0xFF354A5C),
+                    val animeFormat = item.optString("format").uppercase()
+                    val animeType = if (animeFormat == "MOVIE") "ANIME • MOVIE" else "ANIME • SERIES"
+                    add(Film(title, animeType, year, Color(0xFF354A5C),
                         description.ifBlank { "Anime catalogue information from AniList." }.take(420),
                         language = "", source = "AniList", externalId = item.optString("id"), posterUrl = cover))
                 }
@@ -1171,12 +1186,15 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
 internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film): String = withContext(Dispatchers.IO) {
     val fallback = film.externalId.trim()
     fun withEpisode(id: String): String {
+        val providerId = if (film.source.equals("AniList", true) && id == fallback && fallback.toLongOrNull() != null) {
+            "anilist:$id"
+        } else id
         val season = film.seasonNumber
         val episode = film.episodeNumber
-        if (season == null || episode == null || season < 0 || episode < 1) return id
+        if (season == null || episode == null || season < 0 || episode < 1) return providerId
         // Stremio series stream IDs use the base media ID followed by :season:episode.
         val suffix = ":$season:$episode"
-        return if (id.endsWith(suffix)) id else id + suffix
+        return if (providerId.endsWith(suffix)) providerId else providerId + suffix
     }
     if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) {
         return@withContext withEpisode(fallback)
