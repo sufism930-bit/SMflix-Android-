@@ -60,6 +60,25 @@ class LoaderVerifiedSandboxPluginSourceTest {
     }
 
     @Test
+    fun rejectsVerifiedPluginWhenMonotonicVersionPolicyDeniesIt() = runBlocking {
+        val pair = newKeyPair()
+        val metadata = signedMetadata(pair)
+        val loader = SandboxPluginSourceLoader(
+            SandboxPluginDocumentFetcher { url, _ ->
+                if (url == metadataUrl) FetchedPluginDocument(url, metadataJson(metadata))
+                else FetchedPluginDocument(url, script.toByteArray(Charsets.UTF_8))
+            },
+            SandboxPluginTrustVerifier(PinnedPublisherKeys(mapOf(metadata.publisherKeyId to pair.public.encoded)))
+        )
+        val source = LoaderVerifiedSandboxPluginSource(
+            loader,
+            SignedPluginMetadataLocator { metadataUrl },
+            SandboxPluginVersionPolicy { false }
+        )
+        assertThrows(SecurityException::class.java) { runBlocking { source.load(scriptUrl) } }
+    }
+
+    @Test
     fun repositoryLocatorResolvesOnlyExplicitSignedMetadataSidecars() {
         val jsProvider = ExtensionEngine.Provider(
             id = "repo.js.provider",
