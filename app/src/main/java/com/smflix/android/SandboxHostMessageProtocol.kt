@@ -84,7 +84,7 @@ internal object SandboxHostMessageProtocol {
         reply.headers.forEach { (rawName, value) ->
             val name = rawName.lowercase()
             if (name in safeResponseHeaders && value.length <= 2048 &&
-                value.none { it == '\\r' || it == '\\n' || it == '\\u0000' }) {
+                value.none { it == '\r' || it == '\n' || it == '\u0000' }) {
                 headers.put(name, value)
             }
         }
