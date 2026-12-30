@@ -497,7 +497,7 @@ class HybridMediaProviderTest {
             SandboxHttpRequestPolicy.Request(url, headers = mapOf("Authorization" to "Bearer secret")),
             SandboxHttpRequestPolicy.Request(url, headers = mapOf("Cookie" to "session=secret")),
             SandboxHttpRequestPolicy.Request(url, headers = mapOf("Host" to "internal.example")),
-            SandboxHttpRequestPolicy.Request(url, headers = mapOf("Accept" to "application/json\\r\\nHost: localhost")),
+            SandboxHttpRequestPolicy.Request(url, headers = mapOf("Accept" to "application/json\r\nHost: localhost")),
             SandboxHttpRequestPolicy.Request(url, method = "GET", body = byteArrayOf(1)),
             SandboxHttpRequestPolicy.Request(url, method = "POST", body = byteArrayOf(1)),
             SandboxHttpRequestPolicy.Request(
