@@ -142,6 +142,22 @@ class ExtensionEngineTest {
     }
 
     @Test
+    fun staticCodeRepositoryManifestUrlsAreNotTreatedAsLiveStremioBackends() {
+        assertTrue(ExtensionEngine.isStaticManifestUrl(
+            "https://raw.githubusercontent.com/example/providers/main/anime/manifest.json"
+        ))
+        assertTrue(ExtensionEngine.isStaticManifestUrl(
+            "https://cdn.jsdelivr.net/gh/example/providers@main/anime/manifest.json"
+        ))
+        assertFalse(ExtensionEngine.isStaticManifestUrl(
+            "https://stream.example.org/manifest.json"
+        ))
+        assertFalse(ExtensionEngine.isStaticManifestUrl(
+            "https://api.example.org/stremio/manifest.json"
+        ))
+    }
+
+    @Test
     fun explicitStreamEndpointIsClassifiedAndRecognizedAsManifest() {
         val manifest = JSONObject(
             """{"id":"endpoint-addon","endpoints":{"stream":"/stream/{type}/{id}.json"}}"""
