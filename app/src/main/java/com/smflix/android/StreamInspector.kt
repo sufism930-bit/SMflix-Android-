@@ -30,7 +30,7 @@ internal object StreamInspector {
         maxRedirects: Int = 5
     ): Result {
         require(connectTimeoutMs > 0 && readTimeoutMs > 0 && maxRedirects >= 0)
-        var current = URL(UniversalProviderEngine.validateRemoteUrl(url).toString())
+        var current = UniversalProviderEngine.validateRemoteUrl(url)
         var redirectCount = 0
         while (redirectCount <= maxRedirects) {
             val connection = (current.openConnection() as HttpURLConnection).apply {
@@ -52,7 +52,7 @@ internal object StreamInspector {
                     if (redirectCount == maxRedirects) throw IllegalStateException("Too many stream redirects")
                     val next = URL(current, location)
                     validateRedirectHeaderScope(current.toString(), next.toString(), headers)
-                    current = URL(UniversalProviderEngine.validateRemoteUrl(next.toString()).toString())
+                    current = UniversalProviderEngine.validateRemoteUrl(next.toString())
                     redirectCount++
                     continue
                 }
