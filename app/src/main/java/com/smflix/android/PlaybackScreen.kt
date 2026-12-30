@@ -285,7 +285,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                         ExtensionEngine.Category.STREAMS in it.categories }
                     .map { ManifestAdapter(it, type) }
                 val manifestStream = if (providerSnapshot.safeMode) null else {
-                    MediaProviderRouter({ manifestProviders }).firstSuccessful("playable streams") { provider ->
+                    MediaProviderRouter({ manifestProviders }, timeoutMs = 15_000L).firstSuccessful("playable streams") { provider ->
                         val manifest = providerSnapshot.providers.firstOrNull { it.id == provider.providerId }?.manifest
                         val prefixArray = manifest?.optJSONArray("idPrefixes")
                         val advertisedPrefixes = (0 until (prefixArray?.length() ?: 0))
