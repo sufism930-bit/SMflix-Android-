@@ -77,3 +77,5 @@ Reasons:
 - The broker permits JavaScript media types only as bounded response text; this does not evaluate them. No publisher keys are bundled and no provider is enabled by this loader.
 - Added JVM tests for valid pinned signatures, unpinned publishers, tampered scripts, redirects, oversized documents, and unsafe URL forms.
 - Remaining integration work: provide an explicit app-owned pinned-key set and signed metadata format governance, inject this loader into the operation runner, then run device instrumentation for AndroidX message-port execution and cancellation. Until those steps pass, JavaScript providers remain disabled.
+
+- Added `LoaderVerifiedSandboxPluginSource`, an adapter for the AndroidX operation runner. It resolves the requested script URL to a signed-metadata URL through an injected locator, then rejects any verified metadata whose signed script URL differs from the requested provider. The locator is discovery only; it cannot grant trust.
