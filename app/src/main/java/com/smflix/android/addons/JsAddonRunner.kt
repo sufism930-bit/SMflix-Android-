@@ -96,10 +96,34 @@ class JsAddonRunner(
                             )
                         }
                     }
-                    val response = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
-                        data = responseData
+                    val replyTo = message.replyTo
+                    val responseError = responseData.getString(AddonRunnerIpc.KEY_ERROR)
+                    val responseBody = responseData.getString(AddonRunnerIpc.KEY_BODY)
+                    if (responseError != null) {
+                        val response = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
+                            data = Bundle(responseData).apply {
+                                putBoolean(AddonRunnerIpc.KEY_FINAL, true)
+                            }
+                        }
+                        runCatching { replyTo?.send(response) }
+                    } else {
+                        val chunks = (responseBody ?: "").chunked(AddonRunnerIpc.HTTP_IPC_CHUNK_CHARS)
+                        val safeChunks = chunks.ifEmpty { listOf("") }
+                        safeChunks.forEachIndexed { index, chunk ->
+                            val response = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
+                                data = Bundle().apply {
+                                    putLong(
+                                        AddonRunnerIpc.KEY_REQUEST_ID,
+                                        responseData.getLong(AddonRunnerIpc.KEY_REQUEST_ID)
+                                    )
+                                    putString(AddonRunnerIpc.KEY_BODY, chunk)
+                                    putBoolean(AddonRunnerIpc.KEY_FINAL, index == safeChunks.lastIndex)
+                                }
+                            }
+                            runCatching { replyTo?.send(response) }
+                                .onFailure { return@forEachIndexed }
+                        }
                     }
-                    runCatching { message.replyTo?.send(response) }
                     true
                 }
                 AddonRunnerIpc.MSG_EXECUTE_RESULT -> {
