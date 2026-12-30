@@ -39,6 +39,8 @@ jobs:
   android-instrumentation:
     needs: debug-check
     runs-on: ubuntu-latest
+    env:
+      ANDROID_I_WANT_MY_TCG: 'yes'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
