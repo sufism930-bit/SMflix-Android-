@@ -1,6 +1,6 @@
 package com.smflix.android
 
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONObject
 
 /**
@@ -58,7 +58,7 @@ internal object SandboxHostMessageProtocol {
             require(encoded.length <= ((SandboxHttpPolicy.MAX_REQUEST_BODY_BYTES + 2) / 3) * 4 + 8) {
                 "Sandbox HTTP request body exceeds the limit"
             }
-            Base64.decode(encoded, Base64.DEFAULT).also {
+            Base64.getDecoder().decode(encoded).also {
                 require(it.size <= SandboxHttpPolicy.MAX_REQUEST_BODY_BYTES) {
                     "Sandbox HTTP request body exceeds the limit"
                 }
@@ -98,7 +98,7 @@ internal object SandboxHostMessageProtocol {
                 .put("statusCode", reply.statusCode)
                 .put("contentType", reply.contentType)
                 .put("headers", headers)
-                .put("bodyBase64", Base64.encodeToString(reply.body, Base64.NO_WRAP)))
+                .put("bodyBase64", Base64.getEncoder().encodeToString(reply.body)))
             .toString()
         require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_MESSAGE_BYTES) {
             "Sandbox host response exceeds the message limit"
