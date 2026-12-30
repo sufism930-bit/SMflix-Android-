@@ -96,6 +96,8 @@ internal class AddonHttpBroker(
     private fun isIpLiteral(host: String): Boolean =
         host.contains(':') || IPV4_PATTERN.matches(host)
 
+
+    companion object {
     private fun isPublicAddress(address: InetAddress): Boolean {
         if (address.isAnyLocalAddress || address.isLoopbackAddress ||
             address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress
@@ -128,12 +130,14 @@ internal class AddonHttpBroker(
     }
 
     private fun createClient(): OkHttpClient = OkHttpClient.Builder()
-        .dns(Dns { hostname ->
-            val resolved = Dns.SYSTEM.lookup(hostname)
-            require(resolved.isNotEmpty() && resolved.all(::isPublicAddress)) {
-                "Addon host resolves to a non-public network address"
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val resolved = Dns.SYSTEM.lookup(hostname)
+                require(resolved.isNotEmpty() && resolved.all(::isPublicAddress)) {
+                    "Addon host resolves to a non-public network address"
+                }
+                return resolved
             }
-            resolved
         })
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
@@ -142,8 +146,6 @@ internal class AddonHttpBroker(
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-
-    companion object {
         private const val MAX_URL_LENGTH = 4_096
         private const val MAX_HEADER_COUNT = 32
         private const val MAX_HEADER_VALUE_LENGTH = 4_096
