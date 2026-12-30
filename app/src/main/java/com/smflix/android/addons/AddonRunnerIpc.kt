@@ -22,6 +22,7 @@ internal object AddonRunnerIpc {
     const val MAX_SCRIPT_BYTES = 512 * 1024
     const val MAX_RESULT_BYTES = 256 * 1024
     const val MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024
+    const val MAX_HTTP_REQUEST_BODY_BYTES = 256 * 1024
     const val MAX_HEADERS_JSON_BYTES = 16 * 1024
     const val HTTP_IPC_CHUNK_CHARS = 48 * 1024
 
