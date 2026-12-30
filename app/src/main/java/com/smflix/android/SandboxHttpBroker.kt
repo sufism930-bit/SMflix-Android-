@@ -80,15 +80,13 @@ class SandboxHttpBroker(
                         ?: throw IllegalArgumentException("Sandbox HTTP redirect has no Location")
                     val next = SandboxHttpPolicy.validateRedirect(target.url, location)
                     val sameOrigin = target.asciiHost == next.asciiHost && target.port == next.port
-                    if (!sameOrigin && method == "POST" && body != null) {
-                        throw SecurityException("Cross-origin redirect cannot forward POST body")
-                    }
-                    headers = SandboxHttpRequestPolicy.headersForRedirect(target.url, next, headers)
-                    if (code == 303 || ((code == 301 || code == 302) && method == "POST")) {
-                        method = "GET"
-                        body = null
-                        headers = headers.filterKeys { it != "content-type" }
-                    }
+                    val safeHeaders = SandboxHttpRequestPolicy.headersForRedirect(target.url, next, headers)
+                    val redirect = SandboxHttpRequestPolicy.redirectRequest(
+                        code, sameOrigin, method, body, safeHeaders
+                    )
+                    method = redirect.method
+                    body = redirect.body
+                    headers = redirect.headers
                     target = next
                     redirects++
                     return@use
