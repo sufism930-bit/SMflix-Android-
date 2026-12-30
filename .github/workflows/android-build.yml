@@ -35,6 +35,15 @@ jobs:
         run: gradle :app:testDebugUnitTest
       - name: Build debug APK (validation only)
         run: gradle :app:assembleDebug
+      - name: Run AndroidX sandbox instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: gradle :app:connectedDebugAndroidTest
 
   release-gate:
     runs-on: ubuntu-latest
