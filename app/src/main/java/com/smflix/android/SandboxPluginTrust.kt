@@ -1,0 +1,94 @@
+package com.smflix.android
+
+import android.util.Base64
+import java.net.URL
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+
+/**
+ * Signed publisher metadata for a remotely hosted JavaScript plugin.
+ *
+ * The app must ship trusted publisher public keys out-of-band. A key supplied by the
+ * plugin/repository itself is never trusted. No publisher is trusted by default.
+ */
+data class SignedSandboxPlugin(
+    val pluginId: String,
+    val pluginUrl: String,
+    val version: String,
+    val scriptSha256: String,
+    val publisherKeyId: String,
+    val signatureBase64: String
+)
+
+data class VerifiedSandboxPlugin internal constructor(
+    val metadata: SignedSandboxPlugin,
+    val script: String
+)
+
+fun interface TrustedPublisherKeySource {
+    /** Return a DER-encoded X.509 EC public key only when keyId is pinned by the app. */
+    fun publicKeyDer(keyId: String): ByteArray?
+}
+
+class SandboxPluginTrustVerifier(
+    private val trustedKeys: TrustedPublisherKeySource
+) {
+    /**
+     * Verifies the script digest and ECDSA signature over canonical metadata.
+     * Returns null on any failure. This is an authenticity gate, not a JS runtime.
+     */
+    fun verify(metadata: SignedSandboxPlugin, script: String): VerifiedSandboxPlugin? {
+        if (!isValidMetadata(metadata, script)) return null
+        val keyBytes = trustedKeys.publicKeyDer(metadata.publisherKeyId) ?: return null
+        return runCatching {
+            val publicKey = KeyFactory.getInstance("EC")
+                .generatePublic(X509EncodedKeySpec(keyBytes))
+            val signatureBytes = Base64.decode(metadata.signatureBase64, Base64.DEFAULT)
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonicalPayload(metadata).toByteArray(Charsets.UTF_8))
+            if (!verifier.verify(signatureBytes)) null else VerifiedSandboxPlugin(metadata, script)
+        }.getOrNull()
+    }
+
+    private fun isValidMetadata(metadata: SignedSandboxPlugin, script: String): Boolean {
+        if (metadata.pluginId.isBlank() || metadata.pluginId.length > MAX_ID_CHARS) return false
+        if (metadata.version.isBlank() || metadata.version.length > MAX_VERSION_CHARS) return false
+        if (metadata.publisherKeyId.isBlank() || metadata.publisherKeyId.length > MAX_KEY_ID_CHARS) return false
+        if (script.isBlank() || script.length > SandboxIpcProtocol.MAX_SCRIPT_CHARS) return false
+        if (!DIGEST.matches(metadata.scriptSha256)) return false
+        if (SandboxIpcProtocol.sha256(script) != metadata.scriptSha256) return false
+        if (metadata.signatureBase64.isBlank() || metadata.signatureBase64.length > MAX_SIGNATURE_CHARS) return false
+        val url = runCatching { URL(metadata.pluginUrl) }.getOrNull() ?: return false
+        if (!url.protocol.equals("https", ignoreCase = true) || url.host.isBlank() || url.userInfo != null) return false
+        return true
+    }
+
+    companion object {
+        private const val MAX_ID_CHARS = 160
+        private const val MAX_VERSION_CHARS = 80
+        private const val MAX_KEY_ID_CHARS = 128
+        private const val MAX_SIGNATURE_CHARS = 1024
+        private val DIGEST = Regex("^[a-f0-9]{64}$")
+
+        /**
+         * Newline-delimited canonical representation. Fields are restricted above so
+         * a publisher cannot create ambiguous records by injecting line separators.
+         */
+        fun canonicalPayload(metadata: SignedSandboxPlugin): String = listOf(
+            "SMFLIX-SANDBOX-PLUGIN-V1",
+            metadata.pluginId,
+            metadata.pluginUrl,
+            metadata.version,
+            metadata.scriptSha256,
+            metadata.publisherKeyId
+        ).joinToString("\n")
+    }
+}
+
+/** No built-in publishers: callers must provide app-pinned public keys explicitly. */
+class PinnedPublisherKeys(keys: Map<String, ByteArray>) : TrustedPublisherKeySource {
+    private val entries = keys.mapValues { it.value.copyOf() }
+    override fun publicKeyDer(keyId: String): ByteArray? = entries[keyId]?.copyOf()
+}
