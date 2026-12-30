@@ -98,7 +98,7 @@ class IsolatedQuickJsAddonService : Service() {
 
             val engine = QuickJs.create()
             try {
-                engine.set("Host", QuickJsHttpBridge::class.java, object : QuickJsHttpBridge {
+                engine.set("httpGet", QuickJsHttpBridge::class.java, object : QuickJsHttpBridge {
                     override fun httpGet(url: String, headersJson: String): String =
                         requestHttpFromHost(client, url, headersJson)
                 })
