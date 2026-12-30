@@ -67,3 +67,13 @@ Reasons:
 - Added the AndroidX operation runner behind an injected `VerifiedSandboxPluginSource`. Each request loads only a verified script whose signed metadata URL exactly matches the requested provider, creates a dedicated AndroidX sandbox/isolate, opens the bounded host HTTP message channel, and maps catalog/search/meta/streams through the strict result mapper.
 - Added the operation-v1 JS entrypoint contract: verified classic scripts register `globalThis.smflixPlugin` with `catalog`, `search`, `meta`, and `streams` functions that accept one arguments object. A restricted fetch shim is installed before the entrypoint and routes requests only through the host broker. Promise-return support is now a required runtime feature; devices without it fail closed.
 - This is a narrow SMflix JS contract, not full Nuvio/Node.js/ESM compatibility. No publisher keys are bundled by default, no plugin source loader is enabled by default, and JS execution remains unavailable until the app supplies a pinned-key verifier-backed source and device instrumentation passes.
+
+## Pinned-key source loading foundation
+
+- Added `SandboxPluginSourceLoader`: it retrieves a bounded signed-metadata JSON document, parses the publisher key ID and script digest, then retrieves the exact signed script URL and verifies both digest and ECDSA signature against an app-supplied pinned-key source.
+- Metadata and script redirects are rejected by comparing the broker's final URL to the canonical requested URL. URLs must be canonical HTTPS on port 443, with no credentials or IP literals.
+- Metadata is capped at 16 KiB and script content at 512 KiB after retrieval; UTF-8 decoding is strict and malformed byte sequences are rejected.
+- Added `BrokerSandboxPluginDocumentFetcher`, which uses the existing host-owned DNS-pinned/quota-enforced HTTP transport and a fixed bootstrap quota identity. The unauthenticated metadata document cannot choose its quota bucket.
+- The broker permits JavaScript media types only as bounded response text; this does not evaluate them. No publisher keys are bundled and no provider is enabled by this loader.
+- Added JVM tests for valid pinned signatures, unpinned publishers, tampered scripts, redirects, oversized documents, and unsafe URL forms.
+- Remaining integration work: provide an explicit app-owned pinned-key set and signed metadata format governance, inject this loader into the operation runner, then run device instrumentation for AndroidX message-port execution and cancellation. Until those steps pass, JavaScript providers remain disabled.
