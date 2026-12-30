@@ -37,7 +37,7 @@ class LoaderVerifiedSandboxPluginSourceTest {
     }
 
     @Test
-    fun rejectsMissingMetadataMappingAndMismatchedSignedUrl() = runBlocking {
+    fun rejectsMissingMetadataMappingAndMismatchedSignedUrl() {
         val pair = newKeyPair()
         val metadata = signedMetadata(pair)
         val loader = SandboxPluginSourceLoader(
