@@ -408,6 +408,10 @@ fun ApiManagerSection(fg: Color) {
 }
 
 
+internal fun isEpisodicFilm(film: Film): Boolean =
+    film.type.startsWith("SERIES", true) ||
+        (film.type.startsWith("ANIME", true) && !film.type.contains("MOVIE", true))
+
 data class DetailPerson(val name: String, val role: String)
 data class DetailEpisode(val title: String, val season: Int, val episode: Int, val airDate: String, val overview: String)
 data class DetailTrailer(val name: String, val site: String, val key: String, val type: String)
@@ -419,7 +423,7 @@ suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = w
             "TMDB" -> {
                 val token = ApiCredentialVault.read(context, "tmdb").orEmpty().ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }.ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
                 if (token.isBlank() || film.externalId.toLongOrNull() == null) return@withContext FilmDetailData()
-                val kind = if (film.type.startsWith("SERIES", true)) "tv" else "movie"
+                val kind = if (isEpisodicFilm(film)) "tv" else "movie"
                 suspend fun get(path: String): JSONObject {
                     val url = "https://api.themoviedb.org/3/" + path
                     val raw = try { requestApi(url, headers = mapOf("Authorization" to "Bearer " + token)) }
@@ -637,7 +641,7 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
     val results = if (category == "Anime") {
         try {
             val payload = JSONObject().put("query",
-                "query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id idMal format episodes title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }").toString()
+                "query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id format episodes title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }").toString()
             val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
             val media = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
             buildList {
@@ -1209,7 +1213,7 @@ internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film)
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
     if (token.isBlank()) return@withContext resolveEpisodeAwareLookupId(film, fallback)
-    val kind = if (film.type.startsWith("SERIES", true) || film.type.startsWith("ANIME", true)) "tv" else "movie"
+    val kind = if (isEpisodicFilm(film)) "tv" else "movie"
     runCatching {
         val endpoint = "https://api.themoviedb.org/3/" + kind + "/" + fallback + "/external_ids"
         val json = try {
