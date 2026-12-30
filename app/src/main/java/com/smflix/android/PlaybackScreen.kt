@@ -231,7 +231,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                Log.e("SMflixPlayback", "Addon stream rejected/failed for film='\${film.title}'", failure)
+                Log.e("SMflixPlayback", "Addon stream rejected/failed for film='${film.title}'", failure)
                 error = failure.message ?: "Could not prepare the selected addon stream."
                 loading = false
             }
