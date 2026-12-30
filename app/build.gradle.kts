@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.kapt")
 }
 
 android {
@@ -49,6 +50,9 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    kapt("androidx.room:room-compiler:2.6.1")
     // Stable AndroidX isolated JavaScript runtime; exact version pinned for reproducible builds.
     implementation("androidx.javascriptengine:javascriptengine:1.1.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
