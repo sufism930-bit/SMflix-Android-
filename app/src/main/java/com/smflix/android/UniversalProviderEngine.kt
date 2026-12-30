@@ -142,4 +142,5 @@ object UniversalProviderEngine {
         }
     }
     private fun fetch(address:String):String =
-        ExtensionEngine.fetchText(address, "application/json, text/plain, */*")}
+        ExtensionEngine.fetchText(address, "application/json, text/plain, */*")
+}
