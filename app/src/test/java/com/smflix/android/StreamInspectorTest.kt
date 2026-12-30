@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class StreamInspectorTest {
+    @Test fun streamProbeUrlValidationReturnsARealHttpUrl() {
+        val validated = UniversalProviderEngine.validateRemoteUrl("https://8.8.8.8/master.m3u8")
+        assertEquals("https://8.8.8.8/master.m3u8", validated.toExternalForm())
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            UniversalProviderEngine.validateRemoteUrl("file:///tmp/not-a-stream")
+        }
+    }
+
     @Test fun rejectsUnitAndNonHttpStreamUrls() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             validatePlayableStreamUrl("kotlin.Unit")
