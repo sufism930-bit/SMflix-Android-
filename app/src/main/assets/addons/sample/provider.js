@@ -6,7 +6,7 @@
  *   search(query, page)          -> { catalogId: "search", items, hasMore, nextPage }
  *   getStreams(id, type)          -> { streams: [...] }
  *
- * Use Host.httpGet(url, headersJson) for synchronous, host-brokered HTTPS GET.
+ * Use httpGet(url, headersJson) for synchronous, host-brokered HTTPS GET.
  * Do not use async functions, Promise, Node APIs, DOM APIs, eval(), dynamic code
  * loading, or direct filesystem access. Network requests are URL-validated and
  * size/time bounded by the trusted host process.
