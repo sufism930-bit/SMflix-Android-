@@ -245,15 +245,26 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     val activeProfileForSearch = settings.getString("active_profile","Main Profile") ?: "Main Profile"
     var remoteCatalogue by remember(category) { mutableStateOf(readCachedHomeCatalogue(context, category).takeIf { it.isNotEmpty() }) }
     LaunchedEffect(category, activeProfileForSearch) {
-        val fresh = loadHomeCatalogue(context, category)
-        if (fresh.isNotEmpty()) remoteCatalogue = fresh
+        val requestedCategory = category
+        AppIoScope.scope.launch {
+            val fresh = loadHomeCatalogue(context, requestedCategory)
+            if (fresh.isNotEmpty()) withContext(Dispatchers.Main.immediate) {
+                if (category == requestedCategory) remoteCatalogue = fresh
+            }
+        }
     }
     var restSearchResults by remember { mutableStateOf(emptyList<Film>()) }
     LaunchedEffect(query, activeProfileForSearch) {
+        val requestedQuery = query
         restSearchResults = emptyList()
-        if(query.trim().length>=2) {
-            delay(350)
-            restSearchResults = searchRestCatalogue(context,query)
+        if(requestedQuery.trim().length>=2) {
+            AppIoScope.scope.launch {
+                delay(350)
+                val results = searchRestCatalogue(context, requestedQuery)
+                withContext(Dispatchers.Main.immediate) {
+                    if (query == requestedQuery) restSearchResults = results
+                }
+            }
         }
     }
     val catalogue = (remoteCatalogue.orEmpty()+restSearchResults).distinctBy{it.title.lowercase().replace(Regex("[^a-z0-9]"),"")}
