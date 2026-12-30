@@ -29,7 +29,7 @@ class SandboxHttpBroker(
     }
 
     /** pluginId must be resolved by the trusted host, not accepted from plugin input. */
-    fun execute(request: SandboxHttpRequestPolicy.Request, pluginId: String, cancellationSignal: CancellationSignal? = null): Response {
+    override fun execute(request: SandboxHttpRequestPolicy.Request, pluginId: String, cancellationSignal: CancellationSignal?): Response {
         val validated = SandboxHttpRequestPolicy.validate(request)
         val lease = quotaManager.acquire(pluginId)
         try {
