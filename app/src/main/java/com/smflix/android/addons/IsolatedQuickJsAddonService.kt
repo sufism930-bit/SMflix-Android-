@@ -60,7 +60,9 @@ class IsolatedQuickJsAddonService : Service() {
                         synchronized(pending) {
                             val error = data.getString(AddonRunnerIpc.KEY_ERROR)
                             if (error != null) pending.error = error
-                            data.getString(AddonRunnerIpc.KEY_BODY)?.let(pending.bodyBuilder::append)
+                            data.getString(AddonRunnerIpc.KEY_BODY)?.let { chunk ->
+                                pending.bodyBuilder.append(chunk)
+                            }
                             if (data.getBoolean(AddonRunnerIpc.KEY_FINAL, true)) {
                                 pending.body = pending.bodyBuilder.toString().takeIf { pending.error == null }
                                 pendingHttp.remove(id)
