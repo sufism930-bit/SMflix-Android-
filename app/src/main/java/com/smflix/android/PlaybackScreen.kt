@@ -81,7 +81,8 @@ internal fun validatePlayableStreamUrl(rawUrl: String, caller: String = "unknown
 
 internal fun resolveStreamProviderContentType(film: Film): String = when {
     film.seasonNumber != null && film.episodeNumber != null -> "series"
-    film.type.startsWith("ANIME", true) -> "anime"
+    film.type.startsWith("ANIME", true) && film.type.contains("MOVIE", true) -> "movie"
+    film.type.startsWith("ANIME", true) -> "series"
     film.type.startsWith("SERIES", true) -> "series"
     else -> "movie"
 }
