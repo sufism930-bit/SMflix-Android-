@@ -1049,7 +1049,7 @@ fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
 
 @Composable
 private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit, play: () -> Unit, playEpisode: (Int, Int) -> Unit, openRelated: (Film) -> Unit) {
-    val isSeries = film.type.startsWith("SERIES", true) || film.type.startsWith("ANIME", true)
+    val isSeries = film.type.startsWith("SERIES", true) || film.type.startsWith("ANIME • SERIES", true)
     val context = LocalContext.current
     var detailData by remember(film.source, film.externalId) { mutableStateOf(FilmDetailData()) }
     var providerMeta by remember(film.source, film.externalId) { mutableStateOf<MediaMeta?>(null) }
