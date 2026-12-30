@@ -31,10 +31,18 @@ class AnimePlaybackRoutingTest {
     }
 
     @Test
-    fun animeTitlesUseAnimeTypeUnlessAnEpisodeIsSelected() {
-        assertEquals("anime", resolveStreamProviderContentType(film("ANIME • SERIES")))
-        assertEquals("anime", resolveStreamProviderContentType(film("ANIME • MOVIE")))
+    fun animeSeriesUseSeriesManifestTypeAndAnimeMoviesUseMovieType() {
+        assertEquals("series", resolveStreamProviderContentType(film("ANIME • SERIES")))
+        assertEquals("series", resolveStreamProviderContentType(film("ANIME • ANILIST")))
+        assertEquals("movie", resolveStreamProviderContentType(film("ANIME • MOVIE")))
         assertEquals("series", resolveStreamProviderContentType(film("ANIME • SERIES", season = 1, episode = 4)))
+    }
+
+    @Test
+    fun animeSeriesLookupKeepsNamespacedParentIdUntilEpisodeIsSelected() {
+        val series = film("ANIME • SERIES")
+        assertEquals("anilist:12345", resolveEpisodeAwareLookupId(series))
+        assertEquals("anilist:12345:1:7", resolveEpisodeAwareLookupId(series.copy(seasonNumber = 1, episodeNumber = 7)))
     }
 
     @Test
