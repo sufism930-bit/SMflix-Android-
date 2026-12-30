@@ -121,7 +121,7 @@ object AddonStreamMediaSourceFactory {
                 "Addon stream contains a restricted HTTP header: $name"
             }
             require(value.length <= MAX_HEADER_VALUE_LENGTH &&
-                value.none { it == '\\r' || it == '\\n' || it == '\\u0000' || (it.code < 0x20 && it != '\\t') }) {
+                value.none { it == '\r' || it == '\n' || it == '\u0000' || (it.code < 0x20 && it != '\t') }) {
                 "Addon stream contains an invalid HTTP header value"
             }
 
