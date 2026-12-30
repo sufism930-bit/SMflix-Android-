@@ -51,3 +51,12 @@ Reasons:
 - No JavaScript is executed yet.
 - The existing host HTTP broker, signature verification, IPC byte limits, and provider quarantine remain in force.
 - This ADR does not enable JS providers or constitute a release.
+
+
+## Operation contract foundation
+
+- Added `SandboxPluginOperationContract` as a versioned, data-only ABI for `catalog`, `search`, `meta`, and `streams`.
+- Calls require bounded JSON arguments; catalog pages, query/id lengths, request bytes, result bytes, and collection counts are capped.
+- Results are checked for operation-specific top-level shapes before model conversion. Stream URLs and headers must still pass the existing stream validation boundary.
+- Added JVM tests for supported operations, invalid operations/arguments, payload limits, result-shape mismatches, oversized collections, and failed envelopes.
+- This contract is not yet connected to an executing JS module loader or `JsPluginAdapter`. No JS providers are enabled by this change.
