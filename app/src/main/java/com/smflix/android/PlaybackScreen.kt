@@ -236,6 +236,10 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
         error = null
         playbackDiagnostic = null
         detectedFormatLabel = null
+        playbackDiagnosticLog(
+            "INFO",
+            "Playback resolution START title=${film.title} type=${film.type} addonStream=${addonStream != null}"
+        )
         if (addonStream != null) {
             stream = null
             try {
