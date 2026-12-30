@@ -17,9 +17,10 @@ import kotlin.coroutines.resumeWithException
  * AndroidX JavaScriptEngine owns the isolated process. We intentionally do not nest
  * it inside IsolatedJsSandboxService (which is itself an isolated process).
  *
- * This class is not yet wired to MediaProvider: the host HTTP message-port broker
- * protocol and Nuvio-compatible module loader must be completed before providers
- * can be enabled. It accepts only VerifiedSandboxPlugin, never raw downloaded code.
+ * This lower-level evaluator is retained as a small isolated execution primitive.
+ * The operation runner composes the host HTTP message-port session around verified
+ * scripts; neither class is installed in the default provider graph. It accepts only
+ * VerifiedSandboxPlugin, never raw downloaded code.
  */
 internal class AndroidXJsSandboxExecutor(
     context: Context,
