@@ -56,10 +56,17 @@ class IsolatedQuickJsAddonService : Service() {
                 AddonRunnerIpc.MSG_HTTP_RESULT -> {
                     val data = message.data ?: Bundle()
                     val id = data.getLong(AddonRunnerIpc.KEY_REQUEST_ID)
-                    pendingHttp.remove(id)?.let { pending ->
-                        pending.body = data.getString(AddonRunnerIpc.KEY_BODY)
-                        pending.error = data.getString(AddonRunnerIpc.KEY_ERROR)
-                        pending.latch.countDown()
+                    pendingHttp[id]?.let { pending ->
+                        synchronized(pending) {
+                            val error = data.getString(AddonRunnerIpc.KEY_ERROR)
+                            if (error != null) pending.error = error
+                            data.getString(AddonRunnerIpc.KEY_BODY)?.let(pending.bodyBuilder::append)
+                            if (data.getBoolean(AddonRunnerIpc.KEY_FINAL, true)) {
+                                pending.body = pending.bodyBuilder.toString().takeIf { pending.error == null }
+                                pendingHttp.remove(id)
+                                pending.latch.countDown()
+                            }
+                        }
                     }
                     true
                 }
@@ -203,6 +210,7 @@ class IsolatedQuickJsAddonService : Service() {
 
     private class PendingHttp {
         val latch = CountDownLatch(1)
+        val bodyBuilder = StringBuilder()
         @Volatile var body: String? = null
         @Volatile var error: String? = null
     }
