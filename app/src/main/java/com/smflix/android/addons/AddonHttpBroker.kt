@@ -11,6 +11,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 /** Trusted host-process network broker. The isolated QuickJS process has no INTERNET permission. */
@@ -204,7 +205,8 @@ internal class AddonHttpBroker(
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-        private const val MAX_URL_LENGTH = 4_096\n        private const val MAX_REDIRECTS = 3
+        private const val MAX_URL_LENGTH = 4_096
+        private const val MAX_REDIRECTS = 3
         private const val MAX_HEADER_COUNT = 32
         private const val MAX_HEADER_VALUE_LENGTH = 4_096
         private val IPV4_PATTERN = Regex("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$")
