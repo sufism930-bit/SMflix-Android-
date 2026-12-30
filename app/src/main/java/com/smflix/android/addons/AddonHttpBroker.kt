@@ -47,8 +47,9 @@ internal class AddonHttpBroker(
             }
 
             val response = client.newCall(requestBuilder.build()).execute()
-            val isRedirect = response.code == 301 || response.code == 302 ||
-                response.code == 307 || response.code == 308
+            val redirectCode = response.code
+            val isRedirect = redirectCode == 301 || redirectCode == 302 ||
+                redirectCode == 307 || redirectCode == 308
             val location = response.header("Location")
             if (isRedirect && location != null) {
                 if (redirectsFollowed >= MAX_REDIRECTS) {
@@ -70,7 +71,7 @@ internal class AddonHttpBroker(
                             !it.equals("Proxy-Authorization", true)
                     }
                 }
-                if ((response.code == 301 || response.code == 302) && currentMethod == "POST") {
+                if ((redirectCode == 301 || redirectCode == 302) && currentMethod == "POST") {
                     currentMethod = "GET"
                     currentBody = null
                     currentHeaders = currentHeaders.filterKeys { !it.equals("Content-Type", true) }
