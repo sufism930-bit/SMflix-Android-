@@ -1,0 +1,233 @@
+package com.smflix.android.addons
+
+import android.content.Context
+import java.io.File
+import java.io.IOException
+import java.net.URL
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Installs and manages client-side addons.
+ *
+ * Installation downloads manifest.json and the sibling provider.js, stores the script
+ * inside the app-private files directory, then persists the installation in Room.
+ * This class does not execute addon JavaScript.
+ */
+class AddonRepository(
+    context: Context,
+    private val dao: AddonDao = AddonDatabase.getInstance(context).addonDao(),
+    private val httpClient: OkHttpClient = defaultHttpClient()
+) {
+    private val appContext = context.applicationContext
+    private val addonRoot = File(appContext.filesDir, ADDON_DIRECTORY)
+
+    fun observeInstalledAddons(): Flow<List<AddonEntity>> = dao.observeAll()
+
+    suspend fun getInstalledAddons(): List<AddonEntity> = dao.getAll()
+
+    /**
+     * Downloads a manifest and its sibling provider.js, caches the script, and installs
+     * the addon. The manifest URL must point to a manifest.json resource.
+     */
+    suspend fun install(manifestUrl: String): AddonEntity = withContext(Dispatchers.IO) {
+        val manifestHttpUrl = manifestUrl.toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Manifest URL must be a valid HTTP(S) URL")
+        require(manifestHttpUrl.isHttps || ALLOW_CLEARTEXT_FOR_LOCAL_TESTS && manifestHttpUrl.isHttp) {
+            "Manifest URL must use HTTPS"
+        }
+        require(manifestHttpUrl.encodedPath.endsWith("/manifest.json", ignoreCase = true)) {
+            "Manifest URL path must end with manifest.json"
+        }
+
+        val manifestJson = fetchText(manifestHttpUrl, MAX_MANIFEST_BYTES)
+        val manifest = parseManifest(manifestJson)
+        validateAddonId(manifest.id)
+
+        val providerUrl = manifestHttpUrl.resolve("provider.js")
+            ?: throw IllegalArgumentException("Unable to resolve sibling provider.js URL")
+        val providerScript = fetchText(providerUrl, MAX_SCRIPT_BYTES)
+        require(providerScript.isNotBlank()) { "provider.js is empty" }
+
+        val addonDirectory = File(addonRoot, manifest.id).canonicalFile
+        val canonicalRoot = addonRoot.canonicalFile
+        require(addonDirectory.toPath().startsWith(canonicalRoot.toPath())) {
+            "Addon id resolves outside the addon cache directory"
+        }
+        if (!addonDirectory.exists() && !addonDirectory.mkdirs()) {
+            throw IOException("Unable to create addon cache directory")
+        }
+
+        val scriptFile = File(addonDirectory, PROVIDER_FILE_NAME)
+        val temporaryFile = File(addonDirectory, ".$PROVIDER_FILE_NAME.${UUID.randomUUID()}.tmp")
+        try {
+            temporaryFile.writeText(providerScript, Charsets.UTF_8)
+            if (scriptFile.exists() && !scriptFile.delete()) {
+                throw IOException("Unable to replace the existing cached provider script")
+            }
+            if (!temporaryFile.renameTo(scriptFile)) {
+                throw IOException("Unable to move provider.js into the addon cache")
+            }
+
+            val previous = dao.getById(manifest.id)
+            val installed = AddonEntity(
+                id = manifest.id,
+                name = manifest.name,
+                version = manifest.version,
+                manifestUrl = manifestHttpUrl.toString(),
+                localScriptPath = scriptFile.absolutePath,
+                types = manifest.types,
+                logo = manifest.logo,
+                installedAt = System.currentTimeMillis(),
+                isEnabled = previous?.isEnabled ?: true
+            )
+
+            try {
+                dao.upsert(installed)
+            } catch (error: Throwable) {
+                scriptFile.delete()
+                throw error
+            }
+
+            previous?.localScriptPath
+                ?.takeIf { it != scriptFile.absolutePath }
+                ?.let(::deleteCachedFileSafely)
+
+            installed
+        } finally {
+            temporaryFile.delete()
+        }
+    }
+
+    suspend fun setEnabled(addonId: String, enabled: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            validateAddonId(addonId)
+            dao.setEnabled(addonId, enabled) > 0
+        }
+
+    /** Removes the Room record and its cached provider.js file. */
+    suspend fun uninstall(addonId: String): Boolean = withContext(Dispatchers.IO) {
+        validateAddonId(addonId)
+        val installed = dao.getById(addonId) ?: return@withContext false
+        val deleted = dao.deleteById(addonId) > 0
+        if (deleted) deleteCachedFileSafely(installed.localScriptPath)
+        deleted
+    }
+
+    private fun fetchText(url: HttpUrl, maxBytes: Long): String {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json, text/javascript, */*")
+            .get()
+            .build()
+
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Addon request failed with HTTP ${response.code}: ${url.redact()}")
+            }
+            val body = response.body ?: throw IOException("Addon response body is empty")
+            val declaredLength = body.contentLength()
+            if (declaredLength > maxBytes) {
+                throw IOException("Addon resource exceeds the allowed size limit")
+            }
+            val bytes = body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        throw IOException("Addon resource exceeds the allowed size limit")
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun parseManifest(json: String): AddonManifest {
+        val root = JSONObject(json)
+        val types = root.requiredStringArray("types")
+        val catalogsJson = root.optJSONArray("catalogs") ?: JSONArray()
+        val catalogs = List(catalogsJson.length()) { index ->
+            val item = catalogsJson.getJSONObject(index)
+            AddonCatalogDefinition(
+                id = item.requiredString("id"),
+                type = item.requiredString("type"),
+                name = item.requiredString("name")
+            )
+        }
+
+        return AddonManifest(
+            id = root.requiredString("id"),
+            name = root.requiredString("name"),
+            version = root.requiredString("version"),
+            types = types,
+            logo = root.optString("logo").takeUnless { it.isBlank() || it == "null" },
+            catalogs = catalogs
+        )
+    }
+
+    private fun JSONObject.requiredString(key: String): String {
+        val value = optString(key).trim()
+        require(value.isNotEmpty() && value != "null") {
+            "Manifest field '$key' is required"
+        }
+        return value
+    }
+
+    private fun JSONObject.requiredStringArray(key: String): List<String> {
+        val array = optJSONArray(key)
+            ?: throw IllegalArgumentException("Manifest field '$key' must be an array")
+        val values = List(array.length()) { index -> array.getString(index).trim() }
+        require(values.isNotEmpty() && values.all(String::isNotEmpty)) {
+            "Manifest field '$key' must contain at least one non-empty value"
+        }
+        return values
+    }
+
+    private fun validateAddonId(addonId: String) {
+        require(ADDON_ID_PATTERN.matches(addonId)) {
+            "Addon id may contain only letters, digits, dot, underscore, and hyphen"
+        }
+    }
+
+    private fun deleteCachedFileSafely(path: String) {
+        val cachedFile = File(path).canonicalFile
+        val canonicalRoot = addonRoot.canonicalFile
+        if (cachedFile.toPath().startsWith(canonicalRoot.toPath())) {
+            cachedFile.delete()
+            cachedFile.parentFile?.takeIf { it.isDirectory }?.delete()
+        }
+    }
+
+    companion object {
+        private const val ADDON_DIRECTORY = "smflix_addons"
+        private const val PROVIDER_FILE_NAME = "provider.js"
+        private const val MAX_MANIFEST_BYTES = 1024L * 1024L
+        private const val MAX_SCRIPT_BYTES = 2L * 1024L * 1024L
+        private const val ALLOW_CLEARTEXT_FOR_LOCAL_TESTS = false
+        private val ADDON_ID_PATTERN = Regex("[A-Za-z0-9._-]{1,128}")
+
+        private fun defaultHttpClient(): OkHttpClient =
+            OkHttpClient.Builder()
+                .connectTimeout(java.time.Duration.ofSeconds(15))
+                .readTimeout(java.time.Duration.ofSeconds(30))
+                .callTimeout(java.time.Duration.ofSeconds(45))
+                .followRedirects(true)
+                .followSslRedirects(false)
+                .build()
+    }
+}
