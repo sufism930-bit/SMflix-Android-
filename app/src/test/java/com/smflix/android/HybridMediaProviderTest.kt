@@ -574,6 +574,63 @@ class HybridMediaProviderTest {
         }.isSuccess)
     }
 
+    @Test fun sandboxDnsPinningResolvesOnceAndBuildsAddressBoundSocketTarget() {
+        val publicAddress = java.net.InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))
+        var resolutionCalls = 0
+        val pinned = SandboxDnsPinning.resolveAndPin(
+            "https://media.example/video",
+            SandboxDnsPinning.Resolver { host ->
+                resolutionCalls += 1
+                assertEquals("media.example", host)
+                listOf(publicAddress)
+            }
+        )
+
+        assertEquals(1, resolutionCalls)
+        assertEquals(listOf(publicAddress), pinned.addresses)
+        val socketAddress = pinned.socketAddressFor(publicAddress)
+        assertEquals(publicAddress, socketAddress.address)
+        assertEquals(443, socketAddress.port)
+        assertTrue(socketAddress.isUnresolved.not())
+    }
+
+    @Test fun sandboxDnsPinningRejectsMixedPublicAndPrivateAnswers() {
+        val publicAddress = java.net.InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))
+        val privateAddress = java.net.InetAddress.getByAddress(
+            byteArrayOf(10, 1, 2, 3)
+        )
+        assertFalse(runCatching {
+            SandboxDnsPinning.resolveAndPin(
+                "https://media.example/video",
+                SandboxDnsPinning.Resolver { listOf(publicAddress, privateAddress) }
+            )
+        }.isSuccess)
+    }
+
+    @Test fun sandboxDnsPinningCannotCreateSocketTargetForUnpinnedAddress() {
+        val pinnedAddress = java.net.InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1))
+        val otherAddress = java.net.InetAddress.getByAddress(byteArrayOf(8, 8, 4, 4))
+        val pinned = SandboxDnsPinning.resolveAndPin(
+            "https://media.example/video",
+            SandboxDnsPinning.Resolver { listOf(pinnedAddress) }
+        )
+        assertFalse(runCatching { pinned.socketAddressFor(otherAddress) }.isSuccess)
+    }
+
+    @Test fun sandboxDnsPinningRejectsOversizedDnsAnswerSets() {
+        val answers = (1..17).map { index ->
+            java.net.InetAddress.getByAddress(
+                byteArrayOf(8, 8, 4, index.toByte())
+            )
+        }
+        assertFalse(runCatching {
+            SandboxDnsPinning.resolveAndPin(
+                "https://media.example/video",
+                SandboxDnsPinning.Resolver { answers }
+            )
+        }.isSuccess)
+    }
+
     private class FakeProvider(
         override val providerId: String,
         override val priority: Int
