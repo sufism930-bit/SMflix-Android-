@@ -439,7 +439,13 @@ class HybridMediaProviderTest {
         val documentation = java.net.InetAddress.getByAddress(
             byteArrayOf(0x20, 0x01, 0x0d, 0xb8.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
         )
-        listOf(loopback, uniqueLocal, documentation).forEach { address ->
+        val specialPurpose2001 = java.net.InetAddress.getByAddress(
+            byteArrayOf(0x20, 0x01, 0x00, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
+        )
+        val documentation3fff = java.net.InetAddress.getByAddress(
+            byteArrayOf(0x3f, 0xff.toByte(), 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
+        )
+        listOf(loopback, uniqueLocal, documentation, specialPurpose2001, documentation3fff).forEach { address ->
             assertFalse("Must reject $address", runCatching {
                 SandboxHttpPolicy.validateResolvedTarget(target, listOf(address))
             }.isSuccess)
