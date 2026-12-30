@@ -55,6 +55,8 @@ class SandboxPluginTrustTest {
         )
         assertNull(verifier.verify(metadata.copy(pluginUrl = "http://plugins.example/plugin.js"), script))
         assertNull(verifier.verify(metadata.copy(pluginUrl = "https://user:pass@plugins.example/plugin.js"), script))
+        assertNull(verifier.verify(metadata.copy(pluginUrl = "https://plugins.example:8443/plugin.js"), script))
+        assertNull(verifier.verify(metadata.copy(pluginUrl = "https://127.0.0.1/plugin.js"), script))
     }
 
     @Test fun rejectsMalformedSignaturesAndUnknownPublisherKeys() {
