@@ -109,19 +109,22 @@ class JsAddonRunner(
                     } else {
                         val chunks = (responseBody ?: "").chunked(AddonRunnerIpc.HTTP_IPC_CHUNK_CHARS)
                         val safeChunks = chunks.ifEmpty { listOf("") }
+                        var sendFailed = false
                         safeChunks.forEachIndexed { index, chunk ->
-                            val response = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
-                                data = Bundle().apply {
-                                    putLong(
-                                        AddonRunnerIpc.KEY_REQUEST_ID,
-                                        responseData.getLong(AddonRunnerIpc.KEY_REQUEST_ID)
-                                    )
-                                    putString(AddonRunnerIpc.KEY_BODY, chunk)
-                                    putBoolean(AddonRunnerIpc.KEY_FINAL, index == safeChunks.lastIndex)
+                            if (!sendFailed) {
+                                val response = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
+                                    data = Bundle().apply {
+                                        putLong(
+                                            AddonRunnerIpc.KEY_REQUEST_ID,
+                                            responseData.getLong(AddonRunnerIpc.KEY_REQUEST_ID)
+                                        )
+                                        putString(AddonRunnerIpc.KEY_BODY, chunk)
+                                        putBoolean(AddonRunnerIpc.KEY_FINAL, index == safeChunks.lastIndex)
+                                    }
                                 }
+                                runCatching { replyTo?.send(response) }
+                                    .onFailure { sendFailed = true }
                             }
-                            runCatching { replyTo?.send(response) }
-                                .onFailure { return@forEachIndexed }
                         }
                     }
                     true
