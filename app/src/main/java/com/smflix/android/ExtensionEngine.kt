@@ -171,6 +171,28 @@ object ExtensionEngine {
         return result
     }
 
+    /**
+     * Static code-hosted manifest files describe capabilities but do not implement Stremio HTTP routes.
+     * Keep this host/path check narrow so ordinary hosted Stremio backends remain eligible.
+     */
+    internal fun isStaticManifestUrl(url:String):Boolean {
+        val parsed=runCatching { URL(url) }.getOrNull() ?: return false
+        val host=parsed.host.lowercase().removePrefix("www.")
+        val path=parsed.path.lowercase()
+        return host=="raw.githubusercontent.com" ||
+            host=="gist.githubusercontent.com" ||
+            host=="raw.gitlabusercontent.com" ||
+            host=="github.io" || host.endsWith(".github.io") ||
+            (host=="cdn.jsdelivr.net" && path.startsWith("/gh/")) ||
+            (host=="gitlab.com" && path.contains("/-/raw/")) ||
+            (host=="bitbucket.org" && path.contains("/raw/")) ||
+            (host=="codeberg.org" && path.contains("/src/branch/")) ||
+            (host=="github.com" && (path.contains("/blob/") || path.contains("/raw/")))
+    }
+
+    internal fun isStaticManifestProvider(provider:Provider):Boolean =
+        provider.format==Format.MANIFEST && isStaticManifestUrl(provider.url)
+
     /** URL and payload-aware Stremio manifest detection shared by install and refresh. */
     internal fun isManifestPayload(url:String,json:JSONObject):Boolean {
         val path=runCatching{URL(url).path.lowercase()}.getOrDefault(url.substringBefore('?').lowercase())
@@ -400,6 +422,7 @@ object ExtensionEngine {
 
     fun catalog(providerId:String,type:String,id:String?=null,extra:Map<String,String> = emptyMap()):List<CatalogItem>{
         val p=activeManifest(providerId,Category.CATALOGS)
+        check(!isStaticManifestUrl(p.url)) { "Static manifest files do not provide live /catalog endpoints; use the companion isolated JavaScript provider." }
         val data=requestJson(p,route(p,"catalog",type,id,extra))
         val arr=data.optJSONArray("metas")?:data.optJSONArray("items")?:JSONArray()
         return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let(::normalizeCatalog)}
@@ -411,6 +434,7 @@ object ExtensionEngine {
     }
     fun streams(providerId:String,type:String,id:String):List<StreamSource>{
         val p=activeManifest(providerId,Category.STREAMS)
+        check(!isStaticManifestUrl(p.url)) { "Static manifest files do not provide live /stream endpoints; use the companion isolated JavaScript provider." }
         val arr=requestJson(p,route(p,"stream",type,id,emptyMap())).optJSONArray("streams")?:JSONArray()
         return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->normalizeStream(obj,p.name)}}
     }
