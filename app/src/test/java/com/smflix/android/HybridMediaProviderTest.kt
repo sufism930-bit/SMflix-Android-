@@ -467,6 +467,107 @@ class HybridMediaProviderTest {
         assertEquals(16, SandboxHttpPolicy.MAX_HEADER_COUNT)
     }
 
+
+    @Test fun sandboxHttpRequestPolicyAllowsOnlyBoundedGetAndPostRequests() {
+        val get = SandboxHttpRequestPolicy.validate(
+            SandboxHttpRequestPolicy.Request(
+                url = "https://api.example/catalog",
+                headers = mapOf("Accept" to "application/json", "Accept-Language" to "en")
+            )
+        )
+        assertEquals("GET", get.method)
+        assertEquals("api.example", get.target.asciiHost)
+
+        val post = SandboxHttpRequestPolicy.validate(
+            SandboxHttpRequestPolicy.Request(
+                url = "https://api.example/search",
+                method = "POST",
+                headers = mapOf("Content-Type" to "application/json"),
+                body = "{}".toByteArray()
+            )
+        )
+        assertEquals("POST", post.method)
+        assertEquals("application/json", post.headers["content-type"])
+    }
+
+    @Test fun sandboxHttpRequestPolicyRejectsUnsafeMethodsHeadersAndBodies() {
+        val url = "https://api.example/request"
+        val invalidRequests = listOf(
+            SandboxHttpRequestPolicy.Request(url, method = "DELETE"),
+            SandboxHttpRequestPolicy.Request(url, headers = mapOf("Authorization" to "Bearer secret")),
+            SandboxHttpRequestPolicy.Request(url, headers = mapOf("Cookie" to "session=secret")),
+            SandboxHttpRequestPolicy.Request(url, headers = mapOf("Host" to "internal.example")),
+            SandboxHttpRequestPolicy.Request(url, headers = mapOf("Accept" to "application/json\\r\\nHost: localhost")),
+            SandboxHttpRequestPolicy.Request(url, method = "GET", body = byteArrayOf(1)),
+            SandboxHttpRequestPolicy.Request(url, method = "POST", body = byteArrayOf(1)),
+            SandboxHttpRequestPolicy.Request(
+                url, method = "POST",
+                headers = mapOf("Content-Type" to "application/octet-stream"),
+                body = byteArrayOf(1)
+            ),
+            SandboxHttpRequestPolicy.Request(
+                url, method = "POST",
+                headers = mapOf("Content-Type" to "application/json"),
+                body = ByteArray(SandboxHttpPolicy.MAX_REQUEST_BODY_BYTES + 1)
+            )
+        )
+        invalidRequests.forEach { request ->
+            assertFalse("Must reject request: ${request.method} ${request.headers.keys}",
+                runCatching { SandboxHttpRequestPolicy.validate(request) }.isSuccess)
+        }
+    }
+
+    @Test fun sandboxHttpRequestPolicyRejectsTooManyAndDuplicateCaseInsensitiveHeaders() {
+        val tooMany = (1..SandboxHttpPolicy.MAX_HEADER_COUNT + 1).associate { "X-Test-$it" to "v" }
+        assertFalse(runCatching {
+            SandboxHttpRequestPolicy.validate(
+                SandboxHttpRequestPolicy.Request("https://api.example", headers = tooMany)
+            )
+        }.isSuccess)
+
+        assertFalse(runCatching {
+            SandboxHttpRequestPolicy.validate(
+                SandboxHttpRequestPolicy.Request(
+                    "https://api.example",
+                    headers = linkedMapOf("Accept" to "application/json", "accept" to "text/plain")
+                )
+            )
+        }.isSuccess)
+    }
+
+    @Test fun sandboxHttpRequestPolicyStripsContentTypeAcrossRedirectOrigins() {
+        val current = "https://api.example/search"
+        val next = SandboxHttpPolicy.validateRedirect(current, "https://cdn.example/result")
+        val forwarded = SandboxHttpRequestPolicy.headersForRedirect(
+            current,
+            next,
+            mapOf("accept" to "application/json", "content-type" to "application/json")
+        )
+        assertEquals(mapOf("accept" to "application/json"), forwarded)
+
+        val sameOrigin = SandboxHttpPolicy.validateRedirect(current, "/next")
+        val sameOriginHeaders = SandboxHttpRequestPolicy.headersForRedirect(
+            current,
+            sameOrigin,
+            mapOf("accept" to "application/json", "content-type" to "application/json")
+        )
+        assertEquals(2, sameOriginHeaders.size)
+    }
+
+    @Test fun sandboxHttpRequestPolicyAcceptsOnlyExpectedResponseTypesAndBoundedBodies() {
+        SandboxHttpRequestPolicy.validateResponse("application/json; charset=utf-8", 128)
+        SandboxHttpRequestPolicy.validateResponse("text/html", 1024)
+        assertFalse(runCatching {
+            SandboxHttpRequestPolicy.validateResponse("text/html", SandboxHttpPolicy.MAX_RESPONSE_BYTES.toLong() + 1)
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxHttpRequestPolicy.validateResponse("image/png", 128)
+        }.isSuccess)
+        assertFalse(runCatching {
+            SandboxHttpRequestPolicy.validateResponse(null, 128)
+        }.isSuccess)
+    }
+
     private class FakeProvider(
         override val providerId: String,
         override val priority: Int
