@@ -67,7 +67,7 @@ val Muted = Color(0xFF9B969F)
 val Rose = Color(0xFFF2A7B8)
 val Burgundy = Color(0xFF7C1D34)
 
-data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR", val language: String = "", val source: String = "", val externalId: String = "", val posterUrl: String = "")
+data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR", val language: String = "", val source: String = "", val externalId: String = "", val posterUrl: String = "", val seasonNumber: Int? = null, val episodeNumber: Int? = null)
 private val films = listOf(
     Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything.", "PG-13"),
     Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost.", "16+"),
@@ -207,7 +207,7 @@ private fun SMflixApp(appVersion: String) {
                     ) { dest ->
                         when {
                             activePlayback != null -> SMflixPlaybackScreen(activePlayback!!, activeAddonStream) { activePlayback = null; activeAddonStream = null }
-                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }, { toggleSaved(dest.second!!) }, { activeAddonStream = null; activePlayback = dest.second!! }) { related ->
+                            dest.second != null -> DetailScreen(dest.second!!, fg, saved.contains(dest.second!!), watchedEntry(dest.second!!) != null, { selected = null }, { markWatched(dest.second!!) }, { toggleSaved(dest.second!!) }, { activeAddonStream = null; activePlayback = dest.second!! }, { season, episode -> activeAddonStream = null; activePlayback = dest.second!!.copy(seasonNumber = season, episodeNumber = episode) }) { related ->
                                 selected = related
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, category, fg, { collection = null }) { selected = it }
@@ -1048,8 +1048,8 @@ fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
 }
 
 @Composable
-private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit, play: () -> Unit, openRelated: (Film) -> Unit) {
-    val isSeries = film.type.startsWith("SERIES", true)
+private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boolean, back: () -> Unit, markWatched: () -> Unit, save: () -> Unit, play: () -> Unit, playEpisode: (Int, Int) -> Unit, openRelated: (Film) -> Unit) {
+    val isSeries = film.type.startsWith("SERIES", true) || film.type.startsWith("ANIME", true)
     val context = LocalContext.current
     var detailData by remember(film.source, film.externalId) { mutableStateOf(FilmDetailData()) }
     var providerMeta by remember(film.source, film.externalId) { mutableStateOf<MediaMeta?>(null) }
@@ -1208,7 +1208,7 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
                         grouped[activeSeason].orEmpty().forEach { episode ->
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)
                                 .clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp)) {
-                                Text("E" + episode.episode + " • " + episode.title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("E" + episode.episode + " • " + episode.title, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { playEpisode(episode.season, episode.episode) })
                                 if (episode.airDate.isNotBlank()) Text(episode.airDate, color = Rose, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp))
                                 if (episode.overview.isNotBlank()) Text(episode.overview, color = Muted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 5.dp))
                             }
