@@ -119,6 +119,9 @@ class IsolatedQuickJsAddonService : Service() {
                     override fun httpPost(url: String, body: String, headersJson: String): String =
                         requestHttpFromHost(client, url, "POST", body, headersJson)
                 })
+                // Provide a minimal CommonJS-compatible export container before provider.js
+                // is evaluated. Raw scripts remain isolated in this QuickJS process.
+                engine.evaluate(COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap.js")
                 engine.evaluate(script, "provider.js")
                 val output = engine.evaluate(
                     buildInvocation(method, argumentsJson),
@@ -200,14 +203,101 @@ class IsolatedQuickJsAddonService : Service() {
         val argumentsLiteral = JSONObject.quote(argumentsJson)
         return """
             (function () {
-              var fn = globalThis[$methodLiteral];
-              if (typeof fn !== "function") throw new Error("ADDON_METHOD_NOT_FOUND");
               var args = JSON.parse($argumentsLiteral);
-              var value = fn.apply(globalThis, args);
-              if (value && typeof value.then === "function") {
-                throw new Error("ASYNC_PROVIDER_UNSUPPORTED_USE_SYNC_httpGet_or_httpPost");
+              var roots = [];
+              function addRoot(label, value) {
+                if (value !== null && (typeof value === "object" || typeof value === "function")) {
+                  roots.push({ label: label, value: value });
+                }
               }
-              if (typeof value === "undefined") throw new Error("ADDON_RESULT_UNDEFINED");
+              function safeGet(value, key) {
+                try { return value == null ? undefined : value[key]; } catch (_) { return undefined; }
+              }
+              function keysOf(value) {
+                try { return value == null ? [] : Object.getOwnPropertyNames(Object(value)); }
+                catch (error) { return ["<keys unavailable: " + String(error) + ">"]; }
+              }
+              var moduleValue = safeGet(globalThis, "module");
+              var moduleExports = safeGet(moduleValue, "exports");
+              var exported = safeGet(globalThis, "exports");
+              addRoot("globalThis", globalThis);
+              addRoot("module.exports", moduleExports);
+              addRoot("exports", exported);
+
+              function findFunction(names) {
+                for (var r = 0; r < roots.length; r++) {
+                  var root = roots[r];
+                  var targets = [{ owner: root.value, label: root.label }];
+                  var defaultValue = safeGet(root.value, "default");
+                  if (defaultValue !== undefined && defaultValue !== root.value) {
+                    targets.push({ owner: defaultValue, label: root.label + ".default" });
+                    var nestedDefault = safeGet(defaultValue, "default");
+                    if (nestedDefault !== undefined && nestedDefault !== defaultValue) {
+                      targets.push({ owner: nestedDefault, label: root.label + ".default.default" });
+                    }
+                  }
+                  for (var t = 0; t < targets.length; t++) {
+                    for (var n = 0; n < names.length; n++) {
+                      var candidate = safeGet(targets[t].owner, names[n]);
+                      if (typeof candidate === "function") {
+                        return { fn: candidate, owner: targets[t].owner, name: names[n], source: targets[t].label };
+                      }
+                    }
+                  }
+                }
+                return null;
+              }
+              function callSync(found, callArgs) {
+                var value = found.fn.apply(found.owner, callArgs);
+                if (value && typeof value.then === "function") {
+                  throw new Error("ASYNC_PROVIDER_UNSUPPORTED_USE_SYNC_httpGet_or_httpPost");
+                }
+                if (typeof value === "undefined") throw new Error("ADDON_RESULT_UNDEFINED");
+                return value;
+              }
+
+              var names = [$methodLiteral];
+              if ($methodLiteral === "getStreams") {
+                names = ["getStreams", "getStream", "resolveStreams", "fetchStreams", "getStreamUrls", "streams"];
+              }
+              var found = findFunction(names);
+              var value;
+              if (found) {
+                value = callSync(found, args);
+              } else if ($methodLiteral === "getStreams") {
+                // Common provider shape: search(id, type) -> candidates, then load(candidateUrl).
+                var searchFn = findFunction(["search"]);
+                var loadFn = findFunction(["load"]);
+                if (searchFn && loadFn) {
+                  var matches = callSync(searchFn, args);
+                  var entries = Array.isArray(matches) ? matches :
+                    (matches && Array.isArray(matches.results) ? matches.results :
+                    (matches && Array.isArray(matches.items) ? matches.items :
+                    (matches && Array.isArray(matches.results?.items) ? matches.results.items : [matches])));
+                  var loadedStreams = [];
+                  entries.slice(0, 20).forEach(function (entry) {
+                    var reference = entry;
+                    if (entry && typeof entry === "object") {
+                      reference = entry.url || entry.href || entry.link || entry.id || entry.slug || entry;
+                    }
+                    var loaded = callSync(loadFn, [reference]);
+                    if (Array.isArray(loaded)) {
+                      loaded.forEach(function (item) { loadedStreams.push(item); });
+                    } else if (loaded && Array.isArray(loaded.streams)) {
+                      loaded.streams.forEach(function (item) { loadedStreams.push(item); });
+                    } else {
+                      loadedStreams.push(loaded);
+                    }
+                  });
+                  value = { streams: loadedStreams };
+                }
+              }
+              if (typeof value === "undefined") {
+                throw new Error("ADDON_METHOD_NOT_FOUND method=" + $methodLiteral +
+                  " globalThis=" + JSON.stringify(keysOf(globalThis)) +
+                  " module.exports=" + JSON.stringify(keysOf(moduleExports)) +
+                  " exports=" + JSON.stringify(keysOf(exported)));
+              }
               return JSON.stringify(value);
             })()
         """.trimIndent()
@@ -221,8 +311,18 @@ class IsolatedQuickJsAddonService : Service() {
     }
 
     companion object {
+        private const val COMMON_JS_BOOTSTRAP = """
+            (function () {
+              if (typeof globalThis.module === "undefined") {
+                globalThis.module = { exports: {} };
+              }
+              if (typeof globalThis.exports === "undefined") {
+                globalThis.exports = globalThis.module.exports;
+              }
+            })();
+        """
         private val ALLOWED_METHODS = setOf("getCatalog", "search", "getStreams")
         private const val MAX_ARGUMENT_BYTES = 32 * 1024
-        private const val MAX_ERROR_LENGTH = 512
+        private const val MAX_ERROR_LENGTH = 4096
     }
 }
