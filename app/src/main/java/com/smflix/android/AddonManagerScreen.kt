@@ -25,7 +25,15 @@ import com.smflix.android.addons.AddonEntity
 import com.smflix.android.addons.AddonRepository
 import com.smflix.android.addons.AddonStream
 import com.smflix.android.addons.JsAddonRunner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+/** Process-lifetime IO scope for provider operations that must survive Compose navigation. */
+internal object AppIoScope {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+}
 
 private val AddonScreenPanel = Color(0xFF151419)
 private val AddonScreenRose = Color(0xFFF2A7B8)
@@ -34,7 +42,6 @@ private val AddonScreenMuted = Color(0xFF9B969F)
 @Composable
 fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val repository = remember(context) { AddonRepository(context) }
     val installed by repository.observeInstalledAddons().collectAsState(initial = emptyList())
 
@@ -104,7 +111,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                                     Text("v\${addon.version} • \${addon.types.joinToString()}", color = AddonScreenMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 Switch(checked = addon.isEnabled, onCheckedChange = { enabled ->
-                                    scope.launch {
+                                    AppIoScope.scope.launch {
                                         busy = true
                                         error = null
                                         runCatching { repository.setEnabled(addon.id, enabled) }.onFailure { error = it.message ?: "Unable to update addon." }
