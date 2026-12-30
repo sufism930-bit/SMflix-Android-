@@ -479,12 +479,16 @@ object ExtensionEngine {
      * the sandbox bridge. The broker pins DNS per hop, validates redirects, enforces HTTPS,
      * applies per-engine quotas, and caps response bytes before JSON parsing.
      */
-    internal fun fetchJson(address:String):JSONObject {
+    /**
+     * Shared bounded text fetch for provider metadata and URL inspection.
+     * Only the host-owned broker performs network I/O; callers cannot select quota identity.
+     */
+    internal fun fetchText(address:String, acceptHeader:String = "application/json"):String {
         val target = SandboxHttpPolicy.validateTarget(address)
         val response = providerHttpTransport.execute(
             request = SandboxHttpRequestPolicy.Request(
                 url = target.url,
-                headers = mapOf("accept" to "application/json")
+                headers = mapOf("accept" to acceptHeader)
             ),
             pluginId = "smflix-provider-engine",
             cancellationSignal = null
@@ -492,7 +496,11 @@ object ExtensionEngine {
         if (response.statusCode !in 200..299) {
             throw IllegalStateException("HTTP ${response.statusCode}")
         }
-        val text = response.body.toString(Charsets.UTF_8)
+        return response.body.toString(Charsets.UTF_8)
+    }
+
+    internal fun fetchJson(address:String):JSONObject {
+        val text = fetchText(address)
         return if (text.trimStart().startsWith("[")) {
             JSONObject().put("plugins", JSONArray(text))
         } else {
