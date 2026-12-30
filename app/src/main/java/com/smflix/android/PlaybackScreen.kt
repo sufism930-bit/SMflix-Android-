@@ -618,11 +618,9 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                 title = candidate.name,
                                 url = safeUrl,
                                 quality = candidate.quality,
-                                type = candidate.mimeType,
+                                type = candidate.type,
                                 headers = candidate.headers,
-                                subtitles = candidate.subtitles.map {
-                                    ExtensionEngine.Subtitle(it.id, it.url, it.language, it.label)
-                                }
+                                subtitles = candidate.subtitles
                             )
                         } catch (failure: Exception) {
                             Log.i("SMflixPlayback", "Rejected alternate REST source provider=${config.name}: ${failure.message}")
