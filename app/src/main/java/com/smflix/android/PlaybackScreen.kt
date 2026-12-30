@@ -526,8 +526,9 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
 
     // Discover alternate manifest-provider streams without delaying the first playable source.
     LaunchedEffect(film, stream, addonStream) {
-        val first = stream ?: return@LaunchedEffect
-        val alreadyKnown = availableSources.map { it.url }.toSet()
+        val first = stream
+        val existingSources = availableSources
+        val alreadyKnown = existingSources.map { it.url }.toSet() + listOfNotNull(first?.url)
         val discovered = withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
             val activeProfile = prefs.getString("active_profile", "Main Profile") ?: "Main Profile"
@@ -586,8 +587,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
             }
             results
         }
-        if (stream === first || stream?.url == first.url) {
-            availableSources = (listOf(first) + discovered)
+        if (stream?.url == first?.url) {
+            availableSources = (listOfNotNull(first) + existingSources + discovered)
                 .distinctBy { it.url }
         }
     }
