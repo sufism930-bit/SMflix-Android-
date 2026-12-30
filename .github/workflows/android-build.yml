@@ -35,16 +35,28 @@ jobs:
         run: gradle :app:testDebugUnitTest
       - name: Build debug APK (validation only)
         run: gradle :app:assembleDebug
+ 
+  android-instrumentation:
+    needs: debug-check
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
       - name: Run AndroidX sandbox instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -noaudio -no-boot-anim
           script: gradle :app:connectedDebugAndroidTest
 
   release-gate:
