@@ -56,7 +56,7 @@ object SandboxHttpPolicy {
             "Invalid DNS hostname"
         }
 
-        val canonical = URL("https", null, host, 443, parsed.file, null, null).toString()
+        val canonical = URL("https", host, 443, parsed.file).toString()
         return ValidatedTarget(canonical, host, 443)
     }
 
