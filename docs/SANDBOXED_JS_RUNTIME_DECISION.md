@@ -1,0 +1,43 @@
+# Sandboxed JavaScript Runtime Decision
+
+Status: proposed implementation direction; execution remains disabled.
+
+## Candidate
+
+Use the official AndroidX JavaScriptEngine artifact, pinned to `androidx.javascriptengine:javascriptengine:1.1.1` from Google Maven.
+
+Reasons:
+- It is a maintained, stable AndroidX artifact rather than an unversioned or manually copied AAR.
+- JavaScript evaluation runs in a separate sandboxed process, not in the app process.
+- It exposes runtime feature detection for isolate heap limits and isolate termination.
+- It exposes message ports in the 1.1 line, which can support a narrow host-mediated capability bridge.
+
+## Required fail-closed rules
+
+1. Check `JavaScriptSandbox.isSupported()` before creating a runtime.
+2. Prefer a dedicated sandbox process where supported; use the supported legacy API only when required by the device API level.
+3. Do not execute a plugin unless the runtime reports both:
+   - `JS_FEATURE_ISOLATE_MAX_HEAP_SIZE`
+   - `JS_FEATURE_ISOLATE_TERMINATION`
+4. Set a finite per-isolate heap limit and a bounded result size.
+5. Apply a strict wall-clock timeout. On timeout/cancellation, close the isolate; if the runtime cannot confirm termination, close the dedicated sandbox and discard the session.
+6. Keep publisher signature and script-digest verification before execution.
+7. Do not expose Android Context, filesystem, app storage, arbitrary Binder objects, or unrestricted network access to plugin code.
+8. HTTP must remain host-owned: use a message-port protocol to request bounded operations from the existing HTTPS/DNS-pinned/quota-enforced broker. The host derives the quota identity from the verified plugin; the plugin cannot choose another plugin's identity.
+9. Treat message ports as optional until `JS_FEATURE_MESSAGE_PORTS` is confirmed. If unavailable, do not silently fall back to unrestricted fetch or WebView.
+10. Keep JS providers quarantined until device/runtime instrumentation tests prove execution limits, cancellation, broker-only HTTP, result validation, and process cleanup.
+
+## Compatibility work required
+
+- Define and document the supported plugin entrypoint/API.
+- Test Nuvio-style plugin examples and identify unsupported Node/browser APIs and module formats.
+- Normalize all outputs through the existing `MediaProvider` models.
+- Reject malformed JSON, oversized output, invalid stream URLs, unsafe headers, and cross-origin subtitle forwarding.
+- Verify behavior on API 26, API 29+, and devices where WebView does not support JavaScriptEngine.
+
+## Current state
+
+- The app's existing isolated Messenger service remains fail-closed and returns `ENGINE_UNAVAILABLE`.
+- No JavaScript is executed yet.
+- The existing host HTTP broker, signature verification, IPC byte limits, and provider quarantine remain in force.
+- This ADR does not enable JS providers or constitute a release.
