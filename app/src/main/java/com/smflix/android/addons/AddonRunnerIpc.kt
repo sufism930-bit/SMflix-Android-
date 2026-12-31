@@ -7,6 +7,7 @@ internal object AddonRunnerIpc {
     const val MSG_HTTP_REQUEST = 205
     const val MSG_HTTP_RESULT = 203
     const val MSG_EXECUTE_RESULT = 204
+    const val MSG_HTTP_DIAGNOSTIC = 206
 
     const val KEY_REQUEST_ID = "smflix.addon.request_id"
     const val KEY_SCRIPT = "smflix.addon.script"
@@ -20,6 +21,10 @@ internal object AddonRunnerIpc {
     const val KEY_OK = "smflix.addon.ok"
     const val KEY_STATUS_CODE = "smflix.addon.http.status_code"
     const val KEY_RESPONSE_HEADERS_JSON = "smflix.addon.http.response_headers_json"
+    const val KEY_DIAGNOSTIC_HTTP_METHOD = "smflix.addon.diagnostic.http_method"
+    const val KEY_DIAGNOSTIC_HTTP_STATUS = "smflix.addon.diagnostic.http_status"
+    const val KEY_DIAGNOSTIC_CONTENT_TYPE = "smflix.addon.diagnostic.content_type"
+    const val KEY_DIAGNOSTIC_BODY_BYTES = "smflix.addon.diagnostic.body_bytes"
 
     const val MAX_SCRIPT_BYTES = 512 * 1024
     const val MAX_RESULT_BYTES = 256 * 1024
