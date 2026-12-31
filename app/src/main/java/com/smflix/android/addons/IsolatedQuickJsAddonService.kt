@@ -230,13 +230,25 @@ class IsolatedQuickJsAddonService : Service() {
                 }
                 found
             }.getOrDefault("")
+            val bodyBytes = responseBody.toByteArray(Charsets.UTF_8).size
+            val safeContentType = contentType.ifBlank { "unknown" }.take(120)
             Log.i(
                 HTTP_LOG_TAG,
                 "operation=" + addonOperation + " method=" + method +
                     " status=" + pending.statusCode + " contentType=" +
-                    (contentType.ifBlank { "unknown" }) + " bodyBytes=" +
-                    responseBody.toByteArray(Charsets.UTF_8).size
+                    safeContentType + " bodyBytes=" + bodyBytes
             )
+            // Forward only the requested metadata; never send URLs, request/response headers,
+            // credentials, cookies, or response bodies to the app's diagnostics buffer.
+            val diagnostic = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_DIAGNOSTIC).apply {
+                data = Bundle().apply {
+                    putString(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_METHOD, method)
+                    putInt(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_STATUS, pending.statusCode)
+                    putString(AddonRunnerIpc.KEY_DIAGNOSTIC_CONTENT_TYPE, safeContentType)
+                    putInt(AddonRunnerIpc.KEY_DIAGNOSTIC_BODY_BYTES, bodyBytes)
+                }
+            }
+            runCatching { client.send(diagnostic) }
             return QuickJsHttpResponse(pending.statusCode, pending.headersJson, responseBody)
         } finally {
             pendingHttp.remove(id)
