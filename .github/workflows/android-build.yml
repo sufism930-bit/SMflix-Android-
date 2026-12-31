@@ -98,7 +98,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
-          emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4 -no-snapshot-load -no-snapshot-save
+          emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 -no-snapshot-load -no-snapshot-save
           disable-animations: true
           script: bash scripts/ci/run-android-instrumentation.sh
       - name: Capture emulator crash logcat and test runner output
