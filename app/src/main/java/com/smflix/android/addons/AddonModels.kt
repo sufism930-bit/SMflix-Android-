@@ -1,11 +1,6 @@
 package com.smflix.android.addons
 
-/**
- * Data contract for a client-side SMflix addon.
- *
- * These are transport/domain models only. Parsing, validation, JavaScript execution,
- * networking, and playback integration are intentionally handled in later phases.
- */
+/** Data contract for a client-side SMflix addon. */
 data class AddonManifest(
     val id: String,
     val name: String,
@@ -13,18 +8,45 @@ data class AddonManifest(
     val types: List<String>,
     val logo: String? = null,
     val catalogs: List<AddonCatalogDefinition> = emptyList(),
+    /** Backwards-compatible resource names. */
     val resources: List<String> = emptyList(),
+    val idPrefixes: List<String> = emptyList(),
+    val description: String = "",
+    val resourceDefinitions: List<AddonResourceDefinition> = emptyList(),
+    val behaviorHints: AddonBehaviorHints = AddonBehaviorHints(),
+    val transportUrl: String? = null
+)
+
+data class AddonResourceDefinition(
+    val name: String,
+    val types: List<String> = emptyList(),
     val idPrefixes: List<String> = emptyList()
 )
 
-/** A catalog declaration exposed by an addon manifest. */
+data class AddonBehaviorHints(
+    val configurable: Boolean = false,
+    val configurationRequired: Boolean = false,
+    val adult: Boolean = false,
+    val p2p: Boolean = false
+)
+
 data class AddonCatalogDefinition(
     val id: String,
     val type: String,
-    val name: String
+    val name: String,
+    val extra: List<AddonExtraProperty> = emptyList(),
+    val extraRequired: List<String> = emptyList(),
+    val showInHome: Boolean? = null
 )
 
-/** A normalized item returned by getCatalog() or search(). */
+data class AddonExtraProperty(
+    val name: String,
+    val isRequired: Boolean = false,
+    val options: List<String> = emptyList(),
+    val optionsLimit: Int? = null,
+    val defaultValue: String? = null
+)
+
 data class AddonCatalogItem(
     val id: String,
     val type: String,
@@ -36,7 +58,6 @@ data class AddonCatalogItem(
     val rating: String? = null
 )
 
-/** Result for one catalog request. */
 data class AddonCatalogResponse(
     val catalogId: String,
     val items: List<AddonCatalogItem>,
@@ -44,7 +65,6 @@ data class AddonCatalogResponse(
     val nextPage: String? = null
 )
 
-/** A playable source returned by getStreams(). */
 data class AddonStream(
     val url: String,
     val quality: String? = null,
@@ -55,12 +75,8 @@ data class AddonStream(
     val kind: String? = null
 )
 
-/** Normalized stream response; one title may expose multiple sources. */
-data class AddonStreamResponse(
-    val streams: List<AddonStream>
-)
+data class AddonStreamResponse(val streams: List<AddonStream>)
 
-/** Content identity passed to JS providers so they can resolve their own detail/episode references. */
 data class AddonPlaybackContext(
     val title: String,
     val year: String,
@@ -68,3 +84,18 @@ data class AddonPlaybackContext(
     val season: Int? = null,
     val episode: Int? = null
 )
+
+/** True when this manifest declares a resource applicable to the requested content. */
+fun AddonManifest.supportsResource(resourceName: String, type: String, id: String): Boolean {
+    val declarations = resourceDefinitions
+    if (declarations.isEmpty()) {
+        return resourceName in resources &&
+            (types.isEmpty() || type in types) &&
+            (idPrefixes.isEmpty() || idPrefixes.any(id::startsWith))
+    }
+    return declarations.any { resource ->
+        resource.name == resourceName &&
+            (resource.types.isEmpty() || type in resource.types) &&
+            (resource.idPrefixes.isEmpty() || resource.idPrefixes.any(id::startsWith))
+    }
+}
