@@ -98,22 +98,16 @@ private fun SMflixApp(appVersion: String) {
     val appContext = LocalContext.current
     val settingsPrefs = remember(appContext) { appContext.getSharedPreferences("smflix_settings", android.content.Context.MODE_PRIVATE) }
     val systemDensity = androidx.compose.ui.platform.LocalDensity.current
-    val fontScale = when (settingsPrefs.getString("accessibility_font_scale", "1.0×")) {
-        "0.9×" -> 0.9f
-        "1.05×" -> 1.05f
-        "1.1×" -> 1.1f
-        "1.15×" -> 1.15f
-        else -> 1.0f
-    }
-    val reduceMotion = settingsPrefs.getBoolean("reduce_animations", false)
-    val highContrast = settingsPrefs.getString("accessibility_contrast", "Standard") == "High contrast"
+    val fontScale = AppSettingsStore.readFontScale(settingsPrefs)
+    val reduceMotion = AppSettingsStore.readReduceMotion(settingsPrefs)
+    val highContrast = AppSettingsStore.readHighContrast(settingsPrefs)
     var tab by remember { mutableStateOf("Home") }
     var category by remember { mutableStateOf("Cinema") }
     var homeMode by remember { mutableStateOf("Discover") }
     var selected by remember { mutableStateOf<Film?>(null) }
     var activePlayback by remember { mutableStateOf<Film?>(null) }
     var collection by remember { mutableStateOf<String?>(null) }
-    var activeProfile by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("active_profile", "Main Profile") ?: "Main Profile") }
+    var activeProfile by remember(settingsPrefs) { mutableStateOf(AppSettingsStore.readActiveProfile(settingsPrefs)) }
     fun profileKey(base: String) = base + "_" + activeProfile.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
     var query by remember { mutableStateOf("") }
     val recentSearches = remember(settingsPrefs, activeProfile) {
@@ -130,11 +124,11 @@ private fun SMflixApp(appVersion: String) {
         RecentSearchStore.clear(settingsPrefs, activeProfile)
         recentSearches.clear()
     }
-    var dark by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("dark_appearance", true)) }
-    var autoplay by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("hero_autoplay", true)) }
-    var hapticIntensity by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("haptic_intensity", "Strong") ?: "Strong") }
-    var refresh by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("refresh_rate", "Auto") ?: "Auto") }
-    var logo by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getString("logo_theme", "Burgundy") ?: "Burgundy") }
+    var dark by remember(settingsPrefs) { mutableStateOf(AppSettingsStore.readDarkAppearance(settingsPrefs)) }
+    var autoplay by remember(settingsPrefs) { mutableStateOf(AppSettingsStore.readHeroAutoplay(settingsPrefs)) }
+    var hapticIntensity by remember(settingsPrefs) { mutableStateOf(AppSettingsStore.readHapticIntensity(settingsPrefs)) }
+    var refresh by remember(settingsPrefs) { mutableStateOf(AppSettingsStore.readRefreshRate(settingsPrefs)) }
+    var logo by remember(settingsPrefs) { mutableStateOf(AppSettingsStore.readLogoTheme(settingsPrefs)) }
     var hero by remember { mutableIntStateOf(0) }
     val saved = remember(settingsPrefs, activeProfile) {
         mutableStateListOf<Film>().apply {
@@ -211,7 +205,7 @@ private fun SMflixApp(appVersion: String) {
                             }
                             dest.third != null -> CollectionScreen(dest.third!!, category, fg, { collection = null }) { selected = it }
                             dest.first == "Watchlist" -> WatchlistScreen(fg, saved.toList(), { selected = it }, removeSaved)
-                            dest.first == "Settings" -> SettingsHubScreen(fg, dark, { value -> dark = value; settingsPrefs.edit().putBoolean("dark_appearance", value).apply() }, autoplay, { value -> autoplay = value; settingsPrefs.edit().putBoolean("hero_autoplay", value).apply() }, hapticIntensity, { value -> hapticIntensity = value; settingsPrefs.edit().putString("haptic_intensity", value).apply() }, refresh, { value -> refresh = value; settingsPrefs.edit().putString("refresh_rate", value).apply() }, logo, { value -> logo = value; settingsPrefs.edit().putString("logo_theme", value).apply() }, appVersion, activeProfile, { activeProfile = it; settingsPrefs.edit().putString("active_profile", it).apply() }, { url -> activePlayback = Film("Direct stream", "MOVIE • DIRECT", "", Color(0xFF12C2E9), "User-provided direct media source", externalId = url) })
+                            dest.first == "Settings" -> SettingsHubScreen(fg, dark, { value -> dark = value; AppSettingsStore.writeDarkAppearance(settingsPrefs, value) }, autoplay, { value -> autoplay = value; AppSettingsStore.writeHeroAutoplay(settingsPrefs, value) }, hapticIntensity, { value -> hapticIntensity = value; AppSettingsStore.writeHapticIntensity(settingsPrefs, value) }, refresh, { value -> refresh = value; AppSettingsStore.writeRefreshRate(settingsPrefs, value) }, logo, { value -> logo = value; AppSettingsStore.writeLogoTheme(settingsPrefs, value) }, appVersion, activeProfile, { activeProfile = it; AppSettingsStore.writeActiveProfile(settingsPrefs, it) }, { url -> activePlayback = Film("Direct stream", "MOVIE • DIRECT", "", Color(0xFF12C2E9), "User-provided direct media source", externalId = url) })
                             else -> HomeScreen(fg, category, { category = it }, homeMode, { homeMode = it }, query, { query = it }, hero, { hero = it },
                                 { selected = it }, { collection = it }, toggleSaved, saved.toList(), recentSearches.toList(), recordSearch, clearRecentSearches, watched.toSet(), hideWatched)
                         }
