@@ -2,6 +2,7 @@ package com.smflix.android
 
 import com.smflix.android.core.network.HttpJsonClient
 import com.smflix.android.core.network.KitsuApiClient
+import com.smflix.android.data.repository.toFilm
 
 import com.smflix.android.core.storage.ApiCredentialVault
 
