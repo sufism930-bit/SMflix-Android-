@@ -421,25 +421,26 @@ object ExtensionEngine {
     }
 
     fun catalog(providerId:String,type:String,id:String?=null,extra:Map<String,String> = emptyMap()):List<CatalogItem>{
-        val p=activeManifest(providerId,Category.CATALOGS)
+        val p=activeManifest(providerId,Category.CATALOGS,"catalog",type,id)
         check(!isStaticManifestUrl(p.url)) { "Static manifest files do not provide live /catalog endpoints; use the companion isolated JavaScript provider." }
-        val data=requestJson(p,route(p,"catalog",type,id,extra))
+        val filters=validateCatalogExtras(p,id,type,extra)
+        val data=requestJson(p,route(p,"catalog",type,id,filters))
         val arr=data.optJSONArray("metas")?:data.optJSONArray("items")?:JSONArray()
         return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let(::normalizeCatalog)}
     }
     fun meta(providerId:String,type:String,id:String):CatalogItem?{
-        val p=activeManifest(providerId,Category.METADATA)
+        val p=activeManifest(providerId,Category.METADATA,"meta",type,id)
         val data=requestJson(p,route(p,"meta",type,id,emptyMap()))
         return (data.optJSONObject("meta")?:data.optJSONArray("metas")?.optJSONObject(0))?.let(::normalizeCatalog)
     }
     fun streams(providerId:String,type:String,id:String):List<StreamSource>{
-        val p=activeManifest(providerId,Category.STREAMS)
+        val p=activeManifest(providerId,Category.STREAMS,"stream",type,id)
         check(!isStaticManifestUrl(p.url)) { "Static manifest files do not provide live /stream endpoints; use the companion isolated JavaScript provider." }
         val arr=requestJson(p,route(p,"stream",type,id,emptyMap())).optJSONArray("streams")?:JSONArray()
         return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->normalizeStream(obj,p.name)}}
     }
     fun subtitles(providerId:String,type:String,id:String):List<Subtitle>{
-        val p=activeManifest(providerId,Category.SUBTITLES)
+        val p=activeManifest(providerId,Category.SUBTITLES,"subtitles",type,id)
         val arr=requestJson(p,route(p,"subtitles",type,id,emptyMap())).optJSONArray("subtitles")?:JSONArray()
         return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->
             obj.optString("url").takeIf{it.isNotBlank()}?.let{Subtitle(obj.optString("id").ifBlank{null},it,obj.optString("lang").ifBlank{null},obj.optString("label").ifBlank{null})}
@@ -518,10 +519,57 @@ object ExtensionEngine {
         setSafeMode(json.optBoolean("safeMode",true));log("INFO","backup","Configuration restored")
     }
 
-    private fun activeManifest(id:String,category:Category):Provider{
+    private fun activeManifest(id:String,category:Category,resource:String,type:String,contentId:String?=null):Provider{
         check(!safeMode){"Safe Mode is enabled"}
-        return synchronized(lock){providers.firstOrNull{it.id==id&&it.enabled&&it.format==Format.MANIFEST&&category in it.categories}
+        val provider=synchronized(lock){providers.firstOrNull{it.id==id&&it.enabled&&it.format==Format.MANIFEST&&category in it.categories}
             ?:throw IllegalStateException("Provider disabled or unsupported category")}
+        check(manifestSupportsResource(provider,resource,type,contentId)) {
+            "Manifest provider does not declare $resource for type=$type id=" + contentId.orEmpty()
+        }
+        return provider
+    }
+
+    /** Apply Stremio resource-level types/idPrefixes before any endpoint is queried. */
+    private fun manifestSupportsResource(p:Provider,resource:String,type:String,id:String?):Boolean {
+        val manifest=p.manifest ?: return true
+        val globalTypes=manifest.optJSONArray("types")
+        if(globalTypes!=null && globalTypes.length()>0 && (0 until globalTypes.length()).none { globalTypes.optString(it).equals(type,true) }) return false
+        val globalPrefixes=manifest.optJSONArray("idPrefixes")
+        if(globalPrefixes!=null && globalPrefixes.length()>0 && (id==null || (0 until globalPrefixes.length()).none { id.startsWith(globalPrefixes.optString(it)) })) return false
+        val resources=manifest.optJSONArray("resources") ?: return true
+        if(resources.length()==0) return true
+        return (0 until resources.length()).any { index ->
+            val item=resources.opt(index)
+            val name=if(item is JSONObject) item.optString("name") else item?.toString().orEmpty()
+            if(!name.equals(resource,true)) false else if(item !is JSONObject) true else {
+                val types=item.optJSONArray("types")
+                val prefixes=item.optJSONArray("idPrefixes")
+                (types==null || types.length()==0 || (0 until types.length()).any { types.optString(it).equals(type,true) }) &&
+                    (prefixes==null || prefixes.length()==0 || (id!=null && (0 until prefixes.length()).any { id.startsWith(prefixes.optString(it)) }))
+            }
+        }
+    }
+
+    /** Only declared catalog extra properties are forwarded; option lists are enforced. */
+    private fun validateCatalogExtras(p:Provider,catalogId:String?,type:String,extra:Map<String,String>):Map<String,String> {
+        if(extra.isEmpty()) return emptyMap()
+        val catalogs=p.manifest?.optJSONArray("catalogs") ?: return emptyMap()
+        val catalog=(0 until catalogs.length()).mapNotNull { catalogs.optJSONObject(it) }
+            .firstOrNull { it.optString("type").equals(type,true) && (catalogId.isNullOrBlank() || it.optString("id")==catalogId) }
+            ?: throw IllegalArgumentException("Catalog is not declared by manifest")
+        val properties=catalog.optJSONArray("extra") ?: JSONArray()
+        val accepted=linkedMapOf<String,String>()
+        for((key,value) in extra) {
+            val property=(0 until properties.length()).mapNotNull { properties.optJSONObject(it) }
+                .firstOrNull { it.optString("name")==key }
+                ?: throw IllegalArgumentException("Undeclared catalog filter: $key")
+            val options=property.optJSONArray("options")
+            if(options!=null && options.length()>0) require((0 until options.length()).any { options.optString(it)==value }) {
+                "Unsupported value for catalog filter: $key"
+            }
+            accepted[key]=value
+        }
+        return accepted
     }
     private fun route(p:Provider,resource:String,type:String,id:String?,extra:Map<String,String>):String{
         val root=p.url.substringBeforeLast('/').trimEnd('/')
