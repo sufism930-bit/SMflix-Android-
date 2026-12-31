@@ -37,27 +37,36 @@ class QuickJsPendingJobsInstrumentedTest {
     @Test
     fun fetchPreservesLargeUtf8BodiesAndResponseMetadataForGetAndPost() {
         val engine = QuickJs.create()
+        var expectedMethod = "GET"
+        var expectedRequestBody = ""
+        var responseBody = ""
         try {
+            // Match production: install the Java bridge before evaluating the bootstrap.
+            // QuickJS exposes each bridge as a global object, and that name cannot be rebound.
+            engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
+                override fun httpRequest(url: String, requestMethod: String, requestBody: String, headersJson: String): String {
+                    assertEquals(expectedMethod, requestMethod)
+                    if (expectedMethod == "POST") assertEquals(expectedRequestBody, requestBody)
+                    return JSONObject()
+                        .put("status", 200)
+                        .put("headers", JSONObject().put("Content-Type", "application/json; charset=utf-8"))
+                        .put("body", responseBody)
+                        .toString()
+                }
+            })
             engine.evaluate(IsolatedQuickJsAddonService.Companion.COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap-fetch-test.js")
+
             val cases = listOf(
                 "GET" to ("A".repeat(300_000) + "雪🙂" + "B".repeat(20_000)),
                 "POST" to ("C".repeat(500_000) + "é漢字" + "D".repeat(30_000))
             )
             cases.forEach { (method, payload) ->
+                expectedMethod = method
+                expectedRequestBody = if (method == "POST") "request-body" else ""
                 val body = JSONObject().put("data", payload).toString()
+                responseBody = body
                 val expected = JSONObject.quote(body)
-                engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
-                    override fun httpRequest(url: String, requestMethod: String, requestBody: String, headersJson: String): String {
-                        assertEquals(method, requestMethod)
-                        if (method == "POST") assertEquals("request-body", requestBody)
-                        return JSONObject()
-                            .put("status", 200)
-                            .put("headers", JSONObject().put("Content-Type", "application/json; charset=utf-8"))
-                            .put("body", body)
-                            .toString()
-                    }
-                })
-                val requestBodyLiteral = if (method == "POST") "\"request-body\"" else "undefined"
+                val requestBodyLiteral = if (method == "POST") "\\\"request-body\\\"" else "undefined"
                 engine.evaluate(
                     """
                     globalThis.__fetchExpected = $expected;
