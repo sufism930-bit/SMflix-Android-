@@ -51,7 +51,7 @@ object UniversalProviderEngine {
             val safeStatus = statusCode.takeIf { it in 100..599 } ?: 0
             // Accept only a MIME type and optional charset. Never persist arbitrary header text.
             val safeContentType = contentType.trim().take(120).takeIf {
-                Regex("""(?i)^[a-z0-9!#                Regex("(?i)^[a-z0-9!#    /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */^_.+-]+/[a-z0-9!#    /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */^_.+-]+(?:\\\\s*;\\\\s*charset=[a-z0-9._-]+)?$").matches(it)^_.+-]+/[a-z0-9!#                Regex("(?i)^[a-z0-9!#    /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */^_.+-]+/[a-z0-9!#    /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */^_.+-]+(?:\\\\s*;\\\\s*charset=[a-z0-9._-]+)?$").matches(it)^_.+-]+(?:\s*;\s*charset=[a-z0-9._-]+)?$""").matches(it)
+                Regex("""(?i)^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+(?:\s*;\s*charset=[a-z0-9._-]+)?$""").matches(it)
             } ?: "unknown"
             val safeBodyBytes = bodyBytes.coerceAtLeast(0)
             logs.add(0, Diagnostic(
