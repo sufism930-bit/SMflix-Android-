@@ -17,6 +17,12 @@ data class CatalogTitle(
     val rating: Double? = null,
     val originalLanguage: String? = null,
     val providerId: String? = null,
+    /** Original presentation label, retained while legacy screens are migrated. */
+    val typeLabel: String? = null,
+    /** Existing parental-rating label (for example PG-13 or 16+). */
+    val contentRating: String? = null,
+    /** Provider-native identifier used by detail and playback lookups. */
+    val externalId: String? = null,
 )
 
 enum class MediaType {
