@@ -6,11 +6,10 @@ import com.smflix.android.data.datasource.ExploreCollectionDataSource
 import com.smflix.android.data.datasource.RestCatalogueDataSource
 
 import com.smflix.android.data.repository.toFilm
-import com.smflix.android.data.datasource.ProviderConnectionDataSource
+import com.smflix.android.data.datasource.ProviderSettingsDataSource
 import com.smflix.android.data.datasource.HomeCatalogueDataSource
 import com.smflix.android.data.datasource.MultiSourceSearchDataSource
 
-import com.smflix.android.core.storage.ApiCredentialVault
 import com.smflix.android.core.storage.CatalogCacheEntry
 import com.smflix.android.core.storage.CatalogCacheStore
 
@@ -39,35 +38,15 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private data class ApiProvider(
-    val id: String,
-    val name: String,
-    val purpose: String,
-    val needsKey: Boolean,
-    val hint: String
-)
-
-private val apiProviders = listOf(
-    ApiProvider("tvmaze", "TVmaze", "TV shows, episodes and schedules", false, "No key required"),
-    ApiProvider("mdblist", "MDBList", "Movie and show search and catalogue metadata", true, "MDBList API Key"),
-    ApiProvider("omdb", "OMDb", "Movie and series details, IMDb IDs and ratings", true, "OMDb API Key"),
-    ApiProvider("anilist", "AniList", "Anime search, seasons, genres and scores", false, "Public GraphQL API"),
-    ApiProvider("kitsu", "Kitsu", "Anime catalogue and discovery", false, "Public API")
-)
-
-
-
 
 @Composable
 private fun TmdbCredentialCard(fg: Color) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var value by remember { mutableStateOf(
-        ApiCredentialVault.read(context, "tmdb").orEmpty()
-            .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
-            .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
+        ProviderSettingsDataSource.readTmdbCredential(context)
     ) }
-    var status by remember { mutableStateOf(if (value.isBlank()) "Not configured" else if (ApiCredentialVault.isVerified(context, "tmdb")) "Verified • saved on this device" else "Saved • verify once") }
+    var status by remember { mutableStateOf(if (value.isBlank()) "Not configured" else if (ProviderSettingsDataSource.isVerified(context, "tmdb")) "Verified • saved on this device" else "Saved • verify once") }
     var busy by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(13.dp)) {
@@ -94,11 +73,7 @@ private fun TmdbCredentialCard(fg: Color) {
         )
         Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
-                if (value.isBlank()) status = "Enter your TMDB credential first"
-                else try {
-                    ApiCredentialVault.save(context, "tmdb", value.trim())
-                    status = "Saved securely on this device"
-                } catch (_: Exception) { status = "Secure save failed" }
+                status = ProviderSettingsDataSource.saveTmdbCredential(context, value.trim())
             }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
                 Text("Save", fontSize = 10.sp)
             }
@@ -108,14 +83,9 @@ private fun TmdbCredentialCard(fg: Color) {
                     busy = true
                     status = "Verifying…"
                     scope.launch {
-                        val result = ProviderConnectionDataSource.verifyTmdbCredential(value.trim())
+                        val result = ProviderSettingsDataSource.verifyTmdbCredential(context, value.trim())
                         busy = false
                         status = result
-                        if (result.startsWith("Connected")) try {
-                            ApiCredentialVault.save(context, "tmdb", value.trim())
-                            ApiCredentialVault.setVerified(context, "tmdb", true)
-                            status = "Verified • saved on this device"
-                        } catch (_: Exception) { status = "Verified, but secure save failed" }
                     }
                 }
             }, enabled = !busy, modifier = Modifier.weight(1f)) {
@@ -123,9 +93,7 @@ private fun TmdbCredentialCard(fg: Color) {
                 else Text("Verify", fontSize = 10.sp)
             }
             TextButton(onClick = {
-                ApiCredentialVault.clear(context, "tmdb")
-                ApiCredentialVault.clear(context, "tmdb_v3")
-                ApiCredentialVault.clear(context, "tmdb_v4")
+                ProviderSettingsDataSource.removeTmdbCredential(context)
                 value = ""
                 status = "Credential removed"
             }) { Text("Remove", color = Rose, fontSize = 10.sp) }
@@ -141,13 +109,13 @@ fun ApiManagerSection(fg: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Your own API credentials stay on this device. Public sources do not need a key.", color = Muted, fontSize = 10.sp)
         TmdbCredentialCard(fg)
-        apiProviders.forEach { provider ->
-            var credential by remember(provider.id) { mutableStateOf(ApiCredentialVault.read(context, provider.id).orEmpty()) }
-            var enabled by remember(provider.id) { mutableStateOf(ApiCredentialVault.enabled(context, provider.id)) }
+        ProviderSettingsDataSource.providers.forEach { provider ->
+            var credential by remember(provider.id) { mutableStateOf(ProviderSettingsDataSource.readCredential(context, provider.id)) }
+            var enabled by remember(provider.id) { mutableStateOf(ProviderSettingsDataSource.isEnabled(context, provider.id)) }
             var status by remember(provider.id) {
                 mutableStateOf(
                     if (provider.needsKey && credential.isBlank()) "Not configured"
-                    else if (provider.needsKey && ApiCredentialVault.isVerified(context, provider.id)) "Verified • saved on this device"
+                    else if (provider.needsKey && ProviderSettingsDataSource.isVerified(context, provider.id)) "Verified • saved on this device"
                     else if (provider.needsKey) "Saved • verify once"
                     else "Public API • ready"
                 )
@@ -162,7 +130,7 @@ fun ApiManagerSection(fg: Color) {
                     }
                     Switch(checked = enabled, onCheckedChange = {
                         enabled = it
-                        ApiCredentialVault.setEnabled(context, provider.id, it)
+                        ProviderSettingsDataSource.setEnabled(context, provider.id, it)
                     })
                 }
                 if (provider.needsKey) {
@@ -190,38 +158,23 @@ fun ApiManagerSection(fg: Color) {
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Button(onClick = {
-                        if (provider.needsKey && credential.isBlank()) status = "Enter the API key first"
-                        else try {
-                            if (provider.needsKey) ApiCredentialVault.save(context, provider.id, credential.trim())
-                            status = if (provider.needsKey) "Saved securely on this device" else "Public source enabled"
-                        } catch (_: Exception) { status = "Secure save failed" }
+                        status = ProviderSettingsDataSource.saveProvider(context, provider.id, provider.needsKey, credential)
                     }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Rose, contentColor = Ink)) {
                         Text("Save", fontSize = 11.sp)
                     }
                     OutlinedButton(onClick = {
-                        if (provider.needsKey && credential.isBlank()) status = "Enter the API key first"
-                        else {
-                            busy = true
-                            status = "Verifying…"
-                            scope.launch {
-                                val result = ProviderConnectionDataSource.verifyProvider(provider.id, credential.trim())
-                                busy = false
-                                status = result
-                                if (provider.needsKey && result.startsWith("Connected")) {
-                                    try {
-                                        ApiCredentialVault.save(context, provider.id, credential.trim())
-                                        ApiCredentialVault.setVerified(context, provider.id, true)
-                                        status = "Verified • saved on this device"
-                                    } catch (_: Exception) { status = "Verified, but secure save failed" }
-                                }
-                            }
+                        busy = true
+                        status = "Verifying…"
+                        scope.launch {
+                            status = ProviderSettingsDataSource.verifyProvider(context, provider.id, credential, provider.needsKey)
+                            busy = false
                         }
                     }, enabled = !busy, modifier = Modifier.weight(1f)) {
                         if (busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         else Text("Verify", fontSize = 11.sp)
                     }
                     TextButton(onClick = {
-                        ApiCredentialVault.clear(context, provider.id)
+                        ProviderSettingsDataSource.removeProvider(context, provider.id)
                         credential = ""
                         status = "Credential removed"
                     }) { Text("Remove", color = Rose, fontSize = 10.sp) }
