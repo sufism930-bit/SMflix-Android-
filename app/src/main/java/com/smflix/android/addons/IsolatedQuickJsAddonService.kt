@@ -379,7 +379,9 @@ class IsolatedQuickJsAddonService : Service() {
                         item.watchUrl || item.watch_url || item.id || item.slug || item.episodeId || item.episode_id || item;
                     }
                     function episodeList(detail) {
-                      var list = asList(detail && (detail.episodes || detail.items || detail.results || detail.data));
+                      var list = Array.isArray(detail) ? detail :
+                        asList(detail && (detail.episodes || detail.items || detail.results || detail.data ||
+                          (detail.data && (detail.data.episodes || detail.data.items || detail.data.results))));
                       if (list.length === 1 && list[0] && typeof list[0] === "object" && Array.isArray(list[0].seasons)) {
                         list = [];
                         list[0].seasons.forEach(function (season) {
@@ -414,8 +416,22 @@ class IsolatedQuickJsAddonService : Service() {
                     var resolved = detail;
                     var isSeries = String(metadata.type || args[1] || "").toLowerCase() === "series";
                     if (isSeries && episodesFn) {
-                      var episodeResult = await episodesFn.fn.apply(episodesFn.owner, [detail, metadata.season, metadata.episode]);
-                      var episodes = episodeList(episodeResult);
+                      var episodeResult;
+                      var episodes = [];
+                      try {
+                        episodeResult = await episodesFn.fn.apply(episodesFn.owner, [referenceOf(detail), metadata.season, metadata.episode]);
+                        episodes = episodeList(episodeResult);
+                      } catch (episodeError) {
+                        episodeResult = null;
+                      }
+                      if (!episodes.length) {
+                        try {
+                          episodeResult = await episodesFn.fn.apply(episodesFn.owner, [detail, metadata.season, metadata.episode]);
+                          episodes = episodeList(episodeResult);
+                        } catch (_) {
+                          if (episodeResult == null) episodeResult = [];
+                        }
+                      }
                       if (episodes.length) {
                         var wantedSeason = metadata.season == null ? null : Number(metadata.season);
                         var wantedEpisode = metadata.episode == null ? null : Number(metadata.episode);
