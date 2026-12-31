@@ -553,10 +553,14 @@ object ExtensionEngine {
     /** Only declared catalog extra properties are forwarded; option lists are enforced. */
     private fun validateCatalogExtras(p:Provider,catalogId:String?,type:String,extra:Map<String,String>):Map<String,String> {
         if(extra.isEmpty()) return emptyMap()
-        val catalogs=p.manifest?.optJSONArray("catalogs") ?: return emptyMap()
-        val catalog=(0 until catalogs.length()).mapNotNull { catalogs.optJSONObject(it) }
-            .firstOrNull { it.optString("type").equals(type,true) && (catalogId.isNullOrBlank() || it.optString("id")==catalogId) }
-            ?: throw IllegalArgumentException("Catalog is not declared by manifest")
+        val catalogs=p.manifest?.optJSONArray("catalogs")
+            ?: throw IllegalArgumentException("Manifest does not declare catalog extra filters")
+        val candidates=(0 until catalogs.length()).mapNotNull { catalogs.optJSONObject(it) }
+            .filter { it.optString("type").equals(type,true) && (catalogId.isNullOrBlank() || it.optString("id")==catalogId) }
+        val catalog=candidates.firstOrNull { candidate ->
+            val properties=candidate.optJSONArray("extra") ?: JSONArray()
+            extra.keys.all { key -> (0 until properties.length()).any { properties.optJSONObject(it)?.optString("name")==key } }
+        } ?: throw IllegalArgumentException("Catalog does not declare the requested filters")
         val properties=catalog.optJSONArray("extra") ?: JSONArray()
         val accepted=linkedMapOf<String,String>()
         for((key,value) in extra) {
