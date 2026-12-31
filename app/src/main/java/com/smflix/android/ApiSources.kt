@@ -1,5 +1,8 @@
 package com.smflix.android
 
+import com.smflix.android.core.network.HttpJsonClient
+import com.smflix.android.core.network.KitsuApiClient
+
 import com.smflix.android.core.storage.ApiCredentialVault
 
 import android.content.Context
@@ -30,8 +33,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 
 private data class ApiProvider(
@@ -51,75 +52,33 @@ private val apiProviders = listOf(
 )
 
 
-private fun requestApi(url: String, method: String = "GET", headers: Map<String, String> = emptyMap(), body: String? = null): String {
-    val connection = (URL(url).openConnection() as HttpURLConnection)
-    try {
-        connection.requestMethod = method
-        connection.connectTimeout = 12000
-        connection.readTimeout = 15000
-        connection.setRequestProperty("Accept", "application/json")
-        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
-        if (body != null) {
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        }
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) throw IllegalStateException("HTTP $code")
-        return response
-    } finally { connection.disconnect() }
-}
-
-private fun requestKitsu(path: String): String {
-    val headers = mapOf(
-        "Accept" to "application/vnd.api+json",
-        "Content-Type" to "application/vnd.api+json",
-        "User-Agent" to "SMflix-Android"
-    )
-    var lastError: Exception? = null
-    // Kitsu's current client uses kitsu.app; retain kitsu.io as a compatible fallback.
-    for (base in listOf("https://kitsu.app/api/edge", "https://kitsu.io/api/edge")) {
-        try {
-            val response = requestApi("$base/$path", headers = headers)
-            val document = JSONObject(response)
-            if (!document.has("data")) throw IllegalStateException("Unexpected JSON:API response")
-            return response
-        } catch (e: Exception) {
-            lastError = e
-        }
-    }
-    throw IllegalStateException("Kitsu endpoints unavailable: ${lastError?.message ?: "unknown error"}")
-}
-
 private suspend fun verifyProvider(context: Context, provider: ApiProvider, credential: String): String =
     withContext(Dispatchers.IO) {
         try {
             when (provider.id) {
                 "tvmaze" -> {
-                    requestApi("https://api.tvmaze.com/search/shows?q=office")
+                    HttpJsonClient.request("https://api.tvmaze.com/search/shows?q=office")
                     "Connected • TVmaze public API available"
                 }
                 "mdblist" -> {
                     val q = URLEncoder.encode("Batman", "UTF-8")
-                    val json = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(credential, "UTF-8")}&query=$q&limit=1"))
+                    val json = JSONObject(HttpJsonClient.request("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(credential, "UTF-8")}&query=$q&limit=1"))
                     if (json.has("search")) "Connected • MDBList API key verified"
                     else "MDBList responded, but search format was unexpected"
                 }
                 "omdb" -> {
                     val q = URLEncoder.encode("Batman", "UTF-8")
-                    val json = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(credential, "UTF-8")}&s=$q"))
+                    val json = JSONObject(HttpJsonClient.request("https://www.omdbapi.com/?apikey=${URLEncoder.encode(credential, "UTF-8")}&s=$q"))
                     if (json.optString("Response") == "True") "Connected • OMDb key verified"
                     else "OMDb replied: ${json.optString("Error", "check API key")}"
                 }
                 "anilist" -> {
                     val payload = """{"query":"query { Media(id:1, type:ANIME) { id title { romaji } } }"}"""
-                    requestApi("https://graphql.anilist.co", "POST", body = payload)
+                    HttpJsonClient.request("https://graphql.anilist.co", "POST", body = payload)
                     "Connected • AniList GraphQL available"
                 }
                 "kitsu" -> {
-                    val document = JSONObject(requestKitsu("anime?page%5Blimit%5D=1"))
+                    val document = JSONObject(KitsuApiClient.request("anime?page%5Blimit%5D=1"))
                     if (document.optJSONArray("data") != null) "Connected • Kitsu public API available"
                     else "Kitsu replied, but its JSON:API response was unexpected"
                 }
@@ -139,11 +98,11 @@ private suspend fun verifyProvider(context: Context, provider: ApiProvider, cred
 private suspend fun verifyTmdbCredential(credential: String): String = withContext(Dispatchers.IO) {
     val encoded = URLEncoder.encode(credential, "UTF-8")
     try {
-        requestApi("https://api.themoviedb.org/3/configuration", headers = mapOf("Authorization" to "Bearer $credential"))
+        HttpJsonClient.request("https://api.themoviedb.org/3/configuration", headers = mapOf("Authorization" to "Bearer $credential"))
         "Connected • TMDB credential verified (v4)"
     } catch (_: Exception) {
         try {
-            requestApi("https://api.themoviedb.org/3/configuration?api_key=$encoded")
+            HttpJsonClient.request("https://api.themoviedb.org/3/configuration?api_key=$encoded")
             "Connected • TMDB credential verified (v3)"
         } catch (e: Exception) {
             when {
@@ -346,8 +305,8 @@ suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = w
                 val kind = if (film.type.startsWith("SERIES", true)) "tv" else "movie"
                 suspend fun get(path: String): JSONObject {
                     val url = "https://api.themoviedb.org/3/" + path
-                    val raw = try { requestApi(url, headers = mapOf("Authorization" to "Bearer " + token)) }
-                    catch (_: Exception) { requestApi(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
+                    val raw = try { HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer " + token)) }
+                    catch (_: Exception) { HttpJsonClient.request(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
                     return JSONObject(raw)
                 }
                 val credits = get(kind + "/" + film.externalId + "/credits")
@@ -414,7 +373,7 @@ suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = w
             "TVMAZE" -> {
                 if (film.externalId.toLongOrNull() == null) return@withContext FilmDetailData()
                 val id = film.externalId
-                val castRoot = org.json.JSONArray(requestApi("https://api.tvmaze.com/shows/" + id + "/cast"))
+                val castRoot = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/shows/" + id + "/cast"))
                 val cast = buildList {
                     for (i in 0 until minOf(castRoot.length(), 12)) {
                         val item = castRoot.optJSONObject(i) ?: continue
@@ -423,7 +382,7 @@ suspend fun loadFilmDetailData(context: Context, film: Film): FilmDetailData = w
                         if (person.isNotBlank()) add(DetailPerson(person, character.ifBlank { "Cast" }))
                     }
                 }
-                val episodeRoot = org.json.JSONArray(requestApi("https://api.tvmaze.com/shows/" + id + "/episodes"))
+                val episodeRoot = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/shows/" + id + "/episodes"))
                 val episodes = buildList {
                     for (i in 0 until minOf(episodeRoot.length(), 100)) {
                         val item = episodeRoot.optJSONObject(i) ?: continue
@@ -483,7 +442,7 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
         try {
             val payload = JSONObject().put("query",
                 "query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }").toString()
-            val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
+            val root = JSONObject(HttpJsonClient.request("https://graphql.anilist.co", "POST", body = payload))
             val media = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
             buildList {
                 for (i in 0 until media.length()) {
@@ -515,8 +474,8 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = 
             val jobs = endpoints.map { (kind, endpoint) ->
                 async(Dispatchers.IO) {
                     try {
-                        val raw = try { requestApi(endpoint, headers = auth) }
-                            catch (_: Exception) { requestApi("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
+                        val raw = try { HttpJsonClient.request(endpoint, headers = auth) }
+                            catch (_: Exception) { HttpJsonClient.request("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
                         val items = JSONObject(raw).optJSONArray("results") ?: org.json.JSONArray()
                         buildList {
                             for (i in 0 until minOf(items.length(), 24)) {
@@ -624,8 +583,8 @@ suspend fun resolveFilmPoster(context: Context, film: Film): String? {
                     val media = if (film.type.startsWith("SERIES")) "tv" else "movie"
                     val endpoint = if (film.type.startsWith("ANIME")) "multi" else media
                     val url = "https://api.themoviedb.org/3/search/$endpoint?query=$query&include_adult=false&page=1"
-                    val response = try { requestApi(url, headers = mapOf("Authorization" to "Bearer $tmdbToken")) }
-                        catch (_: Exception) { requestApi(url + "&api_key=" + URLEncoder.encode(tmdbToken, "UTF-8")) }
+                    val response = try { HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer $tmdbToken")) }
+                        catch (_: Exception) { HttpJsonClient.request(url + "&api_key=" + URLEncoder.encode(tmdbToken, "UTF-8")) }
                     val results = JSONObject(response).optJSONArray("results") ?: org.json.JSONArray()
                     for (i in 0 until results.length()) {
                         val item = results.optJSONObject(i) ?: continue
@@ -650,7 +609,7 @@ suspend fun resolveFilmPoster(context: Context, film: Film): String? {
                     val keyValue = ApiCredentialVault.read(context, "omdb").orEmpty()
                     if (keyValue.isNotBlank()) {
                         val query = URLEncoder.encode(title, "UTF-8")
-                        val results = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&s=$query"))
+                        val results = JSONObject(HttpJsonClient.request("https://www.omdbapi.com/?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&s=$query"))
                             .optJSONArray("Search") ?: org.json.JSONArray()
                         for (i in 0 until minOf(results.length(), 10)) {
                             val item = results.optJSONObject(i) ?: continue
@@ -668,7 +627,7 @@ suspend fun resolveFilmPoster(context: Context, film: Film): String? {
                     val keyValue = ApiCredentialVault.read(context, "mdblist").orEmpty()
                     if (keyValue.isNotBlank()) {
                         val query = URLEncoder.encode(title, "UTF-8")
-                        val results = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&query=$query&limit=10"))
+                        val results = JSONObject(HttpJsonClient.request("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&query=$query&limit=10"))
                             .optJSONArray("search") ?: org.json.JSONArray()
                         for (i in 0 until minOf(results.length(), 10)) {
                             val item = results.optJSONObject(i) ?: continue
@@ -684,7 +643,7 @@ suspend fun resolveFilmPoster(context: Context, film: Film): String? {
             if (resolved == null && film.type.startsWith("SERIES")) {
                 try {
                     val query = URLEncoder.encode(title, "UTF-8")
-                    val results = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$query"))
+                    val results = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/search/shows?q=$query"))
                     for (i in 0 until minOf(results.length(), 10)) {
                         val show = results.optJSONObject(i)?.optJSONObject("show") ?: continue
                         if (show.optString("name").lowercase().replace(Regex("[^a-z0-9]"), "") == normalized) {
@@ -703,7 +662,7 @@ suspend fun resolveFilmPoster(context: Context, film: Film): String? {
                     val safeTitle = title.replace("\\", "\\\\").replace("\"", "\\\"")
                     val payload = JSONObject().put("query",
                         "query { Media(search:\"$safeTitle\", type:ANIME) { title { romaji english } coverImage { extraLarge large } } }").toString()
-                    val results = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
+                    val results = JSONObject(HttpJsonClient.request("https://graphql.anilist.co", "POST", body = payload))
                         .optJSONObject("data")?.optJSONObject("Media")
                     val names = results?.optJSONObject("title")
                     val match = listOf(names?.optString("english"), names?.optString("romaji"))
@@ -750,7 +709,7 @@ suspend fun loadExploreCollection(context: Context, name: String, category: Stri
             else if (genreIds.containsKey(name))
                 "query { Page(page:1, perPage:30) { media(type:ANIME, sort:POPULARITY_DESC, isAdult:false, genre: \"$name\") { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
             else "query { Page(page:1, perPage:30) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
-            val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = JSONObject().put("query", query).toString()))
+            val root = JSONObject(HttpJsonClient.request("https://graphql.anilist.co", "POST", body = JSONObject().put("query", query).toString()))
             val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
@@ -771,8 +730,8 @@ suspend fun loadExploreCollection(context: Context, name: String, category: Stri
     } else if (token.isNotBlank() && ApiCredentialVault.enabled(context, "tmdb")) {
         suspend fun tmdb(path: String): org.json.JSONArray {
             val url = "https://api.themoviedb.org/3/$path"
-            val raw = try { requestApi(url, headers = mapOf("Authorization" to "Bearer $token")) }
-                catch (_: Exception) { requestApi(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
+            val raw = try { HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer $token")) }
+                catch (_: Exception) { HttpJsonClient.request(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
             return JSONObject(raw).optJSONArray("results") ?: org.json.JSONArray()
         }
         try {
@@ -840,8 +799,8 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
         .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
     if (tmdbCredential.isNotBlank()) try {
         val url = "https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false&page=1"
-        val response = try { requestApi(url, headers = mapOf("Authorization" to "Bearer $tmdbCredential")) }
-            catch (_: Exception) { requestApi(url + "&api_key=" + URLEncoder.encode(tmdbCredential, "UTF-8")) }
+        val response = try { HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer $tmdbCredential")) }
+            catch (_: Exception) { HttpJsonClient.request(url + "&api_key=" + URLEncoder.encode(tmdbCredential, "UTF-8")) }
         val arr = JSONObject(response).optJSONArray("results") ?: org.json.JSONArray()
         for (i in 0 until minOf(arr.length(), 20)) {
             val item = arr.optJSONObject(i) ?: continue
@@ -857,7 +816,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
         try {
             when (provider.id) {
                 "tvmaze" -> {
-                    val arr = org.json.JSONArray(requestApi("https://api.tvmaze.com/search/shows?q=$q"))
+                    val arr = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/search/shows?q=$q"))
                     for (i in 0 until minOf(arr.length(), 20)) {
                         val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
                         add(show.optString("name"), "SERIES • TVMAZE", show.optString("premiered"),
@@ -867,7 +826,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                 "mdblist" -> {
                     val key = ApiCredentialVault.read(context, "mdblist").orEmpty()
                     if (key.isNotBlank()) {
-                        val root = JSONObject(requestApi("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=20"))
+                        val root = JSONObject(HttpJsonClient.request("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=20"))
                         val arr = root.optJSONArray("search") ?: org.json.JSONArray()
                         for (i in 0 until minOf(arr.length(), 20)) {
                             val item = arr.optJSONObject(i) ?: continue
@@ -881,7 +840,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                 "omdb" -> {
                     val key = ApiCredentialVault.read(context, "omdb").orEmpty()
                     if (key.isNotBlank()) {
-                        val root = JSONObject(requestApi("https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}&s=$q"))
+                        val root = JSONObject(HttpJsonClient.request("https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}&s=$q"))
                         val arr = root.optJSONArray("Search") ?: org.json.JSONArray()
                         for (i in 0 until minOf(arr.length(), 10)) {
                             val item = arr.optJSONObject(i) ?: continue
@@ -895,7 +854,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                     val safeQuery = query.replace("\\", "\\\\").replace("\"", "\\\"")
                     val gql = "query { Page(page:1, perPage:20) { media(search:\"$safeQuery\", type:ANIME) { id countryOfOrigin title { romaji english } startDate { year } description(asHtml:false) genres coverImage { extraLarge large } } } }"
                     val payload = JSONObject().put("query", gql).toString()
-                    val root = JSONObject(requestApi("https://graphql.anilist.co", "POST", body = payload))
+                    val root = JSONObject(HttpJsonClient.request("https://graphql.anilist.co", "POST", body = payload))
                     val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
                     for (i in 0 until arr.length()) {
                         val item = arr.optJSONObject(i) ?: continue
@@ -910,7 +869,7 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
                     }
                 }
                 "kitsu" -> {
-                    val root = JSONObject(requestKitsu("anime?filter%5Btext%5D=$q&page%5Blimit%5D=20"))
+                    val root = JSONObject(KitsuApiClient.request("anime?filter%5Btext%5D=$q&page%5Blimit%5D=20"))
                     val arr = root.optJSONArray("data") ?: org.json.JSONArray()
                     for (i in 0 until arr.length()) {
                         val item = arr.optJSONObject(i) ?: continue
@@ -1031,9 +990,9 @@ internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film)
     runCatching {
         val endpoint = "https://api.themoviedb.org/3/" + kind + "/" + fallback + "/external_ids"
         val json = try {
-            JSONObject(requestApi(endpoint, headers = mapOf("Authorization" to "Bearer " + token)))
+            JSONObject(HttpJsonClient.request(endpoint, headers = mapOf("Authorization" to "Bearer " + token)))
         } catch (_: Exception) {
-            JSONObject(requestApi(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8")))
+            JSONObject(HttpJsonClient.request(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8")))
         }
         json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback
     }.getOrDefault(fallback)
