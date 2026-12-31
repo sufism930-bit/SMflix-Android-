@@ -3,11 +3,11 @@ package com.smflix.android.data.datasource
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import com.smflix.android.core.storage.ApiCredentialVault
-import com.smflix.android.DetailEpisode
-import com.smflix.android.DetailPerson
-import com.smflix.android.DetailTrailer
+import com.smflix.android.data.model.DetailEpisode
+import com.smflix.android.data.model.DetailPerson
+import com.smflix.android.data.model.DetailTrailer
 import com.smflix.android.Film
-import com.smflix.android.FilmDetailData
+import com.smflix.android.data.model.FilmDetailData
 import com.smflix.android.core.network.HttpJsonClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
