@@ -66,7 +66,7 @@ class QuickJsPendingJobsInstrumentedTest {
                 val body = JSONObject().put("data", payload).toString()
                 responseBody = body
                 val expected = JSONObject.quote(body)
-                val requestBodyLiteral = if (method == "POST") "\\\"request-body\\\"" else "undefined"
+                val requestBodyLiteral = if (method == "POST") "\"request-body\"" else "undefined"
                 engine.evaluate(
                     """
                     globalThis.__fetchExpected = $expected;
