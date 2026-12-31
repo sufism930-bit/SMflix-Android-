@@ -433,9 +433,12 @@ class IsolatedQuickJsAddonService : Service() {
                       }
                       if (typeof item !== "object" || (depth || 0) > 2) return null;
                       var referenceKeys = [
-                        "id", "url", "link", "episodeId", "episode_id", "streamId",
-                        "stream_id", "slug", "href", "episodeUrl", "episode_url",
-                        "watchUrl", "watch_url"
+                        "id", "_id", "url", "link", "href", "slug",
+                        "episodeId", "episode_id", "streamId", "stream_id",
+                        "movieId", "movie_id", "contentId", "content_id",
+                        "mediaId", "media_id", "videoId", "video_id",
+                        "sourceId", "source_id", "watchUrl", "watch_url",
+                        "episodeUrl", "episode_url", "tmdb_id", "imdb_id"
                       ];
                       for (var r = 0; r < referenceKeys.length; r++) {
                         var candidate = item[referenceKeys[r]];
@@ -480,13 +483,23 @@ class IsolatedQuickJsAddonService : Service() {
                     }
                     // Add-on contract: search(query, page). Page defaults to 1.
                     // Content type is optional third-argument context, never the page argument.
-                    var matches = await searchFn.fn.apply(searchFn.owner, [
-                      metadata.title,
-                      1,
-                      metadata.type || args[1] || "movie"
-                    ]);
+                    var matches;
+                    try {
+                      matches = await searchFn.fn.apply(searchFn.owner, [
+                        metadata.title,
+                        1,
+                        metadata.type || args[1] || "movie"
+                      ]);
+                    } catch (searchError) {
+                      var searchMessage = String(searchError && searchError.message ? searchError.message : searchError).slice(0, 600);
+                      throw new Error("Provider search() threw before returning; searchOutcome=THREW; error=" + searchMessage);
+                    }
                     var rawSearchShape = searchShape(matches);
                     var entries = asList(matches).filter(function (entry) { return entry != null; });
+                    // The resolver does not discard non-empty results by title/year; it ranks them.
+                    // Keep compact counts so an empty provider response is distinguishable from resolver selection.
+                    var searchDiagnostic = "searchOutcome=RETURNED rawCount=" + rawSearchShape.count +
+                      " usableCount=" + entries.length + " resultType=" + rawSearchShape.type;
                     if (!entries.length) {
                       // Preserve provider compatibility: if search has no usable hits, try its resolver with the original lookup ID.
                       try {
@@ -494,36 +507,41 @@ class IsolatedQuickJsAddonService : Service() {
                         if (directFallback != null) return directFallback;
                       } catch (fallbackError) {
                         var fallbackMessage = String(fallbackError && fallbackError.message ? fallbackError.message : fallbackError);
-                        throw new Error("Provider search returned no results for title=" + metadata.title +
+                        throw new Error("Provider search returned no results; " + searchDiagnostic +
                           "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback failed: " + fallbackMessage);
                       }
-                      throw new Error("Provider search returned no results for title=" + metadata.title +
+                      throw new Error("Provider search returned no results; " + searchDiagnostic +
                         "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback returned empty");
                     }
                     entries.sort(function (a, b) { return resultScore(b) - resultScore(a); });
                     var selected = entries[0];
                     var selectedScore = resultScore(selected);
+                    searchDiagnostic += " selectedScore=" + selectedScore;
                     if (selectedScore < 10) {
                       try {
                         var lowConfidenceFallback = await videoFn.fn.apply(videoFn.owner, [args[0], metadata.type || args[1], metadata]);
                         if (lowConfidenceFallback != null) return lowConfidenceFallback;
                       } catch (fallbackError) {
                         var lowFallbackMessage = String(fallbackError && fallbackError.message ? fallbackError.message : fallbackError);
-                        throw new Error("Provider search found no reliable title match for " + metadata.title +
+                        throw new Error("Provider search found no reliable title match; " + searchDiagnostic +
                           "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback failed: " + lowFallbackMessage);
                       }
-                      throw new Error("Provider search found no reliable title match for " + metadata.title +
+                      throw new Error("Provider search found no reliable title match; " + searchDiagnostic +
                         "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback returned empty");
                     }
                     var detail = selected;
                     if (detailFn) {
-                      try { detail = await detailFn.fn.apply(detailFn.owner, [selected]); }
-                      catch (detailError) {
-                        try { detail = await detailFn.fn.apply(detailFn.owner, [referenceOf(selected)]); }
-                        catch (_) { detail = selected; }
-                      }
-                      if (detail == null) {
-                        try { detail = await detailFn.fn.apply(detailFn.owner, [referenceOf(selected)]); }
+                      var selectedRef = referenceOf(selected);
+                      // Many providers declare getDetail(id); prefer the primitive reference,
+                      // then retain object-form compatibility for providers that expect the full item.
+                      if (selectedRef != null) {
+                        try { detail = await detailFn.fn.apply(detailFn.owner, [selectedRef]); }
+                        catch (detailIdError) {
+                          try { detail = await detailFn.fn.apply(detailFn.owner, [selected]); }
+                          catch (_) { detail = selected; }
+                        }
+                      } else {
+                        try { detail = await detailFn.fn.apply(detailFn.owner, [selected]); }
                         catch (_) { detail = selected; }
                       }
                       if (detail == null) detail = selected;
