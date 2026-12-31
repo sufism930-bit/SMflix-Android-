@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.data.datasource.FilmDetailDataSource
+
 import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -1044,7 +1046,7 @@ private fun DetailScreen(film: Film, fg: Color, isSaved: Boolean, isWatched: Boo
     var selectedSeason by remember(film.source, film.externalId) { mutableStateOf(-1) }
     LaunchedEffect(film.source, film.externalId) {
         detailLoading = true
-        detailData = loadFilmDetailData(context, film)
+        detailData = FilmDetailDataSource.load(context, film)
         detailLoading = false
     }
     val metaItems = listOfNotNull(
