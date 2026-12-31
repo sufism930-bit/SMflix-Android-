@@ -7,7 +7,7 @@ mkdir -p "$LOG_DIR"
 wait_for_online_emulator() {
   local deadline=$((SECONDS + 180))
   while (( SECONDS < deadline )); do
-    adb devices -l | tee "$LOG_DIR/adb-devices-current.txt"
+    adb devices -l | tee "$LOG_DIR/adb-devices-current.txt" >&2
     local device
     device="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
     if [[ -n "$device" ]]; then
