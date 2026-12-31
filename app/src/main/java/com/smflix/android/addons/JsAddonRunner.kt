@@ -106,8 +106,8 @@ class JsAddonRunner(
                             val url = requestData.getString(AddonRunnerIpc.KEY_URL).orEmpty()
                             val headers = requestData.getString(AddonRunnerIpc.KEY_HEADERS_JSON).orEmpty()
                             val brokerResponse = when (requestData.getString(AddonRunnerIpc.KEY_METHOD).orEmpty()) {
-                                "POST" -> httpBroker.httpPost(url, requestData.getString(AddonRunnerIpc.KEY_BODY).orEmpty(), headers)
-                                "GET", "" -> httpBroker.httpGet(url, headers)
+                                "POST" -> httpBroker.httpPostResponse(url, requestData.getString(AddonRunnerIpc.KEY_BODY).orEmpty(), headers)
+                                "GET", "" -> httpBroker.httpGetResponse(url, headers)
                                 else -> throw IOException("Unsupported addon HTTP method")
                             }
                             putString(AddonRunnerIpc.KEY_BODY, brokerResponse.body)

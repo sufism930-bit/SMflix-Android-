@@ -20,10 +20,27 @@ internal data class AddonHttpResponse(val statusCode: Int, val headersJson: Stri
 internal class AddonHttpBroker(
     private val client: OkHttpClient = createClient()
 ) {
-    fun httpGet(rawUrl: String, headersJson: String): AddonHttpResponse =
+    // Preserve the original body-only API for existing repository installation callers.
+    fun httpGet(rawUrl: String, headersJson: String): String {
+        val response = httpGetResponse(rawUrl, headersJson)
+        if (response.statusCode !in 200..299) {
+            throw IOException("Addon HTTP request failed with status " + response.statusCode)
+        }
+        return response.body
+    }
+
+    fun httpPost(rawUrl: String, body: String, headersJson: String): String {
+        val response = httpPostResponse(rawUrl, body, headersJson)
+        if (response.statusCode !in 200..299) {
+            throw IOException("Addon HTTP request failed with status " + response.statusCode)
+        }
+        return response.body
+    }
+
+    fun httpGetResponse(rawUrl: String, headersJson: String): AddonHttpResponse =
         executeRequest(rawUrl, "GET", null, headersJson)
 
-    fun httpPost(rawUrl: String, body: String, headersJson: String): AddonHttpResponse =
+    fun httpPostResponse(rawUrl: String, body: String, headersJson: String): AddonHttpResponse =
         executeRequest(rawUrl, "POST", body, headersJson)
 
     private fun executeRequest(
