@@ -46,10 +46,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install QuickJS native build tools
-        run: sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Install pinned Android native build tools
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Build patched QuickJS runtime AAR
         run: bash scripts/build-quickjs-aar.sh
 

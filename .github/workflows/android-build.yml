@@ -28,10 +28,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
       - name: Install pinned Android native build tools
-        run: sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Build patched QuickJS Android runtime
         run: bash scripts/build-quickjs-aar.sh
       - name: Upload patched QuickJS AAR
