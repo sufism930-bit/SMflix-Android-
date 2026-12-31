@@ -10,6 +10,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import app.cash.quickjs.QuickJs
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -121,21 +122,21 @@ class IsolatedQuickJsAddonService : Service() {
             try {
                 engine.set("httpGet", QuickJsHttpBridge::class.java, object : QuickJsHttpBridge {
                     override fun httpGet(url: String, headersJson: String): String {
-                        val response = requestHttpFromHost(client, url, "GET", null, headersJson)
+                        val response = requestHttpFromHost(client, url, "GET", null, headersJson, method)
                         if (response.statusCode !in 200..299) throw IllegalStateException("Addon HTTP request failed with status " + response.statusCode)
                         return response.body
                     }
                 })
                 engine.set("httpPost", QuickJsHttpPostBridge::class.java, object : QuickJsHttpPostBridge {
                     override fun httpPost(url: String, body: String, headersJson: String): String {
-                        val response = requestHttpFromHost(client, url, "POST", body, headersJson)
+                        val response = requestHttpFromHost(client, url, "POST", body, headersJson, method)
                         if (response.statusCode !in 200..299) throw IllegalStateException("Addon HTTP request failed with status " + response.statusCode)
                         return response.body
                     }
                 })
                 engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
                     override fun httpRequest(url: String, method: String, body: String, headersJson: String): String {
-                        val response = requestHttpFromHost(client, url, method, body, headersJson)
+                        val response = requestHttpFromHost(client, url, method, body, headersJson, method)
                         return JSONObject().put("status", response.statusCode)
                             .put("headers", org.json.JSONTokener(response.headersJson).nextValue())
                             .put("body", response.body).toString()
@@ -186,7 +187,8 @@ class IsolatedQuickJsAddonService : Service() {
         url: String,
         method: String,
         body: String?,
-        headersJson: String
+        headersJson: String,
+        addonOperation: String
     ): QuickJsHttpResponse {
         require(url.isNotBlank()) { "Addon HTTP URL is empty" }
         require(headersJson.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_HEADERS_JSON_BYTES) {
@@ -214,7 +216,28 @@ class IsolatedQuickJsAddonService : Service() {
                 throw IllegalStateException("Host HTTP broker timed out")
             }
             pending.error?.let { throw IllegalStateException(it) }
-            return QuickJsHttpResponse(pending.statusCode, pending.headersJson, pending.body ?: "")
+            val responseBody = pending.body ?: ""
+            val contentType = runCatching {
+                val headers = JSONObject(pending.headersJson)
+                val keys = headers.keys()
+                var found = ""
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key.equals("content-type", ignoreCase = true)) {
+                        found = headers.optString(key)
+                        break
+                    }
+                }
+                found
+            }.getOrDefault("")
+            Log.i(
+                HTTP_LOG_TAG,
+                "operation=" + addonOperation + " method=" + method +
+                    " status=" + pending.statusCode + " contentType=" +
+                    (contentType.ifBlank { "unknown" }) + " bodyBytes=" +
+                    responseBody.toByteArray(Charsets.UTF_8).size
+            )
+            return QuickJsHttpResponse(pending.statusCode, pending.headersJson, responseBody)
         } finally {
             pendingHttp.remove(id)
         }
@@ -390,10 +413,33 @@ class IsolatedQuickJsAddonService : Service() {
                       if (metadata.year && candidateYear) score += candidateYear[0] === String(metadata.year) ? 25 : -15;
                       return score;
                     }
-                    function referenceOf(item) {
-                      if (item == null || typeof item !== "object") return item;
-                      return item.url || item.href || item.link || item.episodeUrl || item.episode_url ||
-                        item.watchUrl || item.watch_url || item.id || item.slug || item.episodeId || item.episode_id || item;
+                    function referenceOf(item, depth) {
+                      if (item == null) return null;
+                      if (typeof item === "string" || typeof item === "number") {
+                        var primitive = String(item).trim();
+                        return primitive ? primitive : null;
+                      }
+                      if (typeof item !== "object" || (depth || 0) > 2) return null;
+                      var referenceKeys = [
+                        "id", "url", "link", "episodeId", "episode_id", "streamId",
+                        "stream_id", "slug", "href", "episodeUrl", "episode_url",
+                        "watchUrl", "watch_url"
+                      ];
+                      for (var r = 0; r < referenceKeys.length; r++) {
+                        var candidate = item[referenceKeys[r]];
+                        if (typeof candidate === "string" || typeof candidate === "number") {
+                          var text = String(candidate).trim();
+                          if (text) return text;
+                        }
+                      }
+                      for (var n = 0; n < referenceKeys.length; n++) {
+                        var nested = item[referenceKeys[n]];
+                        if (nested && typeof nested === "object") {
+                          var unwrapped = referenceOf(nested, (depth || 0) + 1);
+                          if (unwrapped != null) return unwrapped;
+                        }
+                      }
+                      return null;
                     }
                     function episodeList(detail) {
                       var list = Array.isArray(detail) ? detail :
@@ -420,19 +466,15 @@ class IsolatedQuickJsAddonService : Service() {
                       }
                       return list;
                     }
-                    var matches = await searchFn.fn.apply(searchFn.owner, [metadata.title]);
+                    // Add-on contract: search(query, page). Page defaults to 1.
+                    // Content type is optional third-argument context, never the page argument.
+                    var matches = await searchFn.fn.apply(searchFn.owner, [
+                      metadata.title,
+                      1,
+                      metadata.type || args[1] || "movie"
+                    ]);
                     var rawSearchShape = searchShape(matches);
                     var entries = asList(matches).filter(function (entry) { return entry != null; });
-                    if (!entries.length) {
-                      matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, metadata.type || args[1]]);
-                      rawSearchShape = searchShape(matches);
-                      entries = asList(matches).filter(function (entry) { return entry != null; });
-                    }
-                    if (!entries.length) {
-                      matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, 1]);
-                      rawSearchShape = searchShape(matches);
-                      entries = asList(matches).filter(function (entry) { return entry != null; });
-                    }
                     if (!entries.length) {
                       // Preserve provider compatibility: if search has no usable hits, try its resolver with the original lookup ID.
                       try {
@@ -487,7 +529,7 @@ class IsolatedQuickJsAddonService : Service() {
                       }
                       if (!episodes.length) {
                         try {
-                          episodeResult = await episodesFn.fn.apply(episodesFn.owner, [referenceOf(detail), metadata.season, metadata.episode]);
+                          episodeResult = await episodesFn.fn.apply(episodesFn.owner, [referenceOf(detail) || detail, metadata.season, metadata.episode]);
                           episodes = episodeList(episodeResult);
                         } catch (_) {
                           if (episodeResult == null) episodeResult = [];
@@ -523,7 +565,9 @@ class IsolatedQuickJsAddonService : Service() {
                       }
                     }
                     var resolvedRef = referenceOf(resolved);
-                    if (resolvedRef == null || resolvedRef === "") resolvedRef = resolved;
+                    if (resolvedRef == null) {
+                      throw new Error("Provider result did not contain a string stream reference (id/url/link/episodeId/streamId/slug)");
+                    }
                     var streams = await videoFn.fn.apply(videoFn.owner, [resolvedRef, metadata.type || args[1], metadata]);
                     return streams;
                     function wantedEpisodeRequired() { return metadata.episode != null; }
