@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.data.datasource.AddonSourceDataSource
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -562,15 +564,10 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
     fun installSource(url: String, enabled: Boolean) {
         scope.launch {
             installing = true
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val found = ExtensionEngine.install(url)
-                    ExtensionEngine.setProvidersEnabledByUrl(url, enabled)
-                    found
-                }
-            }
-            engineProviders = ExtensionEngine.state().providers
-            repositories = ExtensionEngine.state().repositories
+            val result = runCatching { AddonSourceDataSource.install(url, enabled) }
+            val snapshot = AddonSourceDataSource.snapshot()
+            engineProviders = snapshot.providers
+            repositories = snapshot.repositories
             installing = false
             result.onSuccess { providers ->
                 val message = if (providers.any { it.format == ExtensionEngine.Format.MANIFEST })
@@ -583,18 +580,12 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
         }
     }
     LaunchedEffect(Unit) {
-        ExtensionEngine.setSafeMode(safeMode)
-        addons.filter { it.optBoolean("enabled", true) }.forEach { item ->
-            val url = item.optString("url")
-            if (url.isNotBlank()) withContext(Dispatchers.IO) {
-                runCatching {
-                    ExtensionEngine.install(url)
-                    ExtensionEngine.setProvidersEnabledByUrl(url, true)
-                }
-            }
-        }
-        engineProviders = ExtensionEngine.state().providers
-        repositories = ExtensionEngine.state().repositories
+        val snapshot = AddonSourceDataSource.restoreEnabledSources(
+            addons.filter { it.optBoolean("enabled", true) }.map { it.optString("url") },
+            safeMode,
+        )
+        engineProviders = snapshot.providers
+        repositories = snapshot.repositories
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -633,9 +624,10 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                                 IconButton(onClick = {
                                     scope.launch {
                                         installing = true
-                                        val refreshed = withContext(Dispatchers.IO) { runCatching { ExtensionEngine.refreshRepository(url) } }
-                                        engineProviders = ExtensionEngine.state().providers
-                                        repositories = ExtensionEngine.state().repositories
+                                        val refreshed = runCatching { AddonSourceDataSource.refresh(url) }
+                                        val snapshot = AddonSourceDataSource.snapshot()
+                                        engineProviders = snapshot.providers
+                                        repositories = snapshot.repositories
                                         installing = false
                                         Toast.makeText(context, refreshed.fold({ "Repository refreshed • ${it.size} packages" }, { "Refresh failed • ${it.message}" }), Toast.LENGTH_LONG).show()
                                     }
@@ -643,8 +635,9 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                             }
                             Switch(addon.optBoolean("enabled", true), onCheckedChange = { value ->
                                 addons = addons.toMutableList().also { it[index].put("enabled", value) }; saveAddons()
-                                ExtensionEngine.setProvidersEnabledByUrl(url, value)
-                                engineProviders = ExtensionEngine.state().providers
+                                val snapshot = AddonSourceDataSource.setEnabled(url, value)
+                                engineProviders = snapshot.providers
+                                repositories = snapshot.repositories
                             })
                             Row {
                                 IconButton(onClick = {
@@ -652,10 +645,9 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                                 }, enabled = index > 0) { Icon(Icons.Default.ArrowUpward, "Move up", tint = Rose) }
                                 IconButton(onClick = {
                                     addons = addons.toMutableList().also { it.removeAt(index) }; saveAddons()
-                                    if (repositories.any { it.url == url }) ExtensionEngine.removeRepository(url)
-                                    else ExtensionEngine.removeProvidersByUrl(url)
-                                    engineProviders = ExtensionEngine.state().providers
-                                    repositories = ExtensionEngine.state().repositories
+                                    val snapshot = AddonSourceDataSource.remove(url, repositories.any { it.url == url })
+                                    engineProviders = snapshot.providers
+                                    repositories = snapshot.repositories
                                 }) { Icon(Icons.Default.DeleteOutline, "Remove", tint = Muted) }
                             }
                         }
@@ -671,7 +663,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                         Switch(safeMode, onCheckedChange = {
                             safeMode = it
                             prefs.edit().putBoolean("addons_safe_mode", it).apply()
-                            ExtensionEngine.setSafeMode(it)
+                            AddonSourceDataSource.setSafeMode(it)
                         })
                     }
                     val logCount = runCatching { ExtensionEngine.state().logs.size }.getOrDefault(0)
