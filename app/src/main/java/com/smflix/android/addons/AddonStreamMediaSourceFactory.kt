@@ -53,8 +53,10 @@ object AddonStreamMediaSourceFactory {
         validateStreamUri(stream.url)
         val headers = normalizeHeaders(stream.headers)
 
+        val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+            ?: DEFAULT_USER_AGENT
         return DefaultHttpDataSource.Factory()
-            .setUserAgent(DEFAULT_USER_AGENT)
+            .setUserAgent(userAgent)
             .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
             .setReadTimeoutMs(READ_TIMEOUT_MS)
             .setAllowCrossProtocolRedirects(true)
