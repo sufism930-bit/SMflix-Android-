@@ -393,8 +393,12 @@ class IsolatedQuickJsAddonService : Service() {
                       }
                       return list;
                     }
-                    var matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, metadata.type || args[1], 1]);
+                    var matches = await searchFn.fn.apply(searchFn.owner, [metadata.title]);
                     var entries = asList(matches).filter(function (entry) { return entry != null; });
+                    if (!entries.length) {
+                      matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, metadata.type || args[1]]);
+                      entries = asList(matches).filter(function (entry) { return entry != null; });
+                    }
                     if (!entries.length) {
                       matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, 1]);
                       entries = asList(matches).filter(function (entry) { return entry != null; });
@@ -406,9 +410,13 @@ class IsolatedQuickJsAddonService : Service() {
                     if (selectedScore < 10) throw new Error("Provider search found no reliable title match for " + metadata.title);
                     var detail = selected;
                     if (detailFn) {
-                      try { detail = await detailFn.fn.apply(detailFn.owner, [referenceOf(selected), metadata.type || args[1]]); }
+                      try { detail = await detailFn.fn.apply(detailFn.owner, [selected]); }
                       catch (detailError) {
-                        try { detail = await detailFn.fn.apply(detailFn.owner, [selected]); }
+                        try { detail = await detailFn.fn.apply(detailFn.owner, [referenceOf(selected)]); }
+                        catch (_) { detail = selected; }
+                      }
+                      if (detail == null) {
+                        try { detail = await detailFn.fn.apply(detailFn.owner, [referenceOf(selected)]); }
                         catch (_) { detail = selected; }
                       }
                       if (detail == null) detail = selected;
@@ -419,14 +427,14 @@ class IsolatedQuickJsAddonService : Service() {
                       var episodeResult;
                       var episodes = [];
                       try {
-                        episodeResult = await episodesFn.fn.apply(episodesFn.owner, [referenceOf(detail), metadata.season, metadata.episode]);
+                        episodeResult = await episodesFn.fn.apply(episodesFn.owner, [detail, metadata.season, metadata.episode]);
                         episodes = episodeList(episodeResult);
                       } catch (episodeError) {
                         episodeResult = null;
                       }
                       if (!episodes.length) {
                         try {
-                          episodeResult = await episodesFn.fn.apply(episodesFn.owner, [detail, metadata.season, metadata.episode]);
+                          episodeResult = await episodesFn.fn.apply(episodesFn.owner, [referenceOf(detail), metadata.season, metadata.episode]);
                           episodes = episodeList(episodeResult);
                         } catch (_) {
                           if (episodeResult == null) episodeResult = [];
