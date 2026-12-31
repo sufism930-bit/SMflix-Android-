@@ -114,6 +114,40 @@ object ManifestAddonParser {
         )
     }
 
+    fun catalogEndpoint(manifestUrl:String,type:String,catalogId:String,page:Int,extra:Map<String,String> = emptyMap()):String {
+        require(type.isNotBlank() && catalogId.isNotBlank()) { "Catalog type and id are required" }
+        val base=manifestUrl.substringBefore('?').substringBeforeLast('/').trimEnd('/')
+        fun segment(value:String)=URLEncoder.encode(value,"UTF-8").replace("+","%20")
+        val suffix=buildList {
+            if(page>1) add("skip" to ((page-1)*100).toString())
+            extra.forEach { (key,value) -> add(key to value) }
+        }
+        val filters=if(suffix.isEmpty()) "" else "."+suffix.joinToString(".") { segment(it.first)+"="+segment(it.second) }
+        return "$base/catalog/${segment(type)}/${segment(catalogId)}$filters.json"
+    }
+
+    fun parseCatalogItems(json:JSONObject):List<AddonCatalogItem> {
+        val items=json.optJSONArray("metas") ?: json.optJSONArray("items") ?: JSONArray()
+        return (0 until items.length()).mapNotNull { index ->
+            val item=items.optJSONObject(index) ?: return@mapNotNull null
+            val id=item.optString("id").ifBlank { item.optString("imdb_id") }
+            val title=item.optString("name").ifBlank { item.optString("title") }
+            if(id.isBlank() || title.isBlank()) return@mapNotNull null
+            AddonCatalogItem(
+                id=id, type=item.optString("type").ifBlank { "movie" }, title=title,
+                poster=item.optString("poster").ifBlank { item.optString("poster_path") }.ifBlank { null },
+                description=item.optString("description").ifBlank { item.optString("overview") }.ifBlank { null },
+                releaseYear=item.optString("year").take(4).toIntOrNull(),
+                genres=when(val genre=item.opt("genre")) {
+                    is JSONArray -> (0 until genre.length()).map { genre.optString(it) }
+                    is String -> genre.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    else -> emptyList()
+                },
+                rating=item.optString("imdbRating").ifBlank { item.optString("rating") }.ifBlank { null }
+            )
+        }
+    }
+
     fun parseStreams(json: JSONObject): List<ResolvedStream> {
         val streams = json.optJSONArray("streams") ?: return emptyList()
         return buildList {
