@@ -135,8 +135,8 @@ class IsolatedQuickJsAddonService : Service() {
                     }
                 })
                 engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
-                    override fun httpRequest(url: String, method: String, body: String, headersJson: String): String {
-                        val response = requestHttpFromHost(client, url, method, body, headersJson, method)
+                    override fun httpRequest(url: String, requestMethod: String, body: String, headersJson: String): String {
+                        val response = requestHttpFromHost(client, url, requestMethod, body, headersJson, method)
                         return JSONObject().put("status", response.statusCode)
                             .put("headers", org.json.JSONTokener(response.headersJson).nextValue())
                             .put("body", response.body).toString()
