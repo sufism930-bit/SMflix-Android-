@@ -1,5 +1,6 @@
 package com.smflix.android
 
+import com.smflix.android.core.storage.AppSettingsStore
 import com.smflix.android.core.storage.ProfileLibraryStore
 import com.smflix.android.core.storage.RecentSearchStore
 
