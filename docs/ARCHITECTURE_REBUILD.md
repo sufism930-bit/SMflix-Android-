@@ -1,0 +1,72 @@
+# SMflix Android Clean Rebuild
+
+Target branch: `architecture/clean-rebuild`
+
+## Non-negotiable invariants
+
+- Keep the Android application ID `com.myapp.streamingapp` and Kotlin namespace `com.smflix.android`.
+- Keep the existing release signing environment-variable contract and keystore alias unchanged.
+- Do not modify the separate `SMflix-UI-` repository. Its root `UI` file is the visual/interaction reference (blob SHA: `75dc67b6bba5d9c72b6d51e51d1a000a9df15dba`).
+- Keep the existing native Compose screens visually stable during architecture extraction; no WebView substitution.
+- Preserve SharedPreferences keys, profile scoping, watchlist/search history, playback preferences, and any future database data. Migrations must be explicit and reversible where practical.
+- Do not delete or replace the existing implementation until its behavior has a new owner and regression coverage.
+
+## Current baseline (branch snapshot)
+
+- Single Gradle module: `:app`; Kotlin 2.1.20, AGP 8.9.2, Compose BOM 2025.03.00.
+- `MainActivity.kt` is approximately 83 KB and currently combines activity setup, navigation, app state, persistence, catalogue loading, and screen composition.
+- `PlaybackScreen.kt` is approximately 39 KB and owns player UI plus Media3 setup and stream validation.
+- `SettingsHub.kt` is approximately 49 KB.
+- Existing feature/runtime files include API sources, add-on adapters/engine, REST runtime, recommendation engine, stream inspector, and content-rating PIN logic.
+- Existing application ID, namespace, SDK levels, version, and release signing configuration are intentionally unchanged in the first architecture slice.
+
+## Target package boundaries
+
+```text
+com.smflix.android/
+  core/
+    common/       Shared result/error primitives and small pure helpers
+    network/      HTTP clients, policies, and connectivity
+    storage/      Preferences and encrypted secret storage
+    database/     Room database, entities, DAOs, migrations
+    navigation/   Navigation contracts and root host
+  domain/
+    model/        Platform-independent application models
+    repository/   Repository contracts
+    usecase/      Reusable business operations
+  data/
+    datasource/   Local and remote data sources
+    repository/   Repository implementations
+  presentation/
+    home/
+    search/
+    details/
+    watchlist/
+    settings/
+  addons/
+    contracts/
+    runtime/
+    manager/
+  player/
+    engine/
+    controls/
+    subtitles/
+  di/
+```
+
+This remains a package-first structure inside the existing app module initially. Gradle modules will be introduced only when dependency boundaries and build-time benefits are demonstrated.
+
+## Migration sequence
+
+1. **Inventory and contracts** — map every screen, state owner, preference key, network entry point, add-on API, and playback contract. Add pure domain contracts without changing runtime behavior.
+2. **Core storage/network** — wrap current persistence and HTTP behavior behind interfaces; keep old keys and serialized formats readable.
+3. **Domain/data split** — move catalogue/search/watchlist/profile operations behind repositories and focused use cases.
+4. **Presentation extraction** — move one screen at a time to screen-level state holders and unidirectional state flow while preserving Compose layout and interactions.
+5. **Add-ons and player** — isolate provider contracts and playback resolution; retain existing stream validation and playback behavior.
+6. **Hardening** — unit/instrumentation/regression tests, performance checks, accessibility, and signed update build.
+
+Each phase must compile and pass relevant tests before the next phase begins.
+
+## First slice
+
+The first code slice introduces only platform-independent domain contracts and a shared result type. It does not wire them into the existing screens yet. This avoids a risky "big bang" migration and gives subsequent extraction work stable interfaces.
