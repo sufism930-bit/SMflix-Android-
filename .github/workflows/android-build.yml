@@ -101,7 +101,7 @@ jobs:
           emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 -camera-back none
           disable-animations: true
           script: |
-            set -Eeuo pipefail
+            bash -Eeuo pipefail <<'BASH'
             LOG_DIR="$RUNNER_TEMP/android-instrumentation-diagnostics"
             mkdir -p "$LOG_DIR"
 
@@ -176,6 +176,7 @@ jobs:
 
             DEVICE="$(wait_for_online_emulator)"
             echo "All instrumentation tests completed; emulator still online: $DEVICE"
+            BASH
       - name: Capture emulator crash logcat and test runner output
         if: always()
         shell: bash
