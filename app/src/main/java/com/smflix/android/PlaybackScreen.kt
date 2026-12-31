@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.core.storage.PlaybackProgressStore
+
 import com.smflix.android.data.datasource.PlaybackStreamDataSource
 
 import android.app.Activity
@@ -288,7 +290,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 if (externalSubtitles.isNotEmpty()) itemBuilder.setSubtitleConfigurations(externalSubtitles)
                 val mediaSource = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory).createMediaSource(itemBuilder.build())
                 player.setMediaSource(mediaSource)
-                if (resumeEnabled) player.seekTo(appPrefs.getLong("resume_position_" + film.externalId, 0L))
+                if (resumeEnabled) player.seekTo(PlaybackProgressStore.read(appPrefs, film.externalId))
                 player.prepare()
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
@@ -318,9 +320,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             duration = player.duration.takeIf { it > 0 } ?: 0L
             buffered = player.bufferedPosition.coerceAtLeast(0L)
             if (resumeEnabled && position > 0L && player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
-                appPrefs.edit().putLong("resume_position_" + film.externalId, position).apply()
+                PlaybackProgressStore.save(appPrefs, film.externalId, position)
             } else if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
-                appPrefs.edit().remove("resume_position_" + film.externalId).apply()
+                PlaybackProgressStore.clear(appPrefs, film.externalId)
             }
             if (abStart >= 0 && abEnd > abStart && position >= abEnd) player.seekTo(abStart)
             delay(400)
