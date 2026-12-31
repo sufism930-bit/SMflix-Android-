@@ -522,7 +522,7 @@ class IsolatedQuickJsAddonService : Service() {
                   try {
                     var message = String(rejected && rejected.message ? rejected.message : rejected);
                     var stack = rejected && rejected.stack ? String(rejected.stack) : "";
-                    state.error = message + (stack && stack.indexOf(message) < 0 ? "\n" + stack : "");
+                    state.error = message + (stack ? "\n" + stack : "");
                   } catch (_) { state.error = "Addon Promise rejected (stack unavailable)"; }
                   state.done = true;
                 });
