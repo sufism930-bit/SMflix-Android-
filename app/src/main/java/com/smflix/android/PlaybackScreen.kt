@@ -550,7 +550,10 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     inspection.contentType.equals("application/xhtml+xml", true)) {
                     throw IllegalStateException("$playbackDiagnostic • server returned a web page instead of a media stream")
                 }
+                val userAgent = selected.headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+                    ?: com.smflix.android.addons.AddonStreamMediaSourceFactory.DEFAULT_USER_AGENT
                 val httpFactory = DefaultHttpDataSource.Factory()
+                    .setUserAgent(userAgent)
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(selected.headers)
                 // Use the inspected redirect target and match Media3 MIME type to detected format.
