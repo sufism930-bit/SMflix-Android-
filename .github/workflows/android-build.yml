@@ -30,8 +30,11 @@ jobs:
           java-version: '17'
       - name: Install pinned Android native build tools
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager --install 'ndk;27.2.12479018' 'cmake;3.22.1'
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --install 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Build patched QuickJS Android runtime
         run: bash scripts/build-quickjs-aar.sh
       - name: Upload patched QuickJS AAR
