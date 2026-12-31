@@ -158,7 +158,11 @@ internal class AddonHttpBroker(
         if (rawJson.isBlank()) return emptyMap()
         val json = JSONObject(rawJson)
         require(json.length() <= MAX_HEADER_COUNT) { "Too many addon request headers" }
-        val result = LinkedHashMap<String, String>()
+        val result = linkedMapOf(
+            "User-Agent" to DEFAULT_USER_AGENT,
+            "Accept" to DEFAULT_ACCEPT,
+            "Accept-Language" to DEFAULT_ACCEPT_LANGUAGE
+        )
         val namePattern = Regex("^[!#$%&'*+.^_\u0060|~0-9A-Za-z-]{1,128}$")
         val forbidden = setOf(
             "host", "connection", "content-length", "transfer-encoding",
@@ -173,8 +177,11 @@ internal class AddonHttpBroker(
             require(value.length <= MAX_HEADER_VALUE_LENGTH && !value.contains('\r') && !value.contains('\n')) {
                 "Invalid HTTP header value"
             }
+            val existing = result.keys.firstOrNull { it.equals(name, ignoreCase = true) }
+            if (existing != null) result.remove(existing)
             result[name] = value
         }
+        require(result.size <= MAX_HEADER_COUNT) { "Too many addon request headers including defaults" }
         return result
     }
 
@@ -235,6 +242,9 @@ internal class AddonHttpBroker(
         private const val MAX_REDIRECTS = 3
         private const val MAX_HEADER_COUNT = 32
         private const val MAX_HEADER_VALUE_LENGTH = 4_096
+        private const val DEFAULT_USER_AGENT = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        private const val DEFAULT_ACCEPT = "application/json, text/plain, */*"
+        private const val DEFAULT_ACCEPT_LANGUAGE = "en-US,en;q=0.9"
         private val IPV4_PATTERN = Regex("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$")
     }
 }
