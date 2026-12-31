@@ -535,7 +535,7 @@ object ExtensionEngine {
         val globalTypes=manifest.optJSONArray("types")
         if(globalTypes!=null && globalTypes.length()>0 && (0 until globalTypes.length()).none { globalTypes.optString(it).equals(type,true) }) return false
         val globalPrefixes=manifest.optJSONArray("idPrefixes")
-        if(globalPrefixes!=null && globalPrefixes.length()>0 && (id==null || (0 until globalPrefixes.length()).none { id.startsWith(globalPrefixes.optString(it)) })) return false
+        if(globalPrefixes!=null && globalPrefixes.length()>0 && !id.isNullOrBlank() && (0 until globalPrefixes.length()).none { id.startsWith(globalPrefixes.optString(it)) }) return false
         val resources=manifest.optJSONArray("resources") ?: return true
         if(resources.length()==0) return true
         return (0 until resources.length()).any { index ->
@@ -545,7 +545,7 @@ object ExtensionEngine {
                 val types=item.optJSONArray("types")
                 val prefixes=item.optJSONArray("idPrefixes")
                 (types==null || types.length()==0 || (0 until types.length()).any { types.optString(it).equals(type,true) }) &&
-                    (prefixes==null || prefixes.length()==0 || (id!=null && (0 until prefixes.length()).any { id.startsWith(prefixes.optString(it)) }))
+                    (prefixes==null || prefixes.length()==0 || id.isNullOrBlank() || (0 until prefixes.length()).any { id.startsWith(prefixes.optString(it)) })
             }
         }
     }
