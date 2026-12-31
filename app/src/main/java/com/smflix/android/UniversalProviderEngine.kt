@@ -43,6 +43,29 @@ object UniversalProviderEngine {
             while(logs.size>100)logs.removeAt(logs.lastIndex)
         }
     }
+    /** Adds metadata-only addon HTTP diagnostics to the shared, copyable local log buffer. */
+    @Synchronized fun recordAddonHttpDiagnostic(method:String, statusCode:Int, contentType:String, bodyBytes:Int) {
+        try {
+            if(!diagnosticsEnabled) return
+            val safeMethod = method.uppercase().takeIf { it == "GET" || it == "POST" } ?: "UNKNOWN"
+            val safeStatus = statusCode.takeIf { it in 100..599 } ?: 0
+            // Accept only a MIME type and optional charset. Never persist arbitrary header text.
+            val safeContentType = contentType.trim().take(120).takeIf {
+                Regex("(?i)^[a-z0-9!#    /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */^_.+-]+/[a-z0-9!#    /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */^_.+-]+(?:\\\\s*;\\\\s*charset=[a-z0-9._-]+)?$").matches(it)
+            } ?: "unknown"
+            val safeBodyBytes = bodyBytes.coerceAtLeast(0)
+            logs.add(0, Diagnostic(
+                System.currentTimeMillis(),
+                "SMflixAddonHTTP",
+                "INFO",
+                "method=$safeMethod status=$safeStatus contentType=$safeContentType bodyBytes=$safeBodyBytes"
+            ))
+            while(logs.size > 100) logs.removeAt(logs.lastIndex)
+        } catch (_: Throwable) {
+            // Diagnostics must never affect provider execution or playback.
+        }
+    }
+
     /** Adds playback lifecycle diagnostics to the same local panel used by provider sync. */
     /**
      * Best-effort playback diagnostics. All log-list access is serialized by this object's
