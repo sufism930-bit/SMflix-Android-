@@ -841,7 +841,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     url = selected.url,
                     quality = selected.quality,
                     title = selected.title,
-                    headers = selected.headers
+                    headers = selected.headers,
+                    type = selected.type
                 )
                 val addonMediaSource = com.smflix.android.addons.AddonStreamMediaSourceFactory
                     .createMediaSource(context, addonCandidate)
@@ -862,7 +863,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 StreamInspector.inspect(playableUrl, selected.headers, "${selected.type} $playableUrl")
             }
             playbackDiagnostic = StreamInspector.diagnostic(selected.name, inspection)
-            if (inspection.httpStatus !in 200..299 || inspection.isHtml ||
+            if ((inspection.httpStatus !in 200..299 && inspection.httpStatus !in setOf(401, 403, 405, 416)) || inspection.isHtml ||
                 inspection.contentType.equals("text/html", true) ||
                 inspection.contentType.equals("application/xhtml+xml", true)) {
                 throw IllegalStateException(playbackDiagnostic ?: "Selected source is not playable.")
@@ -873,14 +874,17 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 StreamInspector.Format.PROGRESSIVE -> "MP4 / Progressive"
             }
             val finalUrl = validatePlayableStreamUrl(inspection.finalUrl, "source switch redirect")
+            val userAgent = selected.headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+                ?: com.smflix.android.addons.AddonStreamMediaSourceFactory.DEFAULT_USER_AGENT
             val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
                 .setAllowCrossProtocolRedirects(true)
                 .setDefaultRequestProperties(selected.headers)
             val itemBuilder = MediaItem.Builder().setUri(Uri.parse(finalUrl))
-            when (inspection.format) {
-                StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-                StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-                StreamInspector.Format.PROGRESSIVE -> {
+            when {
+                selected.type.equals("HLS", true) || inspection.format == StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                selected.type.equals("DASH", true) || inspection.format == StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                else -> {
                     val path = runCatching { java.net.URL(finalUrl).path.lowercase(Locale.ROOT) }.getOrDefault("")
                     if (inspection.contentType.equals("video/mp4", true) ||
                         inspection.contentType.equals("application/mp4", true) ||
