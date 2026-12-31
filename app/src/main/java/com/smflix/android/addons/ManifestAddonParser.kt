@@ -122,7 +122,7 @@ object ManifestAddonParser {
             if(page>1) add("skip" to ((page-1)*100).toString())
             extra.forEach { (key,value) -> add(key to value) }
         }
-        val filters=if(suffix.isEmpty()) "" else "."+suffix.joinToString(".") { segment(it.first)+"="+segment(it.second) }
+        val filters=if(suffix.isEmpty()) "" else "/"+suffix.joinToString("&") { segment(it.first)+"="+segment(it.second) }
         return "$base/catalog/${segment(type)}/${segment(catalogId)}$filters.json"
     }
 
