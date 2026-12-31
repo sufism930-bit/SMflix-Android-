@@ -155,8 +155,7 @@ internal class AddonHttpBroker(
         require(rawJson.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_HEADERS_JSON_BYTES) {
             "Addon request headers exceed the size limit"
         }
-        if (rawJson.isBlank()) return emptyMap()
-        val json = JSONObject(rawJson)
+        val json = if (rawJson.isBlank()) JSONObject() else JSONObject(rawJson)
         require(json.length() <= MAX_HEADER_COUNT) { "Too many addon request headers" }
         val result = linkedMapOf(
             "User-Agent" to DEFAULT_USER_AGENT,
