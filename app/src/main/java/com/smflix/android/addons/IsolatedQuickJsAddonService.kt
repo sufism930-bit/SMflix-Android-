@@ -248,6 +248,7 @@ class IsolatedQuickJsAddonService : Service() {
         return """
             (function () {
               var args = JSON.parse($argumentsLiteral);
+              var metadata = args[2] && typeof args[2] === "object" ? args[2] : {};
               var roots = [];
               function addRoot(label, value) {
                 if (value !== null && (typeof value === "object" || typeof value === "function")) {
@@ -322,36 +323,167 @@ class IsolatedQuickJsAddonService : Service() {
               }
               var value;
               if (!found && $methodLiteral === "getStreams") found = findDefaultFunction();
-              if (found) {
-                value = found.fn.apply(found.owner, args);
-                if (typeof value === "undefined") throw new Error("ADDON_RESULT_UNDEFINED");
-              } else if ($methodLiteral === "getStreams") {
-                // Common provider shape: search(id, type) -> candidates, then load(candidateUrl).
+              if ($methodLiteral === "getStreams") {
                 var searchFn = findFunction(["search"]);
+                var detailFn = findFunction(["getDetail", "getMovieDetail", "detail"]);
+                var episodesFn = findFunction(["getEpisodes", "getSeasonEpisodes", "episodes"]);
+                var videoFn = found;
                 var loadFn = findFunction(["load"]);
-                if (searchFn && loadFn) {
-                  // Search and load may each be synchronous or Promise-returning.
+                var hasPlaybackIdentity = typeof metadata.title === "string" && metadata.title.trim().length > 0;
+                if (searchFn && videoFn && hasPlaybackIdentity && (detailFn || episodesFn)) {
+                  value = (async function () {
+                    function asList(result) {
+                      if (Array.isArray(result)) return result;
+                      if (!result || typeof result !== "object") return result == null ? [] : [result];
+                      var keys = ["results", "items", "data", "list", "movies", "shows", "entries"];
+                      for (var k = 0; k < keys.length; k++) {
+                        var nested = result[keys[k]];
+                        if (Array.isArray(nested)) return nested;
+                        if (nested && typeof nested === "object") {
+                          for (var n = 0; n < keys.length; n++) if (Array.isArray(nested[keys[n]])) return nested[keys[n]];
+                        }
+                      }
+                      return [result];
+                    }
+                    function textOf(item, keys) {
+                      if (item == null) return "";
+                      if (typeof item === "string") return item;
+                      for (var k = 0; k < keys.length; k++) {
+                        var v = item[keys[k]];
+                        if (v != null && String(v).trim()) return String(v);
+                      }
+                      return "";
+                    }
+                    function normalizeTitle(text) {
+                      return String(text || "").toLowerCase().replace(/\b(the|a|an)\b/g, " ")
+                        .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+                    }
+                    function resultScore(item) {
+                      var candidateTitle = textOf(item, ["title", "name", "original_title", "originalTitle", "label"]);
+                      var wanted = normalizeTitle(metadata.title);
+                      var candidate = normalizeTitle(candidateTitle);
+                      if (!candidate) return -100;
+                      var score = candidate === wanted ? 100 : 0;
+                      if (candidate && wanted && (candidate.indexOf(wanted) >= 0 || wanted.indexOf(candidate) >= 0)) score += 45;
+                      var wantedWords = wanted.split(" ").filter(Boolean);
+                      var candidateWords = candidate.split(" ").filter(Boolean);
+                      var overlap = wantedWords.filter(function (word) { return candidateWords.indexOf(word) >= 0; }).length;
+                      score += wantedWords.length ? Math.round(35 * overlap / wantedWords.length) : 0;
+                      var candidateYear = textOf(item, ["year", "releaseYear", "release_year", "first_air_date", "release_date"]).match(/\b(19|20)\d{2}\b/);
+                      if (metadata.year && candidateYear) score += candidateYear[0] === String(metadata.year) ? 25 : -15;
+                      return score;
+                    }
+                    function referenceOf(item) {
+                      if (item == null || typeof item !== "object") return item;
+                      return item.url || item.href || item.link || item.episodeUrl || item.episode_url ||
+                        item.watchUrl || item.watch_url || item.id || item.slug || item.episodeId || item.episode_id || item;
+                    }
+                    function episodeList(detail) {
+                      var list = asList(detail && (detail.episodes || detail.items || detail.results || detail.data));
+                      if (list.length === 1 && list[0] && typeof list[0] === "object" && Array.isArray(list[0].seasons)) {
+                        list = [];
+                        list[0].seasons.forEach(function (season) {
+                          asList(season.episodes || season.items).forEach(function (ep) { list.push(ep); });
+                        });
+                      }
+                      if (list.length === 1 && list[0] && typeof list[0] === "object" && Array.isArray(list[0].episodes)) {
+                        list = list[0].episodes;
+                      }
+                      return list;
+                    }
+                    var matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, metadata.type || args[1], 1]);
+                    var entries = asList(matches).filter(function (entry) { return entry != null; });
+                    if (!entries.length) {
+                      matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, 1]);
+                      entries = asList(matches).filter(function (entry) { return entry != null; });
+                    }
+                    if (!entries.length) throw new Error("Provider search returned no results for title=" + metadata.title);
+                    entries.sort(function (a, b) { return resultScore(b) - resultScore(a); });
+                    var selected = entries[0];
+                    var selectedScore = resultScore(selected);
+                    if (selectedScore < 10) throw new Error("Provider search found no reliable title match for " + metadata.title);
+                    var detail = selected;
+                    if (detailFn) {
+                      try { detail = await detailFn.fn.apply(detailFn.owner, [referenceOf(selected), metadata.type || args[1]]); }
+                      catch (detailError) {
+                        try { detail = await detailFn.fn.apply(detailFn.owner, [selected]); }
+                        catch (_) { detail = selected; }
+                      }
+                      if (detail == null) detail = selected;
+                    }
+                    var resolved = detail;
+                    var isSeries = String(metadata.type || args[1] || "").toLowerCase() === "series";
+                    if (isSeries && episodesFn) {
+                      var episodeResult = await episodesFn.fn.apply(episodesFn.owner, [detail, metadata.season, metadata.episode]);
+                      var episodes = episodeList(episodeResult);
+                      if (episodes.length) {
+                        var wantedSeason = metadata.season == null ? null : Number(metadata.season);
+                        var wantedEpisode = metadata.episode == null ? null : Number(metadata.episode);
+                        function numberOf(item, keys) {
+                          for (var k = 0; k < keys.length; k++) {
+                            var n = Number(item && item[keys[k]]);
+                            if (Number.isFinite(n) && n > 0) return n;
+                          }
+                          return null;
+                        }
+                        var picked = episodes.find(function (ep) {
+                          var season = numberOf(ep, ["season", "seasonNumber", "season_number", "seasonNo"]);
+                          var episode = numberOf(ep, ["episode", "episodeNumber", "episode_number", "episodeNo", "number"]);
+                          return (wantedSeason == null || season == null || season === wantedSeason) &&
+                            (wantedEpisode == null || episode === wantedEpisode);
+                        });
+                        if (!picked && wantedEpisode != null) {
+                          picked = episodes.find(function (ep) {
+                            return numberOf(ep, ["episode", "episodeNumber", "episode_number", "episodeNo", "number"]) === wantedEpisode;
+                          });
+                        }
+                        if (!picked && wantedEpisode == null) picked = episodes[0];
+                        if (!picked) throw new Error("Provider episode list did not contain requested S" +
+                          String(wantedSeason || 1) + "E" + String(wantedEpisode || 1));
+                        resolved = picked;
+                      } else if (wantedEpisodeRequired()) {
+                        throw new Error("Provider returned no episode list for requested season/episode");
+                      }
+                    }
+                    var resolvedRef = referenceOf(resolved);
+                    if (resolvedRef == null || resolvedRef === "") resolvedRef = resolved;
+                    var streams = await videoFn.fn.apply(videoFn.owner, [resolvedRef, metadata.type || args[1], metadata]);
+                    return streams;
+                    function wantedEpisodeRequired() { return metadata.episode != null; }
+                  })();
+                } else if (!found && loadFn && searchFn) {
                   value = (async function () {
                     var matches = await searchFn.fn.apply(searchFn.owner, args);
-                    var entries = Array.isArray(matches) ? matches :
-                      (matches && Array.isArray(matches.results) ? matches.results :
-                      (matches && Array.isArray(matches.items) ? matches.items :
-                      (matches && Array.isArray(matches.results?.items) ? matches.results.items : [matches])));
+                    var entries = asList(matches);
                     var loadedStreams = [];
                     for (var i = 0; i < entries.length && i < 20; i++) {
-                      var entry = entries[i];
-                      var reference = entry;
-                      if (entry && typeof entry === "object") {
-                        reference = entry.url || entry.href || entry.link || entry.id || entry.slug || entry;
-                      }
-                      var loaded = await loadFn.fn.apply(loadFn.owner, [reference]);
-                      if (Array.isArray(loaded)) {
-                        loaded.forEach(function (item) { loadedStreams.push(item); });
-                      } else if (loaded && Array.isArray(loaded.streams)) {
-                        loaded.streams.forEach(function (item) { loadedStreams.push(item); });
-                      } else {
-                        loadedStreams.push(loaded);
-                      }
+                      var loaded = await loadFn.fn.apply(loadFn.owner, [referenceOf(entries[i])]);
+                      if (Array.isArray(loaded)) loaded.forEach(function (item) { loadedStreams.push(item); });
+                      else if (loaded && Array.isArray(loaded.streams)) loaded.streams.forEach(function (item) { loadedStreams.push(item); });
+                      else loadedStreams.push(loaded);
+                    }
+                    return { streams: loadedStreams };
+                  })();
+                }
+              }
+              if (typeof value === "undefined" && found) {
+                value = found.fn.apply(found.owner, args);
+              }
+              if (typeof value === "undefined" && !found && $methodLiteral === "getStreams") {
+                var fallbackSearch = findFunction(["search"]);
+                var fallbackLoad = findFunction(["load"]);
+                if (fallbackSearch && fallbackLoad) {
+                  value = (async function () {
+                    var matches = await fallbackSearch.fn.apply(fallbackSearch.owner, args);
+                    var entries = Array.isArray(matches) ? matches :
+                      (matches && Array.isArray(matches.results) ? matches.results :
+                      (matches && Array.isArray(matches.items) ? matches.items : [matches]));
+                    var loadedStreams = [];
+                    for (var i = 0; i < entries.length && i < 20; i++) {
+                      var loaded = await fallbackLoad.fn.apply(fallbackLoad.owner, [referenceOf(entries[i])]);
+                      if (Array.isArray(loaded)) loaded.forEach(function (item) { loadedStreams.push(item); });
+                      else if (loaded && Array.isArray(loaded.streams)) loaded.streams.forEach(function (item) { loadedStreams.push(item); });
+                      else loadedStreams.push(loaded);
                     }
                     return { streams: loadedStreams };
                   })();
