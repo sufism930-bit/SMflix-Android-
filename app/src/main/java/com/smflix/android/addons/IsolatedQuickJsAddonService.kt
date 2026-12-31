@@ -258,7 +258,7 @@ class IsolatedQuickJsAddonService : Service() {
 
               var names = [$methodLiteral];
               if ($methodLiteral === "getStreams") {
-                names = ["getStreams", "getStream", "resolveStreams", "fetchStreams", "getStreamUrls", "streams"];
+                names = ["getStreams", "getVideoSources", "getStream", "resolveStreams", "fetchStreams", "getStreamUrls", "streams"];
               }
               var found = findFunction(names);
               // A CommonJS module may export the provider function itself as module.exports

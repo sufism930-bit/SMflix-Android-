@@ -59,8 +59,17 @@ class JsAddonRunner(
                 "QuickJS:" + addon.id, "INFO", "getStreams START type=" + type
             )
             val args = JSONArray().put(id).put(type)
+            UniversalProviderEngine.recordPlaybackDiagnostic("QuickJS:" + addon.id, "INFO", "getVideoSources input shape indexes=[0:String,1:String] values=[REDACTED]")
             try {
-                val response = parseStreamResponse(execute("getStreams", args.toString()))
+                val raw = execute("getStreams", args.toString())
+                val rawValue = JSONTokenerCompat.parse(raw)
+                val rawArray = when (rawValue) { is JSONArray -> rawValue; is JSONObject -> rawValue.optJSONArray("streams") ?: rawValue.optJSONArray("sources") ?: rawValue.optJSONArray("results"); else -> null }
+                val rawKeys = if (rawValue is JSONObject) rawValue.keys().asSequence().toList().sorted() else emptyList()
+                val first = rawArray?.optJSONObject(0)
+                val firstKeys = first?.keys()?.asSequence()?.toList()?.sorted().orEmpty()
+                val headerNames = first?.optJSONObject("headers")?.keys()?.asSequence()?.toList()?.sorted().orEmpty()
+                UniversalProviderEngine.recordPlaybackDiagnostic("QuickJS:" + addon.id, "INFO", "getVideoSources raw shape type=" + rawValue.javaClass.simpleName + " keys=" + rawKeys + " count=" + (rawArray?.length() ?: -1) + " firstItemKeys=" + firstKeys + " headerNames=" + headerNames)
+                val response = parseStreamResponse(raw)
                 UniversalProviderEngine.recordPlaybackDiagnostic(
                     "QuickJS:" + addon.id, "SUCCESS", "getStreams RESULT streamCount=" + response.streams.size
                 )
