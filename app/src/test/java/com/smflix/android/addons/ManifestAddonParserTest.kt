@@ -52,6 +52,29 @@ class ManifestAddonParserTest {
     }
 
     @Test
+    fun buildsCatalogEndpointWithDeclaredExtrasAndPagination() {
+        assertEquals(
+            "https://addon.example/catalog/movie/top.skip=100.genre=Action.json",
+            ManifestAddonParser.catalogEndpoint(
+                "https://addon.example/manifest.json", "movie", "top", 2,
+                mapOf("genre" to "Action")
+            )
+        )
+    }
+
+    @Test
+    fun parsesCatalogResponseItems() {
+        val items=ManifestAddonParser.parseCatalogItems(JSONObject(
+            """{"metas":[{"id":"tt123","type":"movie","name":"Example Film","poster":"https://img.example/p.jpg","year":"2024","genre":["Drama"],"imdbRating":"8.1"}]}"""
+        ))
+        assertEquals(1,items.size)
+        assertEquals("tt123",items.single().id)
+        assertEquals("Example Film",items.single().title)
+        assertEquals(2024,items.single().releaseYear)
+        assertEquals(listOf("Drama"),items.single().genres)
+    }
+
+    @Test
     fun mergesDirectAndStremioProxyRequestHeaders() {
         val streams = ManifestAddonParser.parseStreams(JSONObject(
             """{"streams":[{"url":"https://cdn.example/video.m3u8","name":"1080p","type":"hls","headers":{"Origin":"https://site.example","User-Agent":"SMflix"},"behaviorHints":{"proxyHeaders":{"request":{"Referer":"https://site.example/watch","User-Agent":"ProviderUA"}}}}]}"""
