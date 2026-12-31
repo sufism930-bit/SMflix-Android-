@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import com.smflix.android.data.datasource.FilmPosterDataSource
+import com.smflix.android.data.datasource.ExploreCollectionDataSource
 
 import com.smflix.android.data.datasource.RestCatalogueDataSource
 
@@ -297,7 +298,7 @@ suspend fun resolveFilmPoster(context: Context, film: Film): String? =
 
 
 suspend fun loadExploreCollection(context: Context, name: String, category: String): List<Film> =
-    com.smflix.android.data.datasource.ExploreCollectionDataSource.load(context, name, category)
+    ExploreCollectionDataSource.load(context, name, category)
 
 internal suspend fun searchMultiSource(context: Context, rawQuery: String): List<Film> =
     MultiSourceSearchDataSource.search(context, rawQuery)
