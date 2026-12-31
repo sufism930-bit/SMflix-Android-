@@ -503,8 +503,11 @@ class IsolatedQuickJsAddonService : Service() {
                   state.value = typeof json === "string" ? json : "null";
                   state.done = true;
                 }, function (rejected) {
-                  try { state.error = String(rejected && rejected.message ? rejected.message : rejected); }
-                  catch (_) { state.error = "Addon Promise rejected"; }
+                  try {
+                    var message = String(rejected && rejected.message ? rejected.message : rejected);
+                    var stack = rejected && rejected.stack ? String(rejected.stack) : "";
+                    state.error = message + (stack && stack.indexOf(message) < 0 ? "\\n" + stack : "");
+                  } catch (_) { state.error = "Addon Promise rejected (stack unavailable)"; }
                   state.done = true;
                 });
                 return "__SMFLIX_ASYNC_PENDING__";
@@ -528,6 +531,25 @@ class IsolatedQuickJsAddonService : Service() {
             (function () {
               if (typeof globalThis.module === "undefined") globalThis.module = { exports: {} };
               if (typeof globalThis.exports === "undefined") globalThis.exports = globalThis.module.exports;
+              function smflixAbsUrl(path, base) {
+                var value = String(path == null ? "" : path).trim();
+                if (!value) return value;
+                if (/^https?:\/\//i.test(value)) return value;
+                var rootBase = base || globalThis.baseUrl || globalThis.BASE_URL ||
+                  globalThis.currentUrl || globalThis.providerUrl ||
+                  (globalThis.location && globalThis.location.href) || "";
+                rootBase = String(rootBase || "");
+                if (!rootBase) return value;
+                var originMatch = /^(https?:\/\/[^\/?#]+)/i.exec(rootBase);
+                if (value.indexOf("//") === 0) return (originMatch ? originMatch[1].split(":")[0] : "https:") + ":" + value;
+                if (value.charAt(0) === "/" && originMatch) return originMatch[1] + value;
+                var cleanBase = rootBase.split("#")[0].split("?")[0];
+                if (cleanBase.charAt(cleanBase.length - 1) !== "/") cleanBase = cleanBase.substring(0, cleanBase.lastIndexOf("/") + 1);
+                return cleanBase + value;
+              }
+              globalThis.absUrl = globalThis.absUrl || smflixAbsUrl;
+              globalThis.getAbsoluteUrl = globalThis.getAbsoluteUrl || smflixAbsUrl;
+              globalThis.urljoin = globalThis.urljoin || smflixAbsUrl;
               globalThis.fetch = function (url, options) {
                 options = options || {};
                 var method = String(options.method || "GET").toUpperCase();
@@ -543,27 +565,57 @@ class IsolatedQuickJsAddonService : Service() {
                 try {
                   var wire = JSON.parse(httpRequest(String(url), method, options.body == null ? "" : String(options.body), headersJson || "{}"));
                   var rawHeaders = wire.headers || {};
-                  var response = {
-                    ok: wire.status >= 200 && wire.status < 300,
-                    status: wire.status,
-                    headers: {
-                      get: function (name) {
-                        var wanted = String(name).toLowerCase();
-                        var names = Object.keys(rawHeaders);
-                        for (var i = 0; i < names.length; i++) if (names[i].toLowerCase() === wanted) return rawHeaders[names[i]];
-                        return null;
-                      },
-                      has: function (name) { return this.get(name) !== null; },
-                      forEach: function (fn, self) {
-                        var that = this;
-                        Object.keys(rawHeaders).forEach(function (name) { fn.call(self, rawHeaders[name], name, that); });
-                      }
+                  var headerBag = {
+                    get: function (name) {
+                      var wanted = String(name).toLowerCase();
+                      var names = Object.keys(rawHeaders);
+                      for (var i = 0; i < names.length; i++) if (names[i].toLowerCase() === wanted) return String(rawHeaders[names[i]]);
+                      return null;
                     },
-                    text: function () { return Promise.resolve(wire.body); },
-                    json: function () {
-                      try { return Promise.resolve(JSON.parse(wire.body)); } catch (error) { return Promise.reject(error); }
+                    has: function (name) { return this.get(name) !== null; },
+                    forEach: function (fn, self) {
+                      var that = this;
+                      Object.keys(rawHeaders).forEach(function (name) { fn.call(self, rawHeaders[name], name, that); });
+                    },
+                    entries: function () { return Object.keys(rawHeaders).map(function (name) { return [name, String(rawHeaders[name])]; }); },
+                    keys: function () { return Object.keys(rawHeaders); },
+                    values: function () { return Object.keys(rawHeaders).map(function (name) { return String(rawHeaders[name]); }); },
+                    append: function (name, value) { rawHeaders[name] = headerBag.get(name) ? headerBag.get(name) + ", " + value : String(value); },
+                    set: function (name, value) { rawHeaders[name] = String(value); },
+                    delete: function (name) {
+                      var wanted = String(name).toLowerCase();
+                      Object.keys(rawHeaders).forEach(function (key) { if (key.toLowerCase() === wanted) delete rawHeaders[key]; });
                     }
                   };
+                  function makeResponse(bodyText, status, headers, responseUrl) {
+                    var used = false;
+                    var response = {
+                      ok: status >= 200 && status < 300,
+                      status: status,
+                      statusText: status === 200 ? "OK" : status === 201 ? "Created" : status === 204 ? "No Content" :
+                        status === 301 ? "Moved Permanently" : status === 302 ? "Found" : status === 304 ? "Not Modified" :
+                        status === 400 ? "Bad Request" : status === 401 ? "Unauthorized" : status === 403 ? "Forbidden" :
+                        status === 404 ? "Not Found" : status === 429 ? "Too Many Requests" : status >= 500 ? "Server Error" : "",
+                      headers: headers,
+                      url: responseUrl || String(url),
+                      redirected: false,
+                      type: "basic",
+                      bodyUsed: false,
+                      body: null,
+                      text: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
+                      json: function () {
+                        used = true; response.bodyUsed = true;
+                        try { return Promise.resolve(JSON.parse(String(bodyText))); } catch (error) { return Promise.reject(error); }
+                      },
+                      arrayBuffer: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
+                      blob: function () { used = true; response.bodyUsed = true; return Promise.resolve({ size: String(bodyText).length, type: headers.get("content-type") || "", text: function () { return Promise.resolve(String(bodyText)); } }); },
+                      bytes: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
+                      formData: function () { used = true; response.bodyUsed = true; return Promise.reject(new Error("fetch Response.formData is not supported in this runtime")); },
+                      clone: function () { return makeResponse(bodyText, status, headers, responseUrl); }
+                    };
+                    return response;
+                  }
+                  var response = makeResponse(wire.body, wire.status, headerBag, String(url));
                   return Promise.resolve(response);
                 } catch (error) { return Promise.reject(error); }
               };
