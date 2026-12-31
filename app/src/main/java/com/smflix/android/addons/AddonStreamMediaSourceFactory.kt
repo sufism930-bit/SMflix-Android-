@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import java.net.URI
 import java.util.TreeMap
@@ -56,7 +57,7 @@ object AddonStreamMediaSourceFactory {
             .setUserAgent(DEFAULT_USER_AGENT)
             .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
             .setReadTimeoutMs(READ_TIMEOUT_MS)
-            .setAllowCrossProtocolRedirects(false)
+            .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers)
     }
 
@@ -69,6 +70,16 @@ object AddonStreamMediaSourceFactory {
         val uri = validateStreamUri(stream.url)
         val dataSourceFactory = createDataSourceFactory(stream)
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(uri.toASCIIString()))
+
+        val path = uri.path.orEmpty().lowercase()
+        val format = (stream.type ?: stream.container ?: stream.kind).orEmpty().lowercase()
+        if (path.endsWith(".m3u8") || format.contains("hls") || format.contains("mpegurl")) {
+            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        } else if (path.endsWith(".mpd") || format.contains("dash")) {
+            mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+        } else if (path.endsWith(".mp4") || format.contains("mp4")) {
+            mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MP4)
+        }
 
         stream.title?.trim()?.takeIf { it.isNotEmpty() }?.let { title ->
             mediaItemBuilder.setMediaMetadata(
@@ -95,8 +106,8 @@ object AddonStreamMediaSourceFactory {
             throw IllegalArgumentException("Addon stream URL is invalid", error)
         }
 
-        require(uri.scheme.equals("https", ignoreCase = true)) {
-            "Only HTTPS addon streams are supported"
+        require(uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) {
+            "Only HTTP(S) addon streams are supported"
         }
         require(!uri.host.isNullOrBlank()) { "Addon stream URL must include a valid host" }
         require(uri.rawUserInfo == null) { "Addon stream URL must not contain embedded credentials" }
