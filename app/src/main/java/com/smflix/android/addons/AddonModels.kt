@@ -54,3 +54,12 @@ data class AddonStream(
 data class AddonStreamResponse(
     val streams: List<AddonStream>
 )
+
+/** Content identity passed to JS providers so they can resolve their own detail/episode references. */
+data class AddonPlaybackContext(
+    val title: String,
+    val year: String,
+    val type: String,
+    val season: Int? = null,
+    val episode: Int? = null
+)
