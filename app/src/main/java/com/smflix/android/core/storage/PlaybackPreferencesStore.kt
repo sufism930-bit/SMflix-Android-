@@ -16,22 +16,26 @@ object PlaybackPreferencesStore {
     fun readAspect(playback: SharedPreferences): String = playback.getString("aspect", "Fit") ?: "Fit"
     fun writeAspect(playback: SharedPreferences, value: String) { playback.edit().putString("aspect", value).apply() }
 
-    fun readSubtitleSize(settings: SharedPreferences): Float = when (settings.getString("subtitle_size", "Medium")) {
+    fun readSubtitleSize(settings: SharedPreferences): Float =
+        subtitleSizeForLabel(settings.getString("subtitle_size", "Medium"))
+
+    internal fun subtitleSizeForLabel(label: String?): Float = when (label) {
         "Small" -> 14f
         "Large" -> 22f
         "Extra large" -> 26f
         else -> 18f
     }
 
+    internal fun subtitleSizeLabel(value: Float): String = when {
+        value < 16f -> "Small"
+        value < 20f -> "Medium"
+        value < 24f -> "Large"
+        else -> "Extra large"
+    }
+
     fun writeSubtitleSize(playback: SharedPreferences, settings: SharedPreferences, value: Float) {
         playback.edit().putFloat("subtitle_size", value).apply()
-        val label = when {
-            value < 16f -> "Small"
-            value < 20f -> "Medium"
-            value < 24f -> "Large"
-            else -> "Extra large"
-        }
-        settings.edit().putString("subtitle_size", label).apply()
+        settings.edit().putString("subtitle_size", subtitleSizeLabel(value)).apply()
     }
 
     fun readAudioLanguage(settings: SharedPreferences): String = settings.getString("audio_language", "English") ?: "English"
