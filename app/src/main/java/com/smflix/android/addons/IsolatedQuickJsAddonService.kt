@@ -383,13 +383,23 @@ class IsolatedQuickJsAddonService : Service() {
                         asList(detail && (detail.episodes || detail.items || detail.results || detail.data ||
                           (detail.data && (detail.data.episodes || detail.data.items || detail.data.results))));
                       if (list.length === 1 && list[0] && typeof list[0] === "object" && Array.isArray(list[0].seasons)) {
-                        list = [];
-                        list[0].seasons.forEach(function (season) {
-                          asList(season.episodes || season.items).forEach(function (ep) { list.push(ep); });
-                        });
+                        list = list[0].seasons;
                       }
-                      if (list.length === 1 && list[0] && typeof list[0] === "object" && Array.isArray(list[0].episodes)) {
-                        list = list[0].episodes;
+                      if (list.length && list.some(function (item) { return item && typeof item === "object" && Array.isArray(item.episodes); })) {
+                        var flattened = [];
+                        list.forEach(function (season) {
+                          var seasonNumber = season.season || season.seasonNumber || season.season_number || season.number;
+                          asList(season.episodes || season.items).forEach(function (ep) {
+                            if (ep && typeof ep === "object" && seasonNumber != null &&
+                                ep.season == null && ep.seasonNumber == null && ep.season_number == null) {
+                              var copy = {};
+                              Object.keys(ep).forEach(function (key) { copy[key] = ep[key]; });
+                              copy.season = seasonNumber;
+                              flattened.push(copy);
+                            } else flattened.push(ep);
+                          });
+                        });
+                        list = flattened;
                       }
                       return list;
                     }
