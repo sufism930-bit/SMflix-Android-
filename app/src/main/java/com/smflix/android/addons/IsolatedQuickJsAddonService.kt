@@ -804,7 +804,6 @@ class IsolatedQuickJsAddonService : Service() {
         private val ALLOWED_METHODS = setOf("getCatalog", "search", "getStreams")
         private const val MAX_ARGUMENT_BYTES = 32 * 1024
         private const val MAX_ERROR_LENGTH = 4096
-        private const val HTTP_LOG_TAG = "SMflixAddonHTTP"
         private const val MAX_PENDING_JOBS = 1024
         private const val ASYNC_PENDING_MARKER = "__SMFLIX_ASYNC_PENDING__"
     }
