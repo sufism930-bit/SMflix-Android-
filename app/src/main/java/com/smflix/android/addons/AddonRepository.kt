@@ -256,28 +256,8 @@ class AddonRepository(
         }
     }
 
-    private fun parseManifest(json: String): AddonManifest {
-        val root = JSONObject(json)
-        val types = root.requiredStringArray("types")
-        val catalogsJson = root.optJSONArray("catalogs") ?: JSONArray()
-        val catalogs = List(catalogsJson.length()) { index ->
-            val item = catalogsJson.getJSONObject(index)
-            AddonCatalogDefinition(
-                id = item.requiredString("id"),
-                type = item.requiredString("type"),
-                name = item.requiredString("name")
-            )
-        }
-
-        return AddonManifest(
-            id = root.requiredString("id"),
-            name = root.requiredString("name"),
-            version = root.requiredString("version"),
-            types = types,
-            logo = root.optString("logo").takeUnless { it.isBlank() || it == "null" },
-            catalogs = catalogs
-        )
-    }
+    private fun parseManifest(json: String): AddonManifest =
+        ManifestAddonParser.parseManifest(JSONObject(json))
 
     private fun JSONObject.requiredString(key: String): String {
         val value = optString(key).trim()
