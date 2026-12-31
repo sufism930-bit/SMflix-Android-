@@ -1,5 +1,6 @@
 package com.smflix.android
 
+import com.smflix.android.core.storage.PlaybackPreferencesStore
 import com.smflix.android.core.storage.PlaybackProgressStore
 
 import com.smflix.android.data.datasource.PlaybackStreamDataSource
