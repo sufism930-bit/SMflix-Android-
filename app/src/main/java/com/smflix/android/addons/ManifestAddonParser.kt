@@ -45,6 +45,7 @@ object ManifestAddonParser {
         }
         val resources = stringOrNameArray(json.optJSONArray("resources"))
         val types = stringArray(json.optJSONArray("types"))
+        require(types.isNotEmpty()) { "Manifest must declare at least one supported type" }
         val prefixes = stringArray(json.optJSONArray("idPrefixes"))
         val catalogsJson = json.optJSONArray("catalogs") ?: JSONArray()
         val catalogs = buildList {
