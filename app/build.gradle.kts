@@ -47,6 +47,8 @@ android {
 }
 
 dependencies {
+    // Generated from the pinned, patched QuickJS source during CI; never commit binary AARs.
+    implementation(files("libs/quickjs-android-patched.aar"))
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
