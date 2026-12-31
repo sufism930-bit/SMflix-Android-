@@ -99,8 +99,7 @@ jobs:
           emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back none
           disable-animations: true
           script: |
-            set -o pipefail
-            gradle :app:connectedDebugAndroidTest --info 2>&1 | tee "$RUNNER_TEMP/android-instrumentation-gradle.log"
+            bash -o pipefail -c 'gradle :app:connectedDebugAndroidTest --info 2>&1 | tee "$RUNNER_TEMP/android-instrumentation-gradle.log"'
       - name: Capture emulator crash logcat and test runner output
         if: always()
         shell: bash
