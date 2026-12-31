@@ -144,10 +144,10 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var controlsVisible by remember { mutableStateOf(true) }
     val hoverSource = remember { MutableInteractionSource() }
     val isHovered by hoverSource.collectIsHoveredAsState()
-    var speed by remember { mutableFloatStateOf(prefs.getFloat("speed", 1f)) }
-    var quality by remember { mutableStateOf(appPrefs.getString("playback_quality", "Auto") ?: "Auto") }
-    var aspect by remember { mutableStateOf(prefs.getString("aspect", "Fit") ?: "Fit") }
-    var subtitleSize by remember { mutableFloatStateOf(when (appPrefs.getString("subtitle_size", "Medium")) { "Small" -> 14f; "Large" -> 22f; "Extra large" -> 26f; else -> 18f }) }
+    var speed by remember { mutableFloatStateOf(PlaybackPreferencesStore.readSpeed(prefs)) }
+    var quality by remember { mutableStateOf(PlaybackPreferencesStore.readQuality(appPrefs)) }
+    var aspect by remember { mutableStateOf(PlaybackPreferencesStore.readAspect(prefs)) }
+    var subtitleSize by remember { mutableFloatStateOf(PlaybackPreferencesStore.readSubtitleSize(appPrefs)) }
     var sleepMinutes by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<String?>(null) }
     var showStats by remember { mutableStateOf(false) }
@@ -158,12 +158,12 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var buffered by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var tracks by remember { mutableStateOf<List<PlayerTrackChoice>>(emptyList()) }
-    var gestureEnabled by remember { mutableStateOf(prefs.getBoolean("gestures", true)) }
-    var pipEnabled by remember { mutableStateOf(appPrefs.getBoolean("picture_in_picture", true)) }
-    var resumeEnabled by remember { mutableStateOf(appPrefs.getBoolean("resume_position", true)) }
-    var dataSaver by remember { mutableStateOf(appPrefs.getBoolean("playback_data_saver", false)) }
-    var keepAwake by remember { mutableStateOf(prefs.getBoolean("keep_awake", true)) }
-    var repeat by remember { mutableStateOf(prefs.getBoolean("loop_video", false)) }
+    var gestureEnabled by remember { mutableStateOf(PlaybackPreferencesStore.readGestures(prefs)) }
+    var pipEnabled by remember { mutableStateOf(PlaybackPreferencesStore.readPictureInPicture(appPrefs)) }
+    var resumeEnabled by remember { mutableStateOf(PlaybackPreferencesStore.readResumeEnabled(appPrefs)) }
+    var dataSaver by remember { mutableStateOf(PlaybackPreferencesStore.readDataSaver(appPrefs)) }
+    var keepAwake by remember { mutableStateOf(PlaybackPreferencesStore.readKeepAwake(prefs)) }
+    var repeat by remember { mutableStateOf(PlaybackPreferencesStore.readRepeat(prefs)) }
 
     LaunchedEffect(isHovered) { if (isHovered) controlsVisible = true }
     LaunchedEffect(controlsVisible, isPlaying) { if (controlsVisible && isPlaying) { delay(3500); controlsVisible = false } }
@@ -354,20 +354,20 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         selector.parameters = selector.buildUponParameters()
             .setMaxVideoSize(maxSize.first, maxSize.second)
             .build()
-        appPrefs.edit().putString("playback_quality", quality).apply()
+        PlaybackPreferencesStore.writeQuality(appPrefs, quality)
     }
 
     LaunchedEffect(tracks) {
         if (tracks.isNotEmpty()) {
-            val preferredAudio = appPrefs.getString("audio_language", "English") ?: "English"
-            val preferOriginal = appPrefs.getBoolean("prefer_original_audio", false)
+            val preferredAudio = PlaybackPreferencesStore.readAudioLanguage(appPrefs)
+            val preferOriginal = PlaybackPreferencesStore.readPreferOriginalAudio(appPrefs)
             if (!preferOriginal && preferredAudio != "Ask every time") {
                 val audioTracks = tracks.filter { it.type == C.TRACK_TYPE_AUDIO }
                 val preferred = if (preferredAudio == "Original") audioTracks.firstOrNull() else audioTracks.firstOrNull { it.label.contains(preferredAudio, true) }
                 if (preferred != null && !preferred.selected) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setOverrideForType(TrackSelectionOverride(preferred.group, listOf(preferred.index))).build()
             }
-            val preferredSubtitle = appPrefs.getString("subtitle_language", "Off") ?: "Off"
+            val preferredSubtitle = PlaybackPreferencesStore.readSubtitleLanguage(appPrefs)
             if (preferredSubtitle == "Off") {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             } else {
@@ -381,11 +381,11 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     }
     LaunchedEffect(speed) {
         player.setPlaybackSpeed(speed)
-        prefs.edit().putFloat("speed", speed).apply()
+        PlaybackPreferencesStore.writeSpeed(prefs, speed)
     }
 
-    LaunchedEffect(aspect) { prefs.edit().putString("aspect", aspect).apply() }
-    LaunchedEffect(subtitleSize) { prefs.edit().putFloat("subtitle_size", subtitleSize).apply(); appPrefs.edit().putString("subtitle_size", when { subtitleSize < 16f -> "Small"; subtitleSize < 20f -> "Medium"; subtitleSize < 24f -> "Large"; else -> "Extra large" }).apply() }
+    LaunchedEffect(aspect) { PlaybackPreferencesStore.writeAspect(prefs, aspect) }
+    LaunchedEffect(subtitleSize) { PlaybackPreferencesStore.writeSubtitleSize(prefs, appPrefs, subtitleSize) }
 
     val videoResizeMode = when (aspect) {
         "Fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -570,8 +570,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         else -> {
                             PlayerMenuRow("Aspect ratio: $aspect") { menu = "aspect" }
                             PlayerMenuRow("Subtitle size: ${subtitleSize.toInt()} sp") { menu = "subtitle_size" }
-                            PlayerMenuRow("Resume position: ${if (resumeEnabled) "On" else "Off"}") { resumeEnabled = !resumeEnabled; appPrefs.edit().putBoolean("resume_position", resumeEnabled).apply(); menu = null }
-                            PlayerMenuRow("Data saver: ${if (dataSaver) "On" else "Off"}") { dataSaver = !dataSaver; appPrefs.edit().putBoolean("playback_data_saver", dataSaver).apply(); menu = null }
+                            PlayerMenuRow("Resume position: ${if (resumeEnabled) "On" else "Off"}") { resumeEnabled = !resumeEnabled; PlaybackPreferencesStore.writeResumeEnabled(appPrefs, resumeEnabled); menu = null }
+                            PlayerMenuRow("Data saver: ${if (dataSaver) "On" else "Off"}") { dataSaver = !dataSaver; PlaybackPreferencesStore.writeDataSaver(appPrefs, dataSaver); menu = null }
                             PlayerMenuRow("A–B repeat: set A / set B / clear") {
                                 if (abStart < 0L) { abStart = player.currentPosition; abEnd = -1L }
                                 else if (abEnd < 0L) abEnd = player.currentPosition
@@ -580,10 +580,10 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                             }
                             PlayerMenuRow("Sleep timer: ${if (sleepMinutes == 0) "Off" else "$sleepMinutes min"}") { menu = "sleep" }
                             PlayerMenuRow("Stats for Nerds: ${if (showStats) "On" else "Off"}") { showStats = !showStats; menu = null }
-                            PlayerMenuRow("Double-tap gestures: ${if (gestureEnabled) "On" else "Off"}") { gestureEnabled = !gestureEnabled; prefs.edit().putBoolean("gestures", gestureEnabled).apply(); menu = null }
-                            PlayerMenuRow("Picture-in-Picture: ${if (pipEnabled) "On" else "Off"}") { pipEnabled = !pipEnabled; appPrefs.edit().putBoolean("picture_in_picture", pipEnabled).apply(); menu = null }
-                            PlayerMenuRow("Keep screen awake: ${if (keepAwake) "On" else "Off"}") { keepAwake = !keepAwake; prefs.edit().putBoolean("keep_awake", keepAwake).apply(); menu = null }
-                            PlayerMenuRow("Repeat video: ${if (repeat) "On" else "Off"}") { repeat = !repeat; player.repeatMode = if (repeat) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF; prefs.edit().putBoolean("loop_video", repeat).apply(); menu = null }
+                            PlayerMenuRow("Double-tap gestures: ${if (gestureEnabled) "On" else "Off"}") { gestureEnabled = !gestureEnabled; PlaybackPreferencesStore.writeGestures(prefs, gestureEnabled); menu = null }
+                            PlayerMenuRow("Picture-in-Picture: ${if (pipEnabled) "On" else "Off"}") { pipEnabled = !pipEnabled; PlaybackPreferencesStore.writePictureInPicture(appPrefs, pipEnabled); menu = null }
+                            PlayerMenuRow("Keep screen awake: ${if (keepAwake) "On" else "Off"}") { keepAwake = !keepAwake; PlaybackPreferencesStore.writeKeepAwake(prefs, keepAwake); menu = null }
+                            PlayerMenuRow("Repeat video: ${if (repeat) "On" else "Off"}") { repeat = !repeat; player.repeatMode = if (repeat) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF; PlaybackPreferencesStore.writeRepeat(prefs, repeat); menu = null }
                         }
                     }
                     if (currentMenu == "aspect") listOf("Fit", "Fill", "Zoom").forEach { value -> PlayerMenuRow(value, aspect == value) { aspect = value; menu = null } }
