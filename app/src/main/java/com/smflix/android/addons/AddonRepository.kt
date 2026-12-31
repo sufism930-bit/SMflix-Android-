@@ -39,10 +39,15 @@ class AddonRepository(
         val manifest = parseManifest(manifestJson, manifestHttpUrl.toString())
         validateAddonId(manifest.id)
 
-        val providerUrl = manifestHttpUrl.resolve("provider.js")
-            ?: throw IllegalArgumentException("Unable to resolve sibling provider.js URL")
-        val providerScript = fetchText(providerUrl, MAX_SCRIPT_BYTES)
-        require(providerScript.isNotBlank()) { "provider.js is empty" }
+        // Native Stremio manifests expose HTTP resources directly and must not require provider.js.
+        val nativeManifest = manifest.resources.isNotEmpty() || manifest.resourceDefinitions.isNotEmpty() || manifest.catalogs.isNotEmpty()
+        val providerScript = if (nativeManifest) "" else {
+            val providerUrl = manifestHttpUrl.resolve("provider.js")
+                ?: throw IllegalArgumentException("Unable to resolve sibling provider.js URL")
+            fetchText(providerUrl, MAX_SCRIPT_BYTES).also {
+                require(it.isNotBlank()) { "provider.js is empty" }
+            }
+        }
 
         val addonDirectory = File(addonRoot, manifest.id).canonicalFile
         val canonicalRoot = addonRoot.canonicalFile
@@ -55,10 +60,11 @@ class AddonRepository(
 
         val scriptFile = File(addonDirectory, PROVIDER_FILE_NAME)
         val temporaryFile = File(addonDirectory, ".$PROVIDER_FILE_NAME.${UUID.randomUUID()}.tmp")
+        val previous = dao.getById(manifest.id)
+        val previousScriptBytes = if (scriptFile.isFile) scriptFile.readBytes() else null
         try {
-            temporaryFile.writeText(providerScript, Charsets.UTF_8)
-            val previousScriptBytes = if (scriptFile.isFile) scriptFile.readBytes() else null
-            try {
+            if (providerScript.isNotBlank()) {
+                temporaryFile.writeText(providerScript, Charsets.UTF_8)
                 try {
                     java.nio.file.Files.move(
                         temporaryFile.toPath(), scriptFile.toPath(),
@@ -71,14 +77,14 @@ class AddonRepository(
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING
                     )
                 }
-            } catch (error: Throwable) {
-                throw IOException("Unable to move provider.js into the addon cache", error)
+            } else {
+                scriptFile.delete()
             }
 
-            val previous = dao.getById(manifest.id)
             val installed = AddonEntity(
                 id = manifest.id, name = manifest.name, version = manifest.version,
-                manifestUrl = manifestHttpUrl.toString(), localScriptPath = scriptFile.absolutePath,
+                manifestUrl = manifestHttpUrl.toString(),
+                localScriptPath = if (providerScript.isBlank()) "" else scriptFile.absolutePath,
                 types = manifest.types, logo = manifest.logo,
                 installedAt = System.currentTimeMillis(), isEnabled = previous?.isEnabled ?: true
             )
@@ -88,7 +94,7 @@ class AddonRepository(
                 if (previousScriptBytes != null) scriptFile.writeBytes(previousScriptBytes) else scriptFile.delete()
                 throw error
             }
-            previous?.localScriptPath?.takeIf { it != scriptFile.absolutePath }?.let(::deleteCachedFileSafely)
+            previous?.localScriptPath?.takeIf { it.isNotBlank() && it != installed.localScriptPath }?.let(::deleteCachedFileSafely)
             installed
         } finally {
             temporaryFile.delete()
