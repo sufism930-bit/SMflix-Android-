@@ -52,14 +52,26 @@ class JsAddonRunner(
         }
 
     suspend fun getStreams(id: String, type: String): AddonStreamResponse =
+        getStreams(id, type, AddonPlaybackContext(title = id, year = "", type = type))
+
+    suspend fun getStreams(id: String, type: String, context: AddonPlaybackContext): AddonStreamResponse =
         withContext(Dispatchers.IO) {
             require(id.isNotBlank()) { "Content id is required" }
             require(type.isNotBlank()) { "Content type is required" }
+            val playbackContext = context.copy(type = type)
             UniversalProviderEngine.recordPlaybackDiagnostic(
-                "QuickJS:" + addon.id, "INFO", "getStreams START type=" + type
+                "QuickJS:" + addon.id, "INFO",
+                "getStreams START type=" + type + " title=" + playbackContext.title + " year=" + playbackContext.year +
+                    " season=" + playbackContext.season + " episode=" + playbackContext.episode
             )
-            val args = JSONArray().put(id).put(type)
-            UniversalProviderEngine.recordPlaybackDiagnostic("QuickJS:" + addon.id, "INFO", "getVideoSources input shape indexes=[0:String,1:String] values=[REDACTED]")
+            val contextJson = JSONObject()
+                .put("title", playbackContext.title)
+                .put("year", playbackContext.year)
+                .put("type", playbackContext.type)
+                .put("season", playbackContext.season ?: JSONObject.NULL)
+                .put("episode", playbackContext.episode ?: JSONObject.NULL)
+            val args = JSONArray().put(id).put(type).put(contextJson)
+            UniversalProviderEngine.recordPlaybackDiagnostic("QuickJS:" + addon.id, "INFO", "getVideoSources input shape indexes=[0:String,1:String,2:PlaybackContext] values=[REDACTED]")
             try {
                 val raw = execute("getStreams", args.toString())
                 val rawValue = JSONTokenerCompat.parse(raw)
