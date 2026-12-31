@@ -923,7 +923,7 @@ class IsolatedQuickJsAddonService : Service() {
                       json: function () {
                         used = true; response.bodyUsed = true;
                         // Parse JSON regardless of Content-Type: some CDNs label valid JSON as text/plain.
-                        var jsonText = String(bodyText).replace(/^\\uFEFF/, "").trim();
+                        var jsonText = String(bodyText).replace(/^\uFEFF/, "").trim();
                         if (jsonText.indexOf(")]}',") === 0) jsonText = jsonText.substring(5);
                         try { return Promise.resolve(JSON.parse(jsonText)); }
                         catch (error) {
