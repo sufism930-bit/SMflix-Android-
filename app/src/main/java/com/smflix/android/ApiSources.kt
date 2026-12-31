@@ -782,7 +782,7 @@ suspend fun loadExploreCollection(context: Context, name: String, category: Stri
     results.distinctBy { it.title.lowercase().replace(Regex("[^a-z0-9]"), "") }.take(60)
 }
 
-private suspend fun searchMultiSource(context: Context, rawQuery: String): List<Film> = withContext(Dispatchers.IO) {
+internal suspend fun searchMultiSource(context: Context, rawQuery: String): List<Film> = withContext(Dispatchers.IO) {
     val query = rawQuery.trim()
     if (query.isBlank()) return@withContext emptyList()
     val q = URLEncoder.encode(query, "UTF-8")
@@ -902,12 +902,13 @@ private suspend fun searchMultiSource(context: Context, rawQuery: String): List<
 @Composable
 fun ApiSearchPanel(query: String, searchType: String, searchYear: String, searchLanguage: String, fg: Color, openFilm: (Film) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val repository = remember(context) { com.smflix.android.data.repository.CatalogRepositoryImpl(context) }
     val prefs = remember(context) { context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE) }
     val activeProfile = prefs.getString("active_profile", "Main Profile") ?: "Main Profile"
     var sourceResults by remember { mutableStateOf<List<Film>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
-    LaunchedEffect(query, activeProfile) {
+    LaunchedEffect(query, activeProfile, repository) {
         if (query.isBlank()) {
             sourceResults = emptyList()
             loading = false
@@ -917,7 +918,13 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
         errorMessage = ""
         delay(400)
         try {
-            sourceResults = searchMultiSource(context, query)
+            repository.search(query).fold(
+                onSuccess = { titles -> sourceResults = titles.map { it.toFilm() } },
+                onFailure = {
+                    sourceResults = emptyList()
+                    errorMessage = "Search temporarily unavailable. Check your connection and enabled API sources."
+                }
+            )
         } catch (_: Exception) {
             sourceResults = emptyList()
             errorMessage = "Search temporarily unavailable. Check your connection and enabled API sources."
