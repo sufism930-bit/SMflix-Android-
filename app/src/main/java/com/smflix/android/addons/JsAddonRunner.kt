@@ -173,7 +173,8 @@ class JsAddonRunner(
                         diagnosticData.getString(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_METHOD).orEmpty(),
                         diagnosticData.getInt(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_STATUS, 0),
                         diagnosticData.getString(AddonRunnerIpc.KEY_DIAGNOSTIC_CONTENT_TYPE).orEmpty(),
-                        diagnosticData.getInt(AddonRunnerIpc.KEY_DIAGNOSTIC_BODY_BYTES, 0)
+                        diagnosticData.getInt(AddonRunnerIpc.KEY_DIAGNOSTIC_BODY_BYTES, 0),
+                        diagnosticData.getString(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_NOTE).orEmpty()
                     )
                     true
                 }
