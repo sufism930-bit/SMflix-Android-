@@ -6,6 +6,29 @@ import org.junit.Test
 
 class UniversalProviderEngineTest {
     @Test
+    fun addonHttpMetadataIsAddedToTheSharedDiagnosticsBufferWithoutArbitraryHeaderText() {
+        UniversalProviderEngine.clearDiagnostics()
+        UniversalProviderEngine.setDiagnosticsEnabled(true)
+
+        UniversalProviderEngine.recordAddonHttpDiagnostic(
+            "GET", 403, "text/html; charset=UTF-8", 512
+        )
+        val entry = UniversalProviderEngine.diagnostics().first()
+        assertEquals("SMflixAddonHTTP", entry.provider)
+        assertEquals("INFO", entry.level)
+        assertEquals(
+            "method=GET status=403 contentType=text/html; charset=UTF-8 bodyBytes=512",
+            entry.reason
+        )
+
+        UniversalProviderEngine.recordAddonHttpDiagnostic(
+            "GET", 200, "text/html; token=should-not-appear", 12
+        )
+        assertTrue(UniversalProviderEngine.diagnostics().first().reason.contains("contentType=unknown"))
+        assertTrue(UniversalProviderEngine.diagnostics().first().reason.none { it == '\\n' || it == '\\r' })
+    }
+
+    @Test
     fun validatedRemoteUrlReturnsTheValidatedHttpUrlInsteadOfUnit() {
         val validated = UniversalProviderEngine.validateRemoteUrl("https://8.8.8.8/movie.mp4")
         assertEquals("https://8.8.8.8/movie.mp4", validated.toExternalForm())
