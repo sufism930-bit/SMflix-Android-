@@ -7,6 +7,7 @@ import com.smflix.android.core.storage.ProfileLibraryStore
 import com.smflix.android.core.storage.RecentSearchStore
 
 import com.smflix.android.data.datasource.FilmDetailDataSource
+import com.smflix.android.data.model.FilmDetailData
 
 import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
