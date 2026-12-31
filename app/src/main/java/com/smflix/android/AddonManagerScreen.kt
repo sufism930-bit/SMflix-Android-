@@ -174,7 +174,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                             AppIoScope.scope.launch {
                                 busy = true
                                 error = null
-                                try { streams = JsAddonRunner(context, selectedAddon!!).getStreams(content.id, content.type).streams }
+                                try { streams = if (selectedAddon!!.localScriptPath.isBlank()) repository.getManifestStreams(selectedAddon!!.id, content.type, content.id) else JsAddonRunner(context, selectedAddon!!).getStreams(content.id, content.type).streams }
                                 catch (failure: Exception) { error = failure.message ?: "Unable to load streams for this title."; streams = emptyList() }
                                 finally { busy = false }
                             }
@@ -192,7 +192,7 @@ fun AddonManagerScreen(fg: Color, onPlayAddonStream: (String, AddonStream) -> Un
                             AppIoScope.scope.launch {
                                 busy = true
                                 error = null
-                                try { catalogItems = JsAddonRunner(context, selectedAddon!!).getCatalog(catalog.id, 1).items }
+                                try { catalogItems = if (selectedAddon!!.localScriptPath.isBlank()) repository.getManifestCatalog(selectedAddon!!.id, catalog.id, 1) else JsAddonRunner(context, selectedAddon!!).getCatalog(catalog.id, 1).items }
                                 catch (failure: Exception) { error = failure.message ?: "Unable to load this catalog."; catalogItems = emptyList() }
                                 finally { busy = false }
                             }
