@@ -163,6 +163,44 @@ class AddonRepository(
             parseManifest(fetchText(manifestUrl, MAX_MANIFEST_BYTES), manifestUrl.toString()).catalogs
         }
 
+    /** Executes a declared Stremio catalog using its manifest resource/type and extra schema. */
+    suspend fun getManifestCatalog(
+        addonId:String, catalogId:String, page:Int=1, extra:Map<String,String> = emptyMap()
+    ):List<AddonCatalogItem> = withContext(Dispatchers.IO) {
+        require(page>=1) { "Page number must be at least 1" }
+        val installed=dao.getById(addonId) ?: throw IllegalArgumentException("Addon is not installed")
+        val url=installed.manifestUrl.toHttpUrlOrNull() ?: throw IllegalStateException("Installed manifest URL is invalid")
+        val manifest=parseManifest(fetchText(url,MAX_MANIFEST_BYTES),url.toString())
+        val catalog=manifest.catalogs.firstOrNull { it.id==catalogId }
+            ?: throw IllegalArgumentException("Catalog is not declared by this addon")
+        require(manifest.supportsResource("catalog",catalog.type,"")) { "Addon does not support catalog resources" }
+        val allowed= catalog.extra.associateBy { it.name }
+        val safeExtra=linkedMapOf<String,String>()
+        for((key,value) in extra) {
+            val property=allowed[key] ?: throw IllegalArgumentException("Undeclared catalog filter: $key")
+            if(property.options.isNotEmpty()) require(value in property.options) { "Unsupported value for catalog filter: $key" }
+            safeExtra[key]=value
+        }
+        val endpoint=ManifestAddonParser.catalogEndpoint(url.toString(),catalog.type,catalog.id,page,safeExtra)
+        ManifestAddonParser.parseCatalogItems(JSONObject(ExtensionEngine.fetchText(endpoint,"application/json, text/plain, */*")))
+    }
+
+    /** Native manifest stream execution; series requests always carry a concrete S/E pair. */
+    suspend fun getManifestStreams(
+        addonId:String, type:String, id:String, season:Int?=null, episode:Int?=null
+    ):List<AddonStream> = withContext(Dispatchers.IO) {
+        require(id.isNotBlank()) { "Content id is required" }
+        val installed=dao.getById(addonId) ?: throw IllegalArgumentException("Addon is not installed")
+        val url=installed.manifestUrl.toHttpUrlOrNull() ?: throw IllegalStateException("Installed manifest URL is invalid")
+        val manifest=parseManifest(fetchText(url,MAX_MANIFEST_BYTES),url.toString())
+        require(manifest.supportsResource("stream",type,id)) { "Addon does not support stream resource for this content" }
+        ManifestAddonParser.fetchStreams(
+            url.toString(),type,id,
+            if(type.equals("series",true)) season ?: 1 else season,
+            if(type.equals("series",true)) episode ?: 1 else episode
+        ).map { it.toAddonStream() }
+    }
+
     suspend fun setEnabled(addonId: String, enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
         validateAddonId(addonId)
         dao.setEnabled(addonId, enabled) > 0
