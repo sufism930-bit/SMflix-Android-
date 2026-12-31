@@ -167,6 +167,16 @@ class JsAddonRunner(
                     }
                     true
                 }
+                AddonRunnerIpc.MSG_HTTP_DIAGNOSTIC -> {
+                    val diagnosticData = message.data ?: Bundle()
+                    UniversalProviderEngine.recordAddonHttpDiagnostic(
+                        diagnosticData.getString(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_METHOD).orEmpty(),
+                        diagnosticData.getInt(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_STATUS, 0),
+                        diagnosticData.getString(AddonRunnerIpc.KEY_DIAGNOSTIC_CONTENT_TYPE).orEmpty(),
+                        diagnosticData.getInt(AddonRunnerIpc.KEY_DIAGNOSTIC_BODY_BYTES, 0)
+                    )
+                    true
+                }
                 AddonRunnerIpc.MSG_EXECUTE_RESULT -> {
                     val responseData = message.data ?: Bundle()
                     if (responseData.getLong(AddonRunnerIpc.KEY_REQUEST_ID) == requestId) {
