@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/universal-addon-engine-phase-1
+      - feat/nuvio-compatible-addon-architecture
     paths:
       - 'app/**'
       - '*.gradle.kts'
@@ -22,7 +23,7 @@ jobs:
       - name: Checkout addon integration branch
         uses: actions/checkout@v4
         with:
-          ref: feat/universal-addon-engine-phase-1
+          ref: ${{ github.ref }}
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
