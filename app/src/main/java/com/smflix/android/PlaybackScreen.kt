@@ -211,46 +211,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         error = null
         playbackDiagnostic = null
         detectedFormatLabel = null
-        stream = withContext(Dispatchers.IO) {
-            val sourcePrefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
-            val safeMode=sourcePrefs.getBoolean("addons_safe_mode", true)
-            ExtensionEngine.setSafeMode(safeMode)
-            val activeProfile = sourcePrefs.getString("active_profile", "Main Profile") ?: "Main Profile"
-            val profileSourcesKey = if(activeProfile=="Main Profile") "smflix_addons" else "smflix_addons_profile_"+activeProfile.lowercase().replace(Regex("[^a-z0-9]+"),"_")
-            ExtensionEngine.deactivateAllProviders()
-            val savedSources = runCatching { JSONArray(sourcePrefs.getString(profileSourcesKey, if(activeProfile=="Main Profile") "[]" else "[]")) }.getOrDefault(JSONArray())
-            val directUrl = film.externalId.takeIf { (it.startsWith("https://",true)||it.startsWith("http://",true)) && UniversalProviderEngine.isDirectMedia(it) }
-            if(directUrl!=null) runCatching {
-                UniversalProviderEngine.validateRemoteUrl(directUrl)
-                if(directUrl.substringBefore('?').endsWith(".m3u",true)) {
-                    val playlist=UniversalProviderEngine.testUrl(directUrl)
-                    UniversalProviderEngine.parsePlaylist(playlist.raw,directUrl).firstOrNull()?.let { entry ->
-                        ExtensionEngine.StreamSource(entry.name,entry.title,entry.url,entry.quality,entry.type,entry.headers,entry.subtitles)
-                    }
-                } else ExtensionEngine.StreamSource("Direct link",film.title,directUrl,null,
-                    if(directUrl.substringBefore('?').endsWith(".m3u8",true)) "HLS" else "HTTP")
-            }.getOrNull() else {
-                for (i in 0 until savedSources.length()) {
-                    val entry = savedSources.optJSONObject(i) ?: continue
-                    if (!entry.optBoolean("enabled", true)) continue
-                    val url = entry.optString("url").trim()
-                    if (url.isBlank()) continue
-                    runCatching { ExtensionEngine.install(url); ExtensionEngine.setProvidersEnabledByUrl(url, true) }
-                }
-                val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
-                val lookupId = resolveExternalStreamLookupId(context, film)
-                val manifestStream=ExtensionEngine.withFallback(ExtensionEngine.Category.STREAMS) { provider ->
-                    ExtensionEngine.streams(provider.id, type, lookupId).firstOrNull()
-                }
-                manifestStream ?: ExtensionRestRuntime.configs(context,activeProfile).asSequence().filter{it.enabled}.mapNotNull { cfg ->
-                    runCatching {
-                        ExtensionRestRuntime.getStreams(context,cfg,lookupId,activeProfile).firstOrNull()?.let { value ->
-                            ExtensionEngine.StreamSource(value.name,value.title,value.url,value.quality,value.type,value.headers,value.subtitles)
-                        }
-                    }.getOrNull()
-                }.firstOrNull()
-            }
-        }
+        stream = PlaybackStreamDataSource.resolve(context, film)
         val selected = stream
         if (selected == null) {
             loading = false
