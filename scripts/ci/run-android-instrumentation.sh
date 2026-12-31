@@ -13,7 +13,7 @@ wait_for_online_emulator() {
     if [[ -n "$device" ]]; then
       local booted
       booted="$(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-      if [[ "$booted" == "1" ]]; then
+      if [[ "$booted" == "1" ]] && adb -s "$device" shell cmd package list packages >/dev/null 2>&1; then
         echo "$device"
         return 0
       fi
@@ -61,8 +61,23 @@ adb devices -l | tee "$LOG_DIR/adb-devices-before-tests.txt"
 
 rm -rf app/build/outputs/androidTest-results/connected app/build/reports/androidTests/connected
 echo "Running targeted QuickJS instrumentation smoke class first"
-timeout --signal=TERM --kill-after=30s 8m bash -o pipefail -c \
-  'gradle :app:connectedDebugAndroidTest --info -Pandroid.testInstrumentationRunnerArguments.class=com.smflix.android.addons.QuickJsPendingJobsInstrumentedTest 2>&1 | tee "app/build/ci-instrumentation-diagnostics/targeted.log"'
+TARGETED_CMD='gradle :app:connectedDebugAndroidTest --info -Pandroid.testInstrumentationRunnerArguments.class=com.smflix.android.addons.QuickJsPendingJobsInstrumentedTest'
+if ! timeout --signal=TERM --kill-after=30s 8m bash -o pipefail -c \
+  "$TARGETED_CMD 2>&1 | tee \"app/build/ci-instrumentation-diagnostics/targeted-attempt-1.log\""; then
+  if grep -Eqi 'Broken pipe|Failed to install split APK|Failed to install-write|Can.t find service: (package|activity)' "$LOG_DIR/targeted-attempt-1.log"; then
+    echo "Detected emulator package/activity service failure before tests; rebooting emulator once"
+    DEVICE="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
+    if [[ -n "$DEVICE" ]]; then adb -s "$DEVICE" reboot || true; fi
+    DEVICE="$(wait_for_online_emulator)"
+    echo "Emulator recovered after reboot: $DEVICE"
+    rm -rf app/build/outputs/androidTest-results/connected app/build/reports/androidTests/connected
+    timeout --signal=TERM --kill-after=30s 8m bash -o pipefail -c \
+      "$TARGETED_CMD 2>&1 | tee \"app/build/ci-instrumentation-diagnostics/targeted-attempt-2.log\""
+  else
+    exit 1
+  fi
+fi
+cat "$LOG_DIR"/targeted-attempt-*.log > "$LOG_DIR/targeted.log"
 assert_test_xml_count "Targeted QuickJS smoke test"
 
 DEVICE="$(wait_for_online_emulator)"
