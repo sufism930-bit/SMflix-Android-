@@ -332,18 +332,35 @@ class IsolatedQuickJsAddonService : Service() {
                 var hasPlaybackIdentity = typeof metadata.title === "string" && metadata.title.trim().length > 0;
                 if (searchFn && videoFn && hasPlaybackIdentity && (detailFn || episodesFn)) {
                   value = (async function () {
-                    function asList(result) {
+                    var wrapperKeys = ["results", "items", "data", "list", "movies", "shows", "entries", "content"];
+                    function asList(result, depth) {
                       if (Array.isArray(result)) return result;
-                      if (!result || typeof result !== "object") return result == null ? [] : [result];
-                      var keys = ["results", "items", "data", "list", "movies", "shows", "entries"];
-                      for (var k = 0; k < keys.length; k++) {
-                        var nested = result[keys[k]];
-                        if (Array.isArray(nested)) return nested;
-                        if (nested && typeof nested === "object") {
-                          for (var n = 0; n < keys.length; n++) if (Array.isArray(nested[keys[n]])) return nested[keys[n]];
+                      if (result == null) return [];
+                      if (typeof result !== "object") return [result];
+                      if ((depth || 0) < 4) {
+                        for (var k = 0; k < wrapperKeys.length; k++) {
+                          var nested = result[wrapperKeys[k]];
+                          if (Array.isArray(nested)) return nested;
+                          if (nested && typeof nested === "object") {
+                            var unwrapped = asList(nested, (depth || 0) + 1);
+                            if (unwrapped.length) return unwrapped;
+                          }
                         }
                       }
                       return [result];
+                    }
+                    function searchShape(result) {
+                      var type = Array.isArray(result) ? "array" : result === null ? "null" : typeof result;
+                      var keys = result && typeof result === "object" ? Object.keys(result).slice(0, 40) : [];
+                      var list = asList(result);
+                      var first = list.length ? list[0] : null;
+                      return {
+                        type: type,
+                        keys: keys,
+                        count: list.length,
+                        firstItemType: Array.isArray(first) ? "array" : first === null ? "null" : typeof first,
+                        firstItemKeys: first && typeof first === "object" ? Object.keys(first).slice(0, 40) : []
+                      };
                     }
                     function textOf(item, keys) {
                       if (item == null) return "";
@@ -404,16 +421,31 @@ class IsolatedQuickJsAddonService : Service() {
                       return list;
                     }
                     var matches = await searchFn.fn.apply(searchFn.owner, [metadata.title]);
+                    var rawSearchShape = searchShape(matches);
                     var entries = asList(matches).filter(function (entry) { return entry != null; });
                     if (!entries.length) {
                       matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, metadata.type || args[1]]);
+                      rawSearchShape = searchShape(matches);
                       entries = asList(matches).filter(function (entry) { return entry != null; });
                     }
                     if (!entries.length) {
                       matches = await searchFn.fn.apply(searchFn.owner, [metadata.title, 1]);
+                      rawSearchShape = searchShape(matches);
                       entries = asList(matches).filter(function (entry) { return entry != null; });
                     }
-                    if (!entries.length) throw new Error("Provider search returned no results for title=" + metadata.title);
+                    if (!entries.length) {
+                      // Preserve provider compatibility: if search has no usable hits, try its resolver with the original lookup ID.
+                      try {
+                        var directFallback = await videoFn.fn.apply(videoFn.owner, [args[0], metadata.type || args[1], metadata]);
+                        if (directFallback != null) return directFallback;
+                      } catch (fallbackError) {
+                        var fallbackMessage = String(fallbackError && fallbackError.message ? fallbackError.message : fallbackError);
+                        throw new Error("Provider search returned no results for title=" + metadata.title +
+                          "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback failed: " + fallbackMessage);
+                      }
+                      throw new Error("Provider search returned no results for title=" + metadata.title +
+                        "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback returned empty");
+                    }
                     entries.sort(function (a, b) { return resultScore(b) - resultScore(a); });
                     var selected = entries[0];
                     var selectedScore = resultScore(selected);
@@ -640,7 +672,23 @@ class IsolatedQuickJsAddonService : Service() {
                 var headersJson;
                 try { headersJson = JSON.stringify(headers); } catch (error) { return Promise.reject(error); }
                 try {
-                  var wire = JSON.parse(httpRequest(String(url), method, options.body == null ? "" : String(options.body), headersJson || "{}"));
+                  var requestBody = options.body == null ? "" : String(options.body);
+                  var wireText;
+                  var broker = globalThis.httpRequest;
+                  if (typeof broker === "function") {
+                    wireText = broker(String(url), method, requestBody, headersJson || "{}");
+                  } else if (broker && typeof broker.httpRequest === "function") {
+                    wireText = broker.httpRequest(String(url), method, requestBody, headersJson || "{}");
+                  } else if (method === "GET" && typeof globalThis.httpGet === "function") {
+                    // Compatibility path for runtimes exposing the legacy GET bridge only.
+                    wireText = JSON.stringify({ status: 200, headers: {}, body: globalThis.httpGet(String(url), headersJson || "{}") });
+                  } else if (method === "POST" && typeof globalThis.httpPost === "function") {
+                    wireText = JSON.stringify({ status: 200, headers: {}, body: globalThis.httpPost(String(url), requestBody, headersJson || "{}") });
+                  } else {
+                    throw new Error("Addon HTTP broker bridge is unavailable (httpRequest/httpGet/httpPost)");
+                  }
+                  var wire = typeof wireText === "string" ? JSON.parse(wireText) : wireText;
+                  if (!wire || typeof wire !== "object") throw new Error("Addon HTTP broker returned an invalid response");
                   var rawHeaders = wire.headers || {};
                   var headerBag = {
                     get: function (name) {
