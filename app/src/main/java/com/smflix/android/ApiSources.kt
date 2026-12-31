@@ -5,8 +5,6 @@ import com.smflix.android.data.datasource.ExploreCollectionDataSource
 
 import com.smflix.android.data.datasource.RestCatalogueDataSource
 
-import com.smflix.android.core.network.HttpJsonClient
-import com.smflix.android.core.network.KitsuApiClient
 import com.smflix.android.data.repository.toFilm
 import com.smflix.android.data.datasource.ProviderConnectionDataSource
 import com.smflix.android.data.datasource.HomeCatalogueDataSource
@@ -38,13 +36,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.URLEncoder
 
 private data class ApiProvider(
     val id: String,
@@ -386,25 +379,4 @@ fun ApiSearchPanel(query: String, searchType: String, searchYear: String, search
             }
         }
     }
-}
-
-
-/** Resolve TMDB numeric IDs to IMDb IDs before asking Stremio-compatible stream add-ons. */
-internal suspend fun resolveExternalStreamLookupId(context: Context, film: Film): String = withContext(Dispatchers.IO) {
-    val fallback = film.externalId.trim()
-    if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) return@withContext fallback
-    val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
-        .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
-        .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
-    if (token.isBlank()) return@withContext fallback
-    val kind = if (film.type.startsWith("SERIES", true)) "tv" else "movie"
-    runCatching {
-        val endpoint = "https://api.themoviedb.org/3/" + kind + "/" + fallback + "/external_ids"
-        val json = try {
-            JSONObject(HttpJsonClient.request(endpoint, headers = mapOf("Authorization" to "Bearer " + token)))
-        } catch (_: Exception) {
-            JSONObject(HttpJsonClient.request(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8")))
-        }
-        json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback
-    }.getOrDefault(fallback)
 }
