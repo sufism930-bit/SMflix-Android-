@@ -2,10 +2,10 @@ name: SMflix Android Build & Release
 
 on:
   push:
-    branches: [ main, feat/universal-addon-engine-phase-1 ]
+    branches: [ main, feat/universal-addon-engine-phase-1, feat/nuvio-compatible-addon-architecture ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, feat/universal-addon-engine-phase-1 ]
   workflow_dispatch:
     inputs:
       release_version:
