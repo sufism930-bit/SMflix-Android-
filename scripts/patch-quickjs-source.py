@@ -38,10 +38,8 @@ Java_app_cash_quickjs_QuickJs_executePendingJob(JNIEnv* env, jobject thiz, jlong
   JSContext* jobContext = nullptr;
   const int result = JS_ExecutePendingJob(context->jsRuntime, &jobContext);
   if (result < 0) {
-    JSContext* exceptionContext = jobContext != nullptr ? jobContext : context->jsContext;
-    JSValue exception = JS_GetException(exceptionContext);
-    context->throwJsException(env, exception);
-    JS_FreeValue(exceptionContext, exception);
+    // Context::throwJsException retrieves and formats the pending QuickJS exception itself.
+    context->throwJsException(env, JS_EXCEPTION);
     return JNI_FALSE;
   }
   return result > 0 ? JNI_TRUE : JNI_FALSE;
