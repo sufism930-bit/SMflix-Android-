@@ -439,8 +439,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                                 title = film.title,
                                                 year = film.year,
                                                 type = type,
-                                                season = film.seasonNumber,
-                                                episode = film.episodeNumber
+                                                season = if (type == "series") film.seasonNumber ?: 1 else film.seasonNumber,
+                                                episode = if (type == "series") film.episodeNumber ?: 1 else film.episodeNumber
                                             )
                                         )
                                     }
@@ -457,19 +457,27 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                 for (candidate in response.streams) {
                                     try {
                                         val safeUrl = validatePlayableStreamUrl(candidate.url, "QuickJS provider ${provider.name}")
-                                        val probe = StreamInspector.inspect(
-                                            safeUrl, candidate.headers, "Addon $safeUrl",
-                                            connectTimeoutMs = 3_000, readTimeoutMs = 3_000, maxRedirects = 2
-                                        )
-                                        if (probe.httpStatus !in 200..299 || probe.isHtml ||
-                                            probe.contentType.equals("text/html", true) ||
-                                            probe.contentType.equals("application/xhtml+xml", true)) continue
+                                        // Do not reject valid provider streams solely because a CDN
+                                        // refuses the inspector's preflight request (common with hotlink
+                                        // protection). Let Media3 perform the real GET with the exact headers.
+                                        val declaredFormat = listOfNotNull(candidate.type, candidate.container, candidate.kind)
+                                            .joinToString(" ").lowercase(Locale.ROOT)
+                                        val streamPath = safeUrl.substringBefore('?').lowercase(Locale.ROOT)
+                                        val streamType = when {
+                                            streamPath.endsWith(".m3u8") || declaredFormat.contains("hls") ||
+                                                declaredFormat.contains("mpegurl") -> "HLS"
+                                            streamPath.endsWith(".mpd") || declaredFormat.contains("dash") -> "DASH"
+                                            streamPath.endsWith(".mkv") || declaredFormat.contains("matroska") -> "MKV"
+                                            streamPath.endsWith(".mp4") || declaredFormat.contains("mp4") -> "MP4"
+                                            else -> "Addon"
+                                        }
+                                        playbackDiagnosticLog("INFO", "QuickJS stream accepted for player format=$streamType headers=${candidate.headers.keys.sorted()}")
                                         playable = ExtensionEngine.StreamSource(
                                             provider.name,
                                             candidate.title?.takeIf { it.isNotBlank() } ?: candidate.quality ?: provider.name,
                                             safeUrl,
                                             candidate.quality,
-                                            "Addon",
+                                            streamType,
                                             candidate.headers
                                         )
                                         break
