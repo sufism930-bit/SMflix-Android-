@@ -753,6 +753,7 @@ class IsolatedQuickJsAddonService : Service() {
                   this.pathname = match[3] || "/";
                   this.search = match[4] || "";
                   this.hash = match[5] || "";
+                  this.searchParams = new globalThis.URLSearchParams(this.search);
                   this.origin = this.protocol + "//" + this.host;
                   this.href = this.origin + this.pathname + this.search + this.hash;
                   this.toString = function () { return this.href; };
@@ -921,7 +922,20 @@ class IsolatedQuickJsAddonService : Service() {
                       text: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
                       json: function () {
                         used = true; response.bodyUsed = true;
-                        try { return Promise.resolve(JSON.parse(String(bodyText))); } catch (error) { return Promise.reject(error); }
+                        // Parse JSON regardless of Content-Type: some CDNs label valid JSON as text/plain.
+                        var jsonText = String(bodyText).replace(/^\\uFEFF/, "").trim();
+                        if (jsonText.indexOf(")]}',") === 0) jsonText = jsonText.substring(5);
+                        try { return Promise.resolve(JSON.parse(jsonText)); }
+                        catch (error) {
+                          try {
+                            if (typeof console !== "undefined" && console.warn) console.warn(
+                              "[SMflixAddonHTTP] response.json parse failed status=" + status +
+                              " contentType=" + (headers.get("content-type") || "unknown") +
+                              " bodyChars=" + String(bodyText).length
+                            );
+                          } catch (_) {}
+                          return Promise.reject(error);
+                        }
                       },
                       arrayBuffer: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
                       blob: function () { used = true; response.bodyUsed = true; return Promise.resolve({ size: String(bodyText).length, type: headers.get("content-type") || "", text: function () { return Promise.resolve(String(bodyText)); } }); },
