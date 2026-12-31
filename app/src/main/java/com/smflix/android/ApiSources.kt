@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.data.datasource.RestCatalogueDataSource
+
 import com.smflix.android.core.network.HttpJsonClient
 import com.smflix.android.core.network.KitsuApiClient
 import com.smflix.android.data.repository.toFilm
@@ -285,17 +287,8 @@ suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> {
     if (unique.isNotEmpty()) saveHomeCatalogue(context, category, unique)
     return unique
 }
-suspend fun searchRestCatalogue(context: Context, query: String): List<Film> = withContext(Dispatchers.IO) {
-    if(query.trim().length<2) return@withContext emptyList()
-    val profile=context.getSharedPreferences("smflix_settings",Context.MODE_PRIVATE).getString("active_profile","Main Profile")?:"Main Profile"
-    ExtensionRestRuntime.configs(context,profile).filter{it.enabled}.flatMap { cfg ->
-        runCatching { ExtensionRestRuntime.getCatalog(context,cfg,query,profile).map { item ->
-            Film(item.title,item.type?.uppercase()?.let{if(it.contains("MOVIE")) "MOVIE • REST" else if(it.contains("ANIME")) "ANIME • REST" else "SERIES • REST"}?:"MOVIE • REST",
-                item.year?.toString()?:"—",Color(0xFF354A5C),"",item.rating?.toString()?:"NR",source=cfg.name,
-                externalId=item.id,posterUrl=item.poster.orEmpty())
-        }}.getOrDefault(emptyList())
-    }.distinctBy{it.title.lowercase().replace(Regex("[^a-z0-9]"),"")}.take(48)
-}
+suspend fun searchRestCatalogue(context: Context, query: String): List<Film> =
+    RestCatalogueDataSource.search(context, query)
 
 private data class PosterCacheEntry(val value: String?, val savedAt: Long)
 private object FilmPosterCache {
