@@ -54,7 +54,7 @@ class ManifestAddonParserTest {
     @Test
     fun buildsCatalogEndpointWithDeclaredExtrasAndPagination() {
         assertEquals(
-            "https://addon.example/catalog/movie/top.skip=100.genre=Action.json",
+            "https://addon.example/catalog/movie/top/skip=100&genre=Action.json",
             ManifestAddonParser.catalogEndpoint(
                 "https://addon.example/manifest.json", "movie", "top", 2,
                 mapOf("genre" to "Action")
