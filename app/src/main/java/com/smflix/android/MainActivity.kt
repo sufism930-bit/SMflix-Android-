@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import com.smflix.android.core.storage.ProfileLibraryStore
+import com.smflix.android.core.storage.RecentSearchStore
 
 import com.smflix.android.data.datasource.FilmDetailDataSource
 
@@ -117,25 +118,17 @@ private fun SMflixApp(appVersion: String) {
     var query by remember { mutableStateOf("") }
     val recentSearches = remember(settingsPrefs, activeProfile) {
         mutableStateListOf<String>().apply {
-            val key = profileKey("recent_searches")
-            val legacy = if (activeProfile == "Main Profile") settingsPrefs.getString("recent_searches", "") else ""
-            val stored = settingsPrefs.getString(key, legacy ?: "") ?: ""
-            addAll(stored.split("\n").filter { it.isNotBlank() }.take(8))
-            if (activeProfile == "Main Profile" && !settingsPrefs.contains(key) && stored.isNotBlank()) settingsPrefs.edit().putString(key, stored).apply()
+            addAll(RecentSearchStore.read(settingsPrefs, activeProfile))
         }
     }
     val recordSearch: (String) -> Unit = { raw ->
-        val term = raw.trim()
-        if (term.isNotEmpty()) {
-            recentSearches.removeAll { it.equals(term, ignoreCase = true) }
-            recentSearches.add(0, term)
-            while (recentSearches.size > 8) recentSearches.removeAt(recentSearches.lastIndex)
-            settingsPrefs.edit().putString(profileKey("recent_searches"), recentSearches.joinToString("\n")).apply()
-        }
+        val updated = RecentSearchStore.record(settingsPrefs, activeProfile, recentSearches.toList(), raw)
+        recentSearches.clear()
+        recentSearches.addAll(updated)
     }
     val clearRecentSearches: () -> Unit = {
+        RecentSearchStore.clear(settingsPrefs, activeProfile)
         recentSearches.clear()
-        settingsPrefs.edit().remove(profileKey("recent_searches")).apply()
     }
     var dark by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("dark_appearance", true)) }
     var autoplay by remember(settingsPrefs) { mutableStateOf(settingsPrefs.getBoolean("hero_autoplay", true)) }
