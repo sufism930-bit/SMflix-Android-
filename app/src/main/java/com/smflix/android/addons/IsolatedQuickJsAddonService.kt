@@ -145,6 +145,9 @@ class IsolatedQuickJsAddonService : Service() {
                 engine.evaluate(script, "provider.js")
                 val initialOutput = engine.evaluate(buildInvocation(method, argumentsJson), "smflix-addon-call.js") as? String
                     ?: throw IllegalStateException("Addon operation did not return JSON text")
+                if (SystemClock.elapsedRealtime() >= startedAt + AddonRunnerIpc.EXECUTION_TIMEOUT_MS) {
+                    throw IllegalStateException("Addon execution exceeded the 15-second timeout")
+                }
                 val output = if (initialOutput == ASYNC_PENDING_MARKER) awaitPromiseResult(engine, startedAt) else initialOutput
 
                 require(output.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_RESULT_BYTES) {
@@ -223,6 +226,9 @@ class IsolatedQuickJsAddonService : Service() {
         while (true) {
             if (SystemClock.elapsedRealtime() >= deadline) throw IllegalStateException("Addon Promise exceeded the 15-second execution timeout")
             val ran = engine.executePendingJob()
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                throw IllegalStateException("Addon Promise exceeded the 15-second execution timeout")
+            }
             val done = engine.evaluate("globalThis.__smflixAddonAsyncResult.done === true") as? Boolean ?: false
             if (done) {
                 val error = engine.evaluate("globalThis.__smflixAddonAsyncResult.error") as? String
