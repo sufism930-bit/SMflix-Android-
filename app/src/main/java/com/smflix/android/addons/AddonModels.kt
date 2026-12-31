@@ -12,7 +12,9 @@ data class AddonManifest(
     val version: String,
     val types: List<String>,
     val logo: String? = null,
-    val catalogs: List<AddonCatalogDefinition> = emptyList()
+    val catalogs: List<AddonCatalogDefinition> = emptyList(),
+    val resources: List<String> = emptyList(),
+    val idPrefixes: List<String> = emptyList()
 )
 
 /** A catalog declaration exposed by an addon manifest. */
@@ -47,7 +49,10 @@ data class AddonStream(
     val url: String,
     val quality: String? = null,
     val title: String? = null,
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val type: String? = null,
+    val container: String? = null,
+    val kind: String? = null
 )
 
 /** Normalized stream response; one title may expose multiple sources. */
