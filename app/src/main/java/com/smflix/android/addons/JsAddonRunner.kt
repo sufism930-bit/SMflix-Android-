@@ -58,7 +58,7 @@ class JsAddonRunner(
         withContext(Dispatchers.IO) {
             require(id.isNotBlank()) { "Content id is required" }
             require(type.isNotBlank()) { "Content type is required" }
-            val playbackContext = context.copy(type = type)
+            val playbackContext = context.copy(type = type, season = if (type.equals("series", true)) context.season ?: 1 else context.season, episode = if (type.equals("series", true)) context.episode ?: 1 else context.episode)
             UniversalProviderEngine.recordPlaybackDiagnostic(
                 "QuickJS:" + addon.id, "INFO",
                 "getStreams START type=" + type + " title=" + playbackContext.title + " year=" + playbackContext.year +
@@ -352,18 +352,26 @@ class JsAddonRunner(
         }
         val parsed = List(streams.length()) { index ->
             val stream = streams.getJSONObject(index)
-            val headersJson = stream.optJSONObject("headers") ?: JSONObject()
             val headers = LinkedHashMap<String, String>()
-            val keys = headersJson.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                headers[key] = headersJson.get(key).toString()
+            // Preserve explicit stream headers and Stremio proxy request headers.
+            listOf(
+                stream.optJSONObject("headers"),
+                stream.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")
+            ).filterNotNull().forEach { headersJson ->
+                val keys = headersJson.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    headers[key] = headersJson.get(key).toString()
+                }
             }
             AddonStream(
                 url = stream.requiredString("url"),
                 quality = stream.optionalString("quality"),
-                title = stream.optionalString("title"),
-                headers = headers
+                title = stream.optionalString("title") ?: stream.optionalString("name"),
+                headers = headers,
+                type = stream.optionalString("type") ?: stream.optionalString("mimeType"),
+                container = stream.optionalString("container"),
+                kind = stream.optionalString("kind")
             )
         }
         return AddonStreamResponse(streams = parsed)
