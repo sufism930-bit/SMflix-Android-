@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,7 +26,7 @@ class UniversalProviderEngineTest {
             "GET", 200, "text/html; token=should-not-appear", 12
         )
         assertTrue(UniversalProviderEngine.diagnostics().first().reason.contains("contentType=unknown"))
-        assertTrue(UniversalProviderEngine.diagnostics().first().reason.none { it == '\\n' || it == '\\r' })
+        assertFalse(UniversalProviderEngine.diagnostics().first().reason.contains("token"))
     }
 
     @Test
