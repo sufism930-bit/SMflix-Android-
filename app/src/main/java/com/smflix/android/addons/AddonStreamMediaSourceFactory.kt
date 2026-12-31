@@ -74,7 +74,7 @@ object AddonStreamMediaSourceFactory {
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(uri.toASCIIString()))
 
         val path = uri.path.orEmpty().lowercase()
-        val format = (stream.type ?: stream.container ?: stream.kind).orEmpty().lowercase()
+        val format = listOfNotNull(stream.type, stream.container, stream.kind).joinToString(" ").lowercase()
         if (path.endsWith(".m3u8") || format.contains("hls") || format.contains("mpegurl")) {
             mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
         } else if (path.endsWith(".mpd") || format.contains("dash")) {
@@ -94,7 +94,7 @@ object AddonStreamMediaSourceFactory {
             .createMediaSource(mediaItemBuilder.build())
     }
 
-    /** Validates and returns a parsed HTTPS URI; non-HTTPS and malformed URLs fail early. */
+    /** Validates and returns a parsed HTTP(S) URI; malformed or credential-bearing URLs fail early. */
     fun validateStreamUri(rawUrl: String): URI {
         val value = rawUrl.trim()
         require(value.isNotEmpty()) { "Addon stream URL is empty" }
