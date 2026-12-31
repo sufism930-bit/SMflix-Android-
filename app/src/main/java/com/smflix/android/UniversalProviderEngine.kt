@@ -44,7 +44,7 @@ object UniversalProviderEngine {
         }
     }
     /** Adds metadata-only addon HTTP diagnostics to the shared, copyable local log buffer. */
-    @Synchronized fun recordAddonHttpDiagnostic(method:String, statusCode:Int, contentType:String, bodyBytes:Int) {
+    @Synchronized fun recordAddonHttpDiagnostic(method:String, statusCode:Int, contentType:String, bodyBytes:Int, note:String="") {
         try {
             if(!diagnosticsEnabled) return
             val safeMethod = method.uppercase().takeIf { it == "GET" || it == "POST" } ?: "UNKNOWN"
@@ -58,7 +58,8 @@ object UniversalProviderEngine {
                 System.currentTimeMillis(),
                 "SMflixAddonHTTP",
                 "INFO",
-                "method=$safeMethod status=$safeStatus contentType=$safeContentType bodyBytes=$safeBodyBytes"
+                "method=$safeMethod status=$safeStatus contentType=$safeContentType bodyBytes=$safeBodyBytes" +
+                    note.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
             ))
             while(logs.size > 100) logs.removeAt(logs.lastIndex)
         } catch (_: Throwable) {
