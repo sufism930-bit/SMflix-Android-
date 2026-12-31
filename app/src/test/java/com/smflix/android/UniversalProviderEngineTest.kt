@@ -30,6 +30,22 @@ class UniversalProviderEngineTest {
     }
 
     @Test
+    fun textPlainHttpDiagnosticIncludesOnlySafeHeaderNames() {
+        UniversalProviderEngine.clearDiagnostics()
+        UniversalProviderEngine.setDiagnosticsEnabled(true)
+
+        UniversalProviderEngine.recordAddonHttpDiagnostic(
+            "GET", 200, "text/plain; charset=utf-8", 1025,
+            "textPlainCheck=plain-text-response requestHeaderNames=accept,user-agent responseHeaderNames=content-type"
+        )
+        val reason = UniversalProviderEngine.diagnostics().first().reason
+        assertTrue(reason.contains("textPlainCheck=plain-text-response"))
+        assertTrue(reason.contains("requestHeaderNames=accept,user-agent"))
+        assertFalse(reason.contains("Authorization"))
+        assertFalse(reason.contains("secret"))
+    }
+
+    @Test
     fun validatedRemoteUrlReturnsTheValidatedHttpUrlInsteadOfUnit() {
         val validated = UniversalProviderEngine.validateRemoteUrl("https://8.8.8.8/movie.mp4")
         assertEquals("https://8.8.8.8/movie.mp4", validated.toExternalForm())
