@@ -9,6 +9,7 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
+import android.os.SystemClock
 import app.cash.quickjs.QuickJs
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -24,6 +25,10 @@ internal interface QuickJsHttpBridge {
 internal interface QuickJsHttpPostBridge {
     fun httpPost(url: String, body: String, headersJson: String): String
 }
+internal interface QuickJsHttpRequestBridge {
+    fun httpRequest(url: String, method: String, body: String, headersJson: String): String
+}
+private data class QuickJsHttpResponse(val statusCode: Int, val headersJson: String, val body: String)
 
 /**
  * Runs QuickJS in a dedicated Android isolated process. No Android Context, file path,
@@ -60,6 +65,8 @@ class IsolatedQuickJsAddonService : Service() {
                         synchronized(pending) {
                             val error = data.getString(AddonRunnerIpc.KEY_ERROR)
                             if (error != null) pending.error = error
+                            pending.statusCode = data.getInt(AddonRunnerIpc.KEY_STATUS_CODE, 200)
+                            pending.headersJson = data.getString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON) ?: "{}"
                             data.getString(AddonRunnerIpc.KEY_BODY)?.let { chunk ->
                                 pending.bodyBuilder.append(chunk)
                             }
@@ -109,24 +116,36 @@ class IsolatedQuickJsAddonService : Service() {
                 "Addon operation arguments are too large"
             }
 
+            val startedAt = SystemClock.elapsedRealtime()
             val engine = QuickJs.create()
             try {
                 engine.set("httpGet", QuickJsHttpBridge::class.java, object : QuickJsHttpBridge {
-                    override fun httpGet(url: String, headersJson: String): String =
-                        requestHttpFromHost(client, url, "GET", null, headersJson)
+                    override fun httpGet(url: String, headersJson: String): String {
+                        val response = requestHttpFromHost(client, url, "GET", null, headersJson)
+                        if (response.statusCode !in 200..299) throw IllegalStateException("Addon HTTP request failed with status " + response.statusCode)
+                        return response.body
+                    }
                 })
                 engine.set("httpPost", QuickJsHttpPostBridge::class.java, object : QuickJsHttpPostBridge {
-                    override fun httpPost(url: String, body: String, headersJson: String): String =
-                        requestHttpFromHost(client, url, "POST", body, headersJson)
+                    override fun httpPost(url: String, body: String, headersJson: String): String {
+                        val response = requestHttpFromHost(client, url, "POST", body, headersJson)
+                        if (response.statusCode !in 200..299) throw IllegalStateException("Addon HTTP request failed with status " + response.statusCode)
+                        return response.body
+                    }
                 })
-                // Provide a minimal CommonJS-compatible export container before provider.js
-                // is evaluated. Raw scripts remain isolated in this QuickJS process.
+                engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
+                    override fun httpRequest(url: String, method: String, body: String, headersJson: String): String {
+                        val response = requestHttpFromHost(client, url, method, body, headersJson)
+                        return JSONObject().put("status", response.statusCode)
+                            .put("headers", org.json.JSONTokener(response.headersJson).nextValue())
+                            .put("body", response.body).toString()
+                    }
+                })
                 engine.evaluate(COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap.js")
                 engine.evaluate(script, "provider.js")
-                val output = engine.evaluate(
-                    buildInvocation(method, argumentsJson),
-                    "smflix-addon-call.js"
-                ) as? String ?: throw IllegalStateException("Addon operation did not return JSON text")
+                val initialOutput = engine.evaluate(buildInvocation(method, argumentsJson), "smflix-addon-call.js") as? String
+                    ?: throw IllegalStateException("Addon operation did not return JSON text")
+                val output = if (initialOutput == ASYNC_PENDING_MARKER) awaitPromiseResult(engine, startedAt) else initialOutput
 
                 require(output.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_RESULT_BYTES) {
                     "Addon result exceeds the response size limit"
@@ -165,7 +184,7 @@ class IsolatedQuickJsAddonService : Service() {
         method: String,
         body: String?,
         headersJson: String
-    ): String {
+    ): QuickJsHttpResponse {
         require(url.isNotBlank()) { "Addon HTTP URL is empty" }
         require(headersJson.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_HEADERS_JSON_BYTES) {
             "Addon HTTP headers exceed the size limit"
@@ -192,9 +211,28 @@ class IsolatedQuickJsAddonService : Service() {
                 throw IllegalStateException("Host HTTP broker timed out")
             }
             pending.error?.let { throw IllegalStateException(it) }
-            return pending.body ?: throw IllegalStateException("Host HTTP broker returned no body")
+            return QuickJsHttpResponse(pending.statusCode, pending.headersJson, pending.body ?: "")
         } finally {
             pendingHttp.remove(id)
+        }
+    }
+
+    private fun awaitPromiseResult(engine: QuickJs, startedAt: Long): String {
+        var jobs = 0
+        val deadline = startedAt + AddonRunnerIpc.EXECUTION_TIMEOUT_MS
+        while (true) {
+            if (SystemClock.elapsedRealtime() >= deadline) throw IllegalStateException("Addon Promise exceeded the 15-second execution timeout")
+            val ran = engine.executePendingJob()
+            val done = engine.evaluate("globalThis.__smflixAddonAsyncResult.done === true") as? Boolean ?: false
+            if (done) {
+                val error = engine.evaluate("globalThis.__smflixAddonAsyncResult.error") as? String
+                if (!error.isNullOrBlank()) throw IllegalStateException("Addon Promise rejected: " + error.take(MAX_ERROR_LENGTH))
+                return engine.evaluate("globalThis.__smflixAddonAsyncResult.value") as? String
+                    ?: throw IllegalStateException("Addon Promise resolved without a JSON result")
+            }
+            if (!ran) throw IllegalStateException("Addon Promise is pending but no runnable QuickJS jobs remain")
+            jobs++
+            if (jobs >= MAX_PENDING_JOBS) throw IllegalStateException("Addon Promise exceeded the pending-job limit")
         }
     }
 
@@ -279,7 +317,8 @@ class IsolatedQuickJsAddonService : Service() {
               var value;
               if (!found && $methodLiteral === "getStreams") found = findDefaultFunction();
               if (found) {
-                value = callSync(found, args);
+                value = found.fn.apply(found.owner, args);
+                if (typeof value === "undefined") throw new Error("ADDON_RESULT_UNDEFINED");
               } else if ($methodLiteral === "getStreams") {
                 // Common provider shape: search(id, type) -> candidates, then load(candidateUrl).
                 var searchFn = findFunction(["search"]);
@@ -314,6 +353,20 @@ class IsolatedQuickJsAddonService : Service() {
                   " module.exports=" + JSON.stringify(keysOf(moduleExports)) +
                   " exports=" + JSON.stringify(keysOf(exported)));
               }
+              if (value && typeof value.then === "function") {
+                var state = { done: false, value: null, error: null };
+                globalThis.__smflixAddonAsyncResult = state;
+                Promise.resolve(value).then(function (resolved) {
+                  var json = JSON.stringify(resolved);
+                  state.value = typeof json === "string" ? json : "null";
+                  state.done = true;
+                }, function (rejected) {
+                  try { state.error = String(rejected && rejected.message ? rejected.message : rejected); }
+                  catch (_) { state.error = "Addon Promise rejected"; }
+                  state.done = true;
+                });
+                return "__SMFLIX_ASYNC_PENDING__";
+              }
               return JSON.stringify(value);
             })()
         """.trimIndent()
@@ -324,21 +377,60 @@ class IsolatedQuickJsAddonService : Service() {
         val bodyBuilder = StringBuilder()
         @Volatile var body: String? = null
         @Volatile var error: String? = null
+        @Volatile var statusCode: Int = 200
+        @Volatile var headersJson: String = "{}"
     }
 
     companion object {
         private const val COMMON_JS_BOOTSTRAP = """
             (function () {
-              if (typeof globalThis.module === "undefined") {
-                globalThis.module = { exports: {} };
-              }
-              if (typeof globalThis.exports === "undefined") {
-                globalThis.exports = globalThis.module.exports;
-              }
+              if (typeof globalThis.module === "undefined") globalThis.module = { exports: {} };
+              if (typeof globalThis.exports === "undefined") globalThis.exports = globalThis.module.exports;
+              globalThis.fetch = function (url, options) {
+                options = options || {};
+                var method = String(options.method || "GET").toUpperCase();
+                if (method !== "GET" && method !== "POST") return Promise.reject(new Error("Addon fetch supports GET and POST only"));
+                var headers = options.headers || {};
+                if (headers && typeof headers.forEach === "function") {
+                  var values = {};
+                  headers.forEach(function (value, name) { values[name] = value; });
+                  headers = values;
+                }
+                var headersJson;
+                try { headersJson = JSON.stringify(headers); } catch (error) { return Promise.reject(error); }
+                try {
+                  var wire = JSON.parse(httpRequest(String(url), method, options.body == null ? "" : String(options.body), headersJson || "{}"));
+                  var rawHeaders = wire.headers || {};
+                  var response = {
+                    ok: wire.status >= 200 && wire.status < 300,
+                    status: wire.status,
+                    headers: {
+                      get: function (name) {
+                        var wanted = String(name).toLowerCase();
+                        var names = Object.keys(rawHeaders);
+                        for (var i = 0; i < names.length; i++) if (names[i].toLowerCase() === wanted) return rawHeaders[names[i]];
+                        return null;
+                      },
+                      has: function (name) { return this.get(name) !== null; },
+                      forEach: function (fn, self) {
+                        var that = this;
+                        Object.keys(rawHeaders).forEach(function (name) { fn.call(self, rawHeaders[name], name, that); });
+                      }
+                    },
+                    text: function () { return Promise.resolve(wire.body); },
+                    json: function () {
+                      try { return Promise.resolve(JSON.parse(wire.body)); } catch (error) { return Promise.reject(error); }
+                    }
+                  };
+                  return Promise.resolve(response);
+                } catch (error) { return Promise.reject(error); }
+              };
             })();
         """
         private val ALLOWED_METHODS = setOf("getCatalog", "search", "getStreams")
         private const val MAX_ARGUMENT_BYTES = 32 * 1024
         private const val MAX_ERROR_LENGTH = 4096
+        private const val MAX_PENDING_JOBS = 1024
+        private const val ASYNC_PENDING_MARKER = "__SMFLIX_ASYNC_PENDING__"
     }
 }

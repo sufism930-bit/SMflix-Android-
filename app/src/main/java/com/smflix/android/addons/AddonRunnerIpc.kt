@@ -18,12 +18,16 @@ internal object AddonRunnerIpc {
     const val KEY_FINAL = "smflix.addon.final"
     const val KEY_ERROR = "smflix.addon.error"
     const val KEY_OK = "smflix.addon.ok"
+    const val KEY_STATUS_CODE = "smflix.addon.http.status_code"
+    const val KEY_RESPONSE_HEADERS_JSON = "smflix.addon.http.response_headers_json"
 
     const val MAX_SCRIPT_BYTES = 512 * 1024
     const val MAX_RESULT_BYTES = 256 * 1024
     const val MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024
     const val MAX_HTTP_REQUEST_BODY_BYTES = 256 * 1024
     const val MAX_HEADERS_JSON_BYTES = 16 * 1024
+    const val MAX_RESPONSE_HEADERS_BYTES = 16 * 1024
+    const val MAX_RESPONSE_HEADER_COUNT = 64
     const val HTTP_IPC_CHUNK_CHARS = 48 * 1024
 
     const val EXECUTION_TIMEOUT_MS = 15_000L

@@ -105,16 +105,14 @@ class JsAddonRunner(
                         try {
                             val url = requestData.getString(AddonRunnerIpc.KEY_URL).orEmpty()
                             val headers = requestData.getString(AddonRunnerIpc.KEY_HEADERS_JSON).orEmpty()
-                            val body = when (requestData.getString(AddonRunnerIpc.KEY_METHOD).orEmpty()) {
-                                "POST" -> httpBroker.httpPost(
-                                    url,
-                                    requestData.getString(AddonRunnerIpc.KEY_BODY).orEmpty(),
-                                    headers
-                                )
+                            val brokerResponse = when (requestData.getString(AddonRunnerIpc.KEY_METHOD).orEmpty()) {
+                                "POST" -> httpBroker.httpPost(url, requestData.getString(AddonRunnerIpc.KEY_BODY).orEmpty(), headers)
                                 "GET", "" -> httpBroker.httpGet(url, headers)
                                 else -> throw IOException("Unsupported addon HTTP method")
                             }
-                            putString(AddonRunnerIpc.KEY_BODY, body)
+                            putString(AddonRunnerIpc.KEY_BODY, brokerResponse.body)
+                            putInt(AddonRunnerIpc.KEY_STATUS_CODE, brokerResponse.statusCode)
+                            putString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON, brokerResponse.headersJson)
                         } catch (error: Exception) {
                             putString(
                                 AddonRunnerIpc.KEY_ERROR,
@@ -145,6 +143,8 @@ class JsAddonRunner(
                                             responseData.getLong(AddonRunnerIpc.KEY_REQUEST_ID)
                                         )
                                         putString(AddonRunnerIpc.KEY_BODY, chunk)
+                                        putInt(AddonRunnerIpc.KEY_STATUS_CODE, responseData.getInt(AddonRunnerIpc.KEY_STATUS_CODE, 200))
+                                        putString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON, responseData.getString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON) ?: "{}")
                                         putBoolean(AddonRunnerIpc.KEY_FINAL, index == safeChunks.lastIndex)
                                     }
                                 }

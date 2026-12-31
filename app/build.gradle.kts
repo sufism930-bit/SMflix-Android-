@@ -14,8 +14,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 489
-        versionName = "1.0.489"
+        versionCode = 490
+        versionName = "1.0.490"
     }
 
     signingConfigs {
@@ -54,7 +54,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.7.2")
     kapt("androidx.room:room-compiler:2.7.2")
     // QuickJS is loaded only by the dedicated isolated addon service process.
-    implementation("app.cash.quickjs:quickjs-android:0.9.2")
+    implementation(files("libs/quickjs-android-patched.aar"))
     // Existing AndroidX isolated JS support remains available for the separate verified-provider path.
     implementation("androidx.javascriptengine:javascriptengine:1.1.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")

@@ -14,14 +14,16 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
+internal data class AddonHttpResponse(val statusCode: Int, val headersJson: String, val body: String)
+
 /** Trusted host-process network broker. The isolated QuickJS process has no INTERNET permission. */
 internal class AddonHttpBroker(
     private val client: OkHttpClient = createClient()
 ) {
-    fun httpGet(rawUrl: String, headersJson: String): String =
+    fun httpGet(rawUrl: String, headersJson: String): AddonHttpResponse =
         executeRequest(rawUrl, "GET", null, headersJson)
 
-    fun httpPost(rawUrl: String, body: String, headersJson: String): String =
+    fun httpPost(rawUrl: String, body: String, headersJson: String): AddonHttpResponse =
         executeRequest(rawUrl, "POST", body, headersJson)
 
     private fun executeRequest(
@@ -29,7 +31,7 @@ internal class AddonHttpBroker(
         method: String,
         requestBody: String?,
         headersJson: String
-    ): String {
+    ): AddonHttpResponse {
         require(method == "GET" || method == "POST") { "Unsupported addon HTTP method" }
         var currentUrl = validateUrl(rawUrl)
         var currentMethod = method
@@ -82,28 +84,34 @@ internal class AddonHttpBroker(
             }
 
             response.use {
-                if (!it.isSuccessful) {
-                    throw IOException("Addon HTTP request failed with status " + it.code)
+                val responseHeaders = JSONObject()
+                var headerBytes = 0
+                val names = it.headers.names()
+                if (names.size > AddonRunnerIpc.MAX_RESPONSE_HEADER_COUNT) throw IOException("Addon HTTP response contains too many headers")
+                names.sorted().forEach { name ->
+                    val value = it.headers.values(name).joinToString(", ")
+                    headerBytes += name.toByteArray(Charsets.UTF_8).size + value.toByteArray(Charsets.UTF_8).size
+                    if (headerBytes > AddonRunnerIpc.MAX_RESPONSE_HEADERS_BYTES) throw IOException("Addon HTTP response headers exceed the size limit")
+                    responseHeaders.put(name, value)
                 }
-                val responseBody = it.body ?: throw IOException("Addon HTTP response body is empty")
-                if (responseBody.contentLength() > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
-                    throw IOException("Addon HTTP response exceeds the size limit")
-                }
-                val output = ByteArrayOutputStream()
-                responseBody.byteStream().use { input ->
-                    val buffer = ByteArray(8 * 1024)
-                    var total = 0
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        if (total > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
-                            throw IOException("Addon HTTP response exceeds the size limit")
+                val body = it.body
+                val bodyText = if (body == null) "" else {
+                    if (body.contentLength() > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) throw IOException("Addon HTTP response exceeds the size limit")
+                    val output = ByteArrayOutputStream()
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > AddonRunnerIpc.MAX_HTTP_BODY_BYTES) throw IOException("Addon HTTP response exceeds the size limit")
+                            output.write(buffer, 0, count)
                         }
-                        output.write(buffer, 0, count)
                     }
+                    output.toByteArray().toString(Charsets.UTF_8)
                 }
-                return output.toByteArray().toString(Charsets.UTF_8)
+                return AddonHttpResponse(it.code, responseHeaders.toString(), bodyText)
             }
         }
     }
