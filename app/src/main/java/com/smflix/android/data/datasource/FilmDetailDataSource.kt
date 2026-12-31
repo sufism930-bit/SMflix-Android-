@@ -2,7 +2,7 @@ package com.smflix.android.data.datasource
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
-import com.smflix.android.ApiCredentialVault
+import com.smflix.android.core.storage.ApiCredentialVault
 import com.smflix.android.DetailEpisode
 import com.smflix.android.DetailPerson
 import com.smflix.android.DetailTrailer
