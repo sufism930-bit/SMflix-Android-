@@ -3,7 +3,6 @@ package com.smflix.android.addons
 import android.content.Context
 import java.io.File
 import java.io.IOException
-import java.net.URL
 import java.util.UUID
 import com.smflix.android.ExtensionEngine
 import kotlinx.coroutines.Dispatchers
@@ -13,16 +12,9 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Installs and manages client-side addons.
- *
- * Installation downloads manifest.json and the sibling provider.js, stores the script
- * inside the app-private files directory, then persists the installation in Room.
- * This class does not execute addon JavaScript.
- */
+/** Installs and manages client-side addons; provider JS remains isolated from this process. */
 class AddonRepository(
     context: Context,
     private val dao: AddonDao = AddonDatabase.getInstance(context).addonDao(),
@@ -32,13 +24,8 @@ class AddonRepository(
     private val addonRoot = File(appContext.filesDir, ADDON_DIRECTORY)
 
     fun observeInstalledAddons(): Flow<List<AddonEntity>> = dao.observeAll()
-
     suspend fun getInstalledAddons(): List<AddonEntity> = dao.getAll()
 
-    /**
-     * Downloads a manifest and its sibling provider.js, caches the script, and installs
-     * the addon. The manifest URL must point to a manifest.json resource.
-     */
     suspend fun install(manifestUrl: String): AddonEntity = withContext(Dispatchers.IO) {
         val manifestHttpUrl = manifestUrl.toHttpUrlOrNull()
             ?: throw IllegalArgumentException("Manifest URL must be a valid HTTP(S) URL")
@@ -48,9 +35,8 @@ class AddonRepository(
         require(manifestHttpUrl.encodedPath.endsWith("/manifest.json", ignoreCase = true)) {
             "Manifest URL path must end with manifest.json"
         }
-
         val manifestJson = fetchText(manifestHttpUrl, MAX_MANIFEST_BYTES)
-        val manifest = parseManifest(manifestJson)
+        val manifest = parseManifest(manifestJson, manifestHttpUrl.toString())
         validateAddonId(manifest.id)
 
         val providerUrl = manifestHttpUrl.resolve("provider.js")
@@ -75,15 +61,13 @@ class AddonRepository(
             try {
                 try {
                     java.nio.file.Files.move(
-                        temporaryFile.toPath(),
-                        scriptFile.toPath(),
+                        temporaryFile.toPath(), scriptFile.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                         java.nio.file.StandardCopyOption.ATOMIC_MOVE
                     )
                 } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
                     java.nio.file.Files.move(
-                        temporaryFile.toPath(),
-                        scriptFile.toPath(),
+                        temporaryFile.toPath(), scriptFile.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING
                     )
                 }
@@ -93,43 +77,24 @@ class AddonRepository(
 
             val previous = dao.getById(manifest.id)
             val installed = AddonEntity(
-                id = manifest.id,
-                name = manifest.name,
-                version = manifest.version,
-                manifestUrl = manifestHttpUrl.toString(),
-                localScriptPath = scriptFile.absolutePath,
-                types = manifest.types,
-                logo = manifest.logo,
-                installedAt = System.currentTimeMillis(),
-                isEnabled = previous?.isEnabled ?: true
+                id = manifest.id, name = manifest.name, version = manifest.version,
+                manifestUrl = manifestHttpUrl.toString(), localScriptPath = scriptFile.absolutePath,
+                types = manifest.types, logo = manifest.logo,
+                installedAt = System.currentTimeMillis(), isEnabled = previous?.isEnabled ?: true
             )
-
             try {
                 dao.upsert(installed)
             } catch (error: Throwable) {
-                if (previousScriptBytes != null) {
-                    scriptFile.writeBytes(previousScriptBytes)
-                } else {
-                    scriptFile.delete()
-                }
+                if (previousScriptBytes != null) scriptFile.writeBytes(previousScriptBytes) else scriptFile.delete()
                 throw error
             }
-
-            previous?.localScriptPath
-                ?.takeIf { it != scriptFile.absolutePath }
-                ?.let(::deleteCachedFileSafely)
-
+            previous?.localScriptPath?.takeIf { it != scriptFile.absolutePath }?.let(::deleteCachedFileSafely)
             installed
         } finally {
             temporaryFile.delete()
         }
     }
 
-    /**
-     * Caches a repository JS provider for the isolated QuickJS runner.
-     * The source is fetched only through AddonHttpBroker (HTTPS, public-DNS validation,
-     * bounded redirects and response size); the script is never evaluated in this process.
-     */
     suspend fun installQuarantinedScript(provider: ExtensionEngine.Provider): AddonEntity =
         withContext(Dispatchers.IO) {
             require(provider.format == ExtensionEngine.Format.JS_QUARANTINED) {
@@ -148,9 +113,7 @@ class AddonRepository(
             require(directory.toPath().startsWith(canonicalRoot.toPath())) {
                 "Repository addon id resolves outside the private cache directory"
             }
-            if (!directory.exists() && !directory.mkdirs()) {
-                throw IOException("Unable to create repository addon cache directory")
-            }
+            if (!directory.exists() && !directory.mkdirs()) throw IOException("Unable to create repository addon cache directory")
             val scriptFile = File(directory, PROVIDER_FILE_NAME)
             val temporary = File(directory, ".$PROVIDER_FILE_NAME.${UUID.randomUUID()}.tmp")
             try {
@@ -167,9 +130,7 @@ class AddonRepository(
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING
                     )
                 }
-            } finally {
-                temporary.delete()
-            }
+            } finally { temporary.delete() }
 
             val metadata = provider.repoEntry ?: provider.manifest ?: JSONObject()
             val typesArray = metadata.optJSONArray("types") ?: metadata.optJSONArray("mediaTypes")
@@ -178,41 +139,29 @@ class AddonRepository(
             } else listOf("movie", "series", "anime")
             val logo = metadata.optString("logo").takeUnless { it.isBlank() || it == "null" }
             val installed = AddonEntity(
-                id = addonId,
-                name = provider.name,
-                version = provider.version,
-                manifestUrl = provider.url,
-                localScriptPath = scriptFile.absolutePath,
-                types = types,
-                logo = logo,
-                installedAt = System.currentTimeMillis(),
-                isEnabled = true
+                id = addonId, name = provider.name, version = provider.version,
+                manifestUrl = provider.url, localScriptPath = scriptFile.absolutePath,
+                types = types, logo = logo, installedAt = System.currentTimeMillis(), isEnabled = true
             )
             dao.upsert(installed)
             installed
         }
 
-    /**
-     * Reloads the installed addon's catalog declarations from its manifest.
-     * Catalog metadata is fetched on demand rather than duplicated in the Room schema.
-     */
+    /** Catalog declarations are fetched on demand, avoiding a Room schema migration. */
     suspend fun getCatalogDefinitions(addonId: String): List<AddonCatalogDefinition> =
         withContext(Dispatchers.IO) {
             validateAddonId(addonId)
-            val installed = dao.getById(addonId)
-                ?: throw IllegalArgumentException("Addon is not installed")
+            val installed = dao.getById(addonId) ?: throw IllegalArgumentException("Addon is not installed")
             val manifestUrl = installed.manifestUrl.toHttpUrlOrNull()
                 ?: throw IllegalStateException("Installed addon manifest URL is invalid")
-            parseManifest(fetchText(manifestUrl, MAX_MANIFEST_BYTES)).catalogs
+            parseManifest(fetchText(manifestUrl, MAX_MANIFEST_BYTES), manifestUrl.toString()).catalogs
         }
 
-    suspend fun setEnabled(addonId: String, enabled: Boolean): Boolean =
-        withContext(Dispatchers.IO) {
-            validateAddonId(addonId)
-            dao.setEnabled(addonId, enabled) > 0
-        }
+    suspend fun setEnabled(addonId: String, enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
+        validateAddonId(addonId)
+        dao.setEnabled(addonId, enabled) > 0
+    }
 
-    /** Removes the Room record and its cached provider.js file. */
     suspend fun uninstall(addonId: String): Boolean = withContext(Dispatchers.IO) {
         validateAddonId(addonId)
         val installed = dao.getById(addonId) ?: return@withContext false
@@ -222,21 +171,12 @@ class AddonRepository(
     }
 
     private fun fetchText(url: HttpUrl, maxBytes: Long): String {
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json, text/javascript, */*")
-            .get()
-            .build()
-
+        val request = Request.Builder().url(url)
+            .header("Accept", "application/json, text/javascript, */*").get().build()
         httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("Addon request failed with HTTP ${response.code}: ${url.redact()}")
-            }
+            if (!response.isSuccessful) throw IOException("Addon request failed with HTTP ${response.code}: ${url.redact()}")
             val body = response.body ?: throw IOException("Addon response body is empty")
-            val declaredLength = body.contentLength()
-            if (declaredLength > maxBytes) {
-                throw IOException("Addon resource exceeds the allowed size limit")
-            }
+            if (body.contentLength() > maxBytes) throw IOException("Addon resource exceeds the allowed size limit")
             val bytes = body.byteStream().use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -245,9 +185,7 @@ class AddonRepository(
                     val read = input.read(buffer)
                     if (read < 0) break
                     total += read
-                    if (total > maxBytes) {
-                        throw IOException("Addon resource exceeds the allowed size limit")
-                    }
+                    if (total > maxBytes) throw IOException("Addon resource exceeds the allowed size limit")
                     output.write(buffer, 0, read)
                 }
                 output.toByteArray()
@@ -256,26 +194,8 @@ class AddonRepository(
         }
     }
 
-    private fun parseManifest(json: String): AddonManifest =
-        ManifestAddonParser.parseManifest(JSONObject(json))
-
-    private fun JSONObject.requiredString(key: String): String {
-        val value = optString(key).trim()
-        require(value.isNotEmpty() && value != "null") {
-            "Manifest field '$key' is required"
-        }
-        return value
-    }
-
-    private fun JSONObject.requiredStringArray(key: String): List<String> {
-        val array = optJSONArray(key)
-            ?: throw IllegalArgumentException("Manifest field '$key' must be an array")
-        val values = List(array.length()) { index -> array.getString(index).trim() }
-        require(values.isNotEmpty() && values.all(String::isNotEmpty)) {
-            "Manifest field '$key' must contain at least one non-empty value"
-        }
-        return values
-    }
+    private fun parseManifest(json: String, manifestUrl: String? = null): AddonManifest =
+        ManifestAddonParser.parseManifest(JSONObject(json), manifestUrl)
 
     private fun validateAddonId(addonId: String) {
         require(ADDON_ID_PATTERN.matches(addonId)) {
