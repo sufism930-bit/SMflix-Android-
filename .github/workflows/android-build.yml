@@ -96,7 +96,43 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
-          script: gradle :app:connectedDebugAndroidTest
+          script: |
+            set -o pipefail
+            gradle :app:connectedDebugAndroidTest --info 2>&1 | tee "$RUNNER_TEMP/android-instrumentation-gradle.log"
+      - name: Capture emulator crash logcat and test runner output
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/android-instrumentation-diagnostics"
+          mkdir -p "$OUT"
+          adb devices -l > "$OUT/adb-devices.txt" 2>&1
+          DEVICE="$(adb devices | awk 'NR>1 && $2=="device" {print $1; exit}')"
+          if [[ -n "$DEVICE" ]]; then
+            adb -s "$DEVICE" logcat -d -b crash -v threadtime > "$OUT/logcat-crash.txt" 2>&1
+            adb -s "$DEVICE" logcat -d -v threadtime > "$OUT/logcat-all.txt" 2>&1
+            adb -s "$DEVICE" shell dumpsys activity instrumentation > "$OUT/instrumentation-state.txt" 2>&1
+          else
+            echo "No online emulator available after instrumentation step" > "$OUT/logcat-crash.txt"
+          fi
+          cp "$RUNNER_TEMP/android-instrumentation-gradle.log" "$OUT/" 2>/dev/null || true
+          for DIR in app/build/outputs/androidTest-results/connected app/build/reports/androidTests/connected app/build/outputs/logs; do
+            if [[ -d "$DIR" ]]; then
+              mkdir -p "$OUT/$(basename "$DIR")"
+              cp -R "$DIR/." "$OUT/$(basename "$DIR")/" 2>/dev/null || true
+            fi
+          done
+          if [[ -f "$OUT/logcat-all.txt" ]]; then
+            grep -E -i 'AndroidRuntime|FATAL EXCEPTION|Instrumentation|Process .* died|crash_dump|tombstoned|am_crash|smflix|test runner|INSTRUMENTATION_' "$OUT/logcat-all.txt" > "$OUT/logcat-test-runner-filtered.txt" || true
+          fi
+      - name: Upload Android instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-diagnostics-${{ github.run_number }}
+          path: ${{ runner.temp }}/android-instrumentation-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
 
   release-gate:
     runs-on: ubuntu-latest
