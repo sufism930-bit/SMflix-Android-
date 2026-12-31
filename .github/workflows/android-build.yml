@@ -2,7 +2,7 @@ name: SMflix Android Build & Release
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, architecture/clean-rebuild ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
