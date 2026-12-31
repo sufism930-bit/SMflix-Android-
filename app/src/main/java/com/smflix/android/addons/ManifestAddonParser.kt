@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.net.URLEncoder
 
 /** Stremio-compatible stream shape after direct and behaviorHints headers are merged. */
@@ -19,54 +20,97 @@ data class ResolvedStream(
     val headers: Map<String, String> = emptyMap()
 ) {
     fun toAddonStream(): AddonStream = AddonStream(
-        url = url,
-        quality = quality,
-        title = title ?: name,
-        headers = headers,
-        type = type,
-        container = container,
-        kind = kind
+        url = url, quality = quality, title = title ?: name, headers = headers,
+        type = type, container = container, kind = kind
     )
 }
 
-/**
- * Parser/fetcher for the Stremio manifest + stream protocol.
- *
- * ExtensionEngine remains the canonical provider registry/router. This focused adapter
- * provides a testable contract for manifest metadata and /stream/{type}/{id}.json calls.
- */
+/** Independent SMflix implementation of the Stremio manifest and stream contracts. */
 object ManifestAddonParser {
-    fun parseManifest(json: JSONObject): AddonManifest {
+    fun parseManifest(json: JSONObject, manifestUrl: String? = null): AddonManifest {
         val id = json.optString("id").trim()
         val name = json.optString("name").trim()
         val version = json.optString("version").trim()
         require(id.isNotBlank() && name.isNotBlank() && version.isNotBlank()) {
             "Manifest must include id, name and version"
         }
-        val resources = stringOrNameArray(json.optJSONArray("resources"))
+
         val types = stringArray(json.optJSONArray("types"))
-        require(types.isNotEmpty()) { "Manifest must declare at least one supported type" }
         val prefixes = stringArray(json.optJSONArray("idPrefixes"))
+        val resourceJson = json.optJSONArray("resources") ?: JSONArray()
+        val resourceDefinitions = buildList {
+            for (index in 0 until resourceJson.length()) {
+                when (val item = resourceJson.opt(index)) {
+                    is JSONObject -> {
+                        val resourceName = item.optString("name").trim()
+                        if (resourceName.isNotBlank()) add(
+                            AddonResourceDefinition(
+                                resourceName,
+                                stringArray(item.optJSONArray("types")).ifEmpty { types },
+                                stringArray(item.optJSONArray("idPrefixes")).ifEmpty { prefixes }
+                            )
+                        )
+                    }
+                    is String -> item.trim().takeIf(String::isNotBlank)?.let {
+                        add(AddonResourceDefinition(it, types, prefixes))
+                    }
+                }
+            }
+        }
         val catalogsJson = json.optJSONArray("catalogs") ?: JSONArray()
         val catalogs = buildList {
             for (index in 0 until catalogsJson.length()) {
                 val item = catalogsJson.optJSONObject(index) ?: continue
                 val catalogId = item.optString("id").trim()
                 val type = item.optString("type").trim()
-                if (catalogId.isNotBlank() && type.isNotBlank()) {
-                    add(AddonCatalogDefinition(catalogId, type, item.optString("name").ifBlank { catalogId }))
+                if (catalogId.isBlank() || type.isBlank()) continue
+                val extraJson = item.optJSONArray("extra") ?: JSONArray()
+                val extra = buildList {
+                    for (extraIndex in 0 until extraJson.length()) {
+                        val entry = extraJson.optJSONObject(extraIndex) ?: continue
+                        val extraName = entry.optString("name").trim()
+                        if (extraName.isBlank()) continue
+                        add(
+                            AddonExtraProperty(
+                                name = extraName,
+                                isRequired = entry.optBoolean("isRequired", false),
+                                options = stringArray(entry.optJSONArray("options")),
+                                optionsLimit = entry.optInt("optionsLimit").takeIf { entry.has("optionsLimit") && !entry.isNull("optionsLimit") && it > 0 },
+                                defaultValue = entry.opt("default")?.takeUnless { it == JSONObject.NULL }?.toString()
+                                    ?.takeIf { it.isNotBlank() }
+                            )
+                        )
+                    }
                 }
+                add(
+                    AddonCatalogDefinition(
+                        id = catalogId,
+                        type = type,
+                        name = item.optString("name").trim().ifBlank { catalogId },
+                        extra = extra,
+                        extraRequired = stringArray(item.optJSONArray("extraRequired")),
+                        showInHome = if (item.has("showInHome") && !item.isNull("showInHome")) item.optBoolean("showInHome") else null
+                    )
+                )
             }
         }
+        val hints = json.optJSONObject("behaviorHints")
+        val logo = json.optString("logo").takeUnless { it.isBlank() || it == "null" }
         return AddonManifest(
-            id = id,
-            name = name,
-            version = version,
-            types = types,
-            logo = json.optString("logo").takeUnless { it.isBlank() || it == "null" },
+            id = id, name = name, version = version, types = types,
+            logo = logo?.let { resolveAgainstManifest(it, manifestUrl) },
             catalogs = catalogs,
-            resources = resources,
-            idPrefixes = prefixes
+            resources = resourceDefinitions.map { it.name },
+            idPrefixes = prefixes,
+            description = json.optString("description").takeUnless { it == "null" }.orEmpty(),
+            resourceDefinitions = resourceDefinitions,
+            behaviorHints = AddonBehaviorHints(
+                configurable = hints?.optBoolean("configurable", false) ?: false,
+                configurationRequired = hints?.optBoolean("configurationRequired", false) ?: false,
+                adult = hints?.optBoolean("adult", false) ?: false,
+                p2p = hints?.optBoolean("p2p", false) ?: false
+            ),
+            transportUrl = manifestUrl
         )
     }
 
@@ -105,8 +149,8 @@ object ManifestAddonParser {
             "Manifest URL must be HTTP(S)"
         }
         val resolvedId = if (type.equals("series", true)) {
-            val s = season ?: 1
-            val e = episode ?: 1
+            val s = (season ?: 1).coerceAtLeast(1)
+            val e = (episode ?: 1).coerceAtLeast(1)
             "$id:$s:$e"
         } else id
         fun segment(value: String) = URLEncoder.encode(value, "UTF-8")
@@ -115,11 +159,8 @@ object ManifestAddonParser {
     }
 
     suspend fun fetchStreams(
-        manifestUrl: String,
-        type: String,
-        id: String,
-        season: Int? = null,
-        episode: Int? = null
+        manifestUrl: String, type: String, id: String,
+        season: Int? = null, episode: Int? = null
     ): List<ResolvedStream> = withContext(Dispatchers.IO) {
         val endpoint = streamEndpoint(manifestUrl, type, id, season, episode)
         parseStreams(JSONObject(ExtensionEngine.fetchText(endpoint, "application/json, text/plain, */*")))
@@ -134,17 +175,6 @@ object ManifestAddonParser {
         }
     }
 
-    private fun stringOrNameArray(array: JSONArray?): List<String> {
-        if (array == null) return emptyList()
-        return buildList {
-            for (index in 0 until array.length()) {
-                val value = array.opt(index)
-                val name = if (value is JSONObject) value.optString("name") else value?.toString().orEmpty()
-                name.trim().takeIf { it.isNotBlank() && it != "null" }?.let(::add)
-            }
-        }
-    }
-
     private fun mergeHeaders(target: MutableMap<String, String>, source: JSONObject?) {
         if (source == null) return
         val keys = source.keys()
@@ -154,6 +184,17 @@ object ManifestAddonParser {
             val existing = target.keys.firstOrNull { it.equals(key, ignoreCase = true) }
             if (existing != null) target.remove(existing)
             target[key] = value
+        }
+    }
+
+    private fun resolveAgainstManifest(value: String, manifestUrl: String?): String {
+        if (manifestUrl.isNullOrBlank()) return value
+        return try {
+            val uri = URI(value)
+            if (uri.isAbsolute) value
+            else URI(manifestUrl).resolve(uri).toString()
+        } catch (_: Exception) {
+            value
         }
     }
 }
