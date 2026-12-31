@@ -432,7 +432,17 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                 playbackDiagnosticLog("INFO", "QuickJS getStreams START provider=${provider.name} providerId=${provider.id} type=$type lookupId=$lookupId")
                                 val response = try {
                                     kotlinx.coroutines.withTimeout(18_000L) {
-                                        JsAddonRunner(context, installedAddon).getStreams(lookupId, type)
+                                        JsAddonRunner(context, installedAddon).getStreams(
+                                            lookupId,
+                                            type,
+                                            com.smflix.android.addons.AddonPlaybackContext(
+                                                title = film.title,
+                                                year = film.year,
+                                                type = type,
+                                                season = film.seasonNumber,
+                                                episode = film.episodeNumber
+                                            )
+                                        )
                                     }
                                 } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                                     playbackDiagnosticLog("WARN", "QuickJS getStreams TIMEOUT provider=${provider.name} id=${provider.id} lookupId=$lookupId timeoutMs=18000", timeout)
