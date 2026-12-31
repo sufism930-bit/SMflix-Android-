@@ -25,6 +25,7 @@ internal object AddonRunnerIpc {
     const val KEY_DIAGNOSTIC_HTTP_STATUS = "smflix.addon.diagnostic.http_status"
     const val KEY_DIAGNOSTIC_CONTENT_TYPE = "smflix.addon.diagnostic.content_type"
     const val KEY_DIAGNOSTIC_BODY_BYTES = "smflix.addon.diagnostic.body_bytes"
+    const val KEY_DIAGNOSTIC_HTTP_NOTE = "smflix.addon.diagnostic.http_note"
 
     const val MAX_SCRIPT_BYTES = 512 * 1024
     const val MAX_RESULT_BYTES = 256 * 1024
