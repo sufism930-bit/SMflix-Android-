@@ -642,9 +642,20 @@ object ExtensionEngine {
         val url=o.optString("url").ifBlank{o.optString("externalUrl")};if(url.isBlank()||runCatching{validateRemoteUrl(url)}.isFailure)return null
         val subs=o.optJSONArray("subtitles")?:JSONArray()
         val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->s.optString("url").takeIf{it.isNotBlank()}?.takeIf{runCatching{validateRemoteUrl(it)}.isSuccess}?.let{Subtitle(s.optString("id").ifBlank{null},it,s.optString("lang").ifBlank{null},s.optString("label").ifBlank{null})}}}
-        val headers= mutableMapOf<String,String>()
-        o.optJSONObject("headers")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
-        o.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
+        val headers= linkedMapOf<String,String>()
+        fun mergeRequestHeaders(source:JSONObject?) {
+            source ?: return
+            val keys=source.keys()
+            while(keys.hasNext()) {
+                val key=keys.next()
+                val previous=headers.keys.firstOrNull { it.equals(key,true) }
+                if(previous!=null) headers.remove(previous)
+                val value=source.optString(key)
+                if(value.isNotBlank()) headers[key]=value
+            }
+        }
+        mergeRequestHeaders(o.optJSONObject("headers"))
+        mergeRequestHeaders(o.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request"))
         val streamPath = url.substringBefore('?').lowercase()
         val streamType = when {
             streamPath.endsWith(".mpd") -> "DASH"
