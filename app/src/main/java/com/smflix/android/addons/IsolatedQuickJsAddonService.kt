@@ -717,6 +717,96 @@ class IsolatedQuickJsAddonService : Service() {
               globalThis.absUrl = globalThis.absUrl || smflixAbsUrl;
               globalThis.getAbsoluteUrl = globalThis.getAbsoluteUrl || smflixAbsUrl;
               globalThis.urljoin = globalThis.urljoin || smflixAbsUrl;
+              // QuickJS may not expose browser globals. These small standards-shaped
+              // fallbacks cover common provider URL/query/encoding/cancellation usage.
+              if (typeof globalThis.URLSearchParams === "undefined") {
+                globalThis.URLSearchParams = function (input) {
+                  var pairs = [];
+                  if (typeof input === "string") String(input).replace(/^\\?/, "").split("&").forEach(function (part) {
+                    if (!part) return; var bits = part.split("="); pairs.push([decodeURIComponent(bits[0].replace(/\\+/g, " ")), decodeURIComponent((bits.slice(1).join("=") || "").replace(/\\+/g, " "))]);
+                  });
+                  else if (input && typeof input.forEach === "function") input.forEach(function (v, k) { pairs.push([String(k), String(v)]); });
+                  else if (input && typeof input === "object") Object.keys(input).forEach(function (k) { pairs.push([k, String(input[k])]); });
+                  this.get = function (key) { var p = pairs.find(function (x) { return x[0] === String(key); }); return p ? p[1] : null; };
+                  this.getAll = function (key) { return pairs.filter(function (x) { return x[0] === String(key); }).map(function (x) { return x[1]; }); };
+                  this.has = function (key) { return this.get(key) !== null; };
+                  this.append = function (key, value) { pairs.push([String(key), String(value)]); };
+                  this.set = function (key, value) { this.delete(key); this.append(key, value); };
+                  this.delete = function (key) { pairs = pairs.filter(function (x) { return x[0] !== String(key); }); };
+                  this.forEach = function (fn, self) { pairs.slice().forEach(function (x) { fn.call(self, x[1], x[0], this); }, this); };
+                  this.toString = function () { return pairs.map(function (x) { return encodeURIComponent(x[0]) + "=" + encodeURIComponent(x[1]); }).join("&"); };
+                };
+              }
+              if (typeof globalThis.URL === "undefined") {
+                globalThis.URL = function (value, base) {
+                  var raw = String(value || "");
+                  if (!/^https?:\\/\\//i.test(raw)) raw = smflixAbsUrl(raw, base || "");
+                  var match = /^(https?):\\/\\/([^\\/?#]+)([^?#]*)?(\\?[^#]*)?(#.*)?$/i.exec(raw);
+                  if (!match) throw new TypeError("Invalid URL: " + raw);
+                  var authority = match[2], at = authority.lastIndexOf("@");
+                  if (at >= 0) authority = authority.substring(at + 1);
+                  var hostParts = authority.split(":");
+                  this.protocol = match[1].toLowerCase() + ":";
+                  this.hostname = hostParts[0].toLowerCase();
+                  this.port = hostParts[1] || "";
+                  this.host = this.hostname + (this.port ? ":" + this.port : "");
+                  this.pathname = match[3] || "/";
+                  this.search = match[4] || "";
+                  this.hash = match[5] || "";
+                  this.origin = this.protocol + "//" + this.host;
+                  this.href = this.origin + this.pathname + this.search + this.hash;
+                  this.toString = function () { return this.href; };
+                };
+              }
+              if (typeof globalThis.TextDecoder === "undefined") {
+                globalThis.TextDecoder = function () {};
+                globalThis.TextDecoder.prototype.decode = function (input) {
+                  if (input == null) return "";
+                  var bytes = input;
+                  if (bytes && bytes.buffer) bytes = new Uint8Array(bytes.buffer, bytes.byteOffset || 0, bytes.byteLength);
+                  var binary = "";
+                  for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i] & 255);
+                  try { return decodeURIComponent(escape(binary)); } catch (_) { return binary; }
+                };
+              }
+              if (typeof globalThis.atob === "undefined") {
+                globalThis.atob = function (input) {
+                  var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                  var value = String(input).replace(/=+$/, ""), output = "", buffer = 0, bits = 0;
+                  for (var i = 0; i < value.length; i++) {
+                    var index = chars.indexOf(value.charAt(i)); if (index < 0) continue;
+                    buffer = (buffer << 6) | index; bits += 6;
+                    if (bits >= 8) { bits -= 8; output += String.fromCharCode((buffer >> bits) & 255); }
+                  }
+                  return output;
+                };
+              }
+              if (typeof globalThis.btoa === "undefined") {
+                globalThis.btoa = function (input) {
+                  var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", value = String(input), output = "";
+                  for (var i = 0; i < value.length; i += 3) {
+                    var a = value.charCodeAt(i) & 255, hasB = i + 1 < value.length, hasC = i + 2 < value.length;
+                    var b = hasB ? value.charCodeAt(i + 1) & 255 : 0, c = hasC ? value.charCodeAt(i + 2) & 255 : 0;
+                    output += chars.charAt(a >> 2) + chars.charAt(((a & 3) << 4) | (b >> 4)) +
+                      (hasB ? chars.charAt(((b & 15) << 2) | (c >> 6)) : "=") + (hasC ? chars.charAt(c & 63) : "=");
+                  }
+                  return output;
+                };
+              }
+              if (typeof globalThis.AbortController === "undefined") {
+                globalThis.AbortController = function () {
+                  var listeners = [];
+                  this.signal = { aborted: false, reason: undefined,
+                    addEventListener: function (name, fn) { if (name === "abort" && typeof fn === "function") listeners.push(fn); },
+                    removeEventListener: function (name, fn) { if (name === "abort") listeners = listeners.filter(function (item) { return item !== fn; }); }
+                  };
+                  this.abort = function (reason) {
+                    if (this.signal.aborted) return;
+                    this.signal.aborted = true; this.signal.reason = reason;
+                    listeners.slice().forEach(function (fn) { try { fn.call(null, { type: "abort", target: this.signal }); } catch (_) {} }, this);
+                  };
+                };
+              }
               if (typeof globalThis.Headers === "undefined") {
                 globalThis.Headers = function (initial) {
                   var values = {};
