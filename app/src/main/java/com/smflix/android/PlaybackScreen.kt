@@ -543,7 +543,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                     StreamInspector.Format.PROGRESSIVE -> "MP4 / Progressive"
                 }
                 playbackDiagnostic = StreamInspector.diagnostic(displayName, inspection)
-                if (inspection.httpStatus !in 200..299) {
+                if (inspection.httpStatus !in 200..299 && inspection.httpStatus !in setOf(401, 403, 405, 416)) {
                     throw IllegalStateException("$playbackDiagnostic • server did not return a successful response")
                 }
                 if (inspection.isHtml || inspection.contentType.equals("text/html", true) ||
@@ -556,10 +556,10 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 // Use the inspected redirect target and match Media3 MIME type to detected format.
                 val finalPlayableUrl = validatePlayableStreamUrl(inspection.finalUrl, "$streamCaller / StreamInspector.finalUrl")
                 val itemBuilder = MediaItem.Builder().setUri(Uri.parse(finalPlayableUrl))
-                when (inspection.format) {
-                    StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-                    StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-                    StreamInspector.Format.PROGRESSIVE -> {
+                when {
+                    selected.type.equals("HLS", true) || inspection.format == StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    selected.type.equals("DASH", true) || inspection.format == StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                    else -> {
                         val path = runCatching { java.net.URL(inspection.finalUrl).path.lowercase(Locale.ROOT) }.getOrDefault("")
                         if (inspection.contentType.equals("video/mp4", true) ||
                             inspection.contentType.equals("application/mp4", true) || path.endsWith(".mp4") || path.endsWith(".m4v")) {
@@ -654,6 +654,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
             val activeProfile = prefs.getString("active_profile", "Main Profile") ?: "Main Profile"
             val type = resolveStreamProviderContentType(film)
             val lookupIds = resolvePlaybackExternalLookupIds(context, film)
+            val manifestLookupIds = if (type == "series") lookupIds.map { "$it:${film.seasonNumber ?: 1}:${film.episodeNumber ?: 1}" } + lookupIds else lookupIds
             val snapshot = ExtensionEngine.state()
             if (snapshot.safeMode) return@withContext emptyList()
             val providers = snapshot.providers.filter {
@@ -667,7 +668,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 val supportedPrefixes = (0 until (prefixes?.length() ?: 0))
                     .map { prefixes?.optString(it).orEmpty().trim().lowercase() }
                     .filter { it.isNotBlank() }
-                val ids = lookupIds.filter { id ->
+                val ids = manifestLookupIds.filter { id ->
                     supportedPrefixes.isEmpty() || supportedPrefixes.any { id.lowercase().startsWith(it) }
                 }
                 for (lookupId in ids) {
