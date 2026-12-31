@@ -232,6 +232,21 @@ class IsolatedQuickJsAddonService : Service() {
             }.getOrDefault("")
             val bodyBytes = responseBody.toByteArray(Charsets.UTF_8).size
             val safeContentType = contentType.ifBlank { "unknown" }.take(120)
+            val diagnosticNote = if (
+                contentType.substringBefore(';').trim().equals("text/plain", ignoreCase = true) &&
+                bodyBytes == 1025
+            ) {
+                fun safeHeaderNames(raw: String): String = runCatching {
+                    val json = JSONObject(raw)
+                    json.keys().asSequence()
+                        .filter { it.matches(Regex("^[A-Za-z0-9-]{1,64}$")) }
+                        .map { it.lowercase() }.distinct().sorted().take(16)
+                        .joinToString(",").ifBlank { "none" }
+                }.getOrDefault("unavailable")
+                "textPlainCheck=plain-text-response requestHeaderNames=" +
+                    safeHeaderNames(headersJson) + " responseHeaderNames=" +
+                    safeHeaderNames(pending.headersJson) + " redirectHandling=broker-managed"
+            } else ""
             Log.i(
                 HTTP_LOG_TAG,
                 "operation=" + addonOperation + " method=" + method +
@@ -246,6 +261,7 @@ class IsolatedQuickJsAddonService : Service() {
                     putInt(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_STATUS, pending.statusCode)
                     putString(AddonRunnerIpc.KEY_DIAGNOSTIC_CONTENT_TYPE, safeContentType)
                     putInt(AddonRunnerIpc.KEY_DIAGNOSTIC_BODY_BYTES, bodyBytes)
+                    putString(AddonRunnerIpc.KEY_DIAGNOSTIC_HTTP_NOTE, diagnosticNote)
                 }
             }
             runCatching { client.send(diagnostic) }
@@ -825,7 +841,15 @@ class IsolatedQuickJsAddonService : Service() {
                     };
                     return response;
                   }
-                  var response = makeResponse(wire.body, wire.status, headerBag, String(url));
+                  if (wire.body != null && typeof wire.body !== "string") {
+                    throw new Error("Addon HTTP response body was not decoded UTF-8 text");
+                  }
+                  var responseStatus = Number(wire.status);
+                  if (!Number.isFinite(responseStatus) || responseStatus < 100 || responseStatus > 599) {
+                    throw new Error("Addon HTTP response status was invalid");
+                  }
+                  var responseBodyText = wire.body == null ? "" : wire.body;
+                  var response = makeResponse(responseBodyText, responseStatus, headerBag, String(url));
                   return Promise.resolve(response);
                 } catch (error) { return Promise.reject(error); }
               };
