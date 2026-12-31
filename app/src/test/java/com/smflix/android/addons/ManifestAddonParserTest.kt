@@ -30,7 +30,7 @@ class ManifestAddonParserTest {
         assertTrue(manifest.supportsResource("stream", "series", "tt123"))
         assertFalse(manifest.supportsResource("stream", "movie", "tt123"))
         assertFalse(manifest.supportsResource("stream", "series", "xx123"))
-        assertTrue(manifest.supportsResource("meta", "movie", "anything"))
+        assertTrue(manifest.supportsResource("meta", "movie", "tt123"))
     }
 
     @Test
