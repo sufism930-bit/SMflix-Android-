@@ -6,6 +6,8 @@ import com.smflix.android.data.repository.toFilm
 import com.smflix.android.data.datasource.ProviderConnectionDataSource
 
 import com.smflix.android.core.storage.ApiCredentialVault
+import com.smflix.android.core.storage.CatalogCacheEntry
+import com.smflix.android.core.storage.CatalogCacheStore
 
 import android.content.Context
 import androidx.compose.foundation.background
@@ -240,44 +242,40 @@ data class FilmDetailData(val cast: List<DetailPerson> = emptyList(), val crew: 
 
 
 
-private const val HOME_CACHE_PREFS = "smflix_home_catalogue_cache"
-
-fun readCachedHomeCatalogue(context: Context, category: String): List<Film> {
-    return try {
-        val raw = context.getSharedPreferences(HOME_CACHE_PREFS, Context.MODE_PRIVATE)
-            .getString("catalogue_$category", null) ?: return emptyList()
-        val root = JSONObject(raw)
-        val savedAt = root.optLong("savedAt", 0L)
-        if (savedAt <= 0L || System.currentTimeMillis() - savedAt > 7L * 24L * 60L * 60L * 1000L) return emptyList()
-        val array = root.optJSONArray("items") ?: return emptyList()
-        buildList {
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val title = item.optString("title")
-                if (title.isBlank()) continue
-                add(Film(title, item.optString("type"), item.optString("year", "—"),
-                    Color(0xFF394052), item.optString("description"), item.optString("rating", "NR"),
-                    item.optString("language"), item.optString("source"), item.optString("externalId"),
-                    item.optString("posterUrl")))
-            }
-        }
-    } catch (_: Exception) { emptyList() }
-}
+fun readCachedHomeCatalogue(context: Context, category: String): List<Film> =
+    CatalogCacheStore.read(context, category).map { entry ->
+        Film(
+            entry.title,
+            entry.type,
+            entry.year,
+            Color(0xFF394052),
+            entry.description,
+            entry.rating,
+            entry.language,
+            entry.source,
+            entry.externalId,
+            entry.posterUrl,
+        )
+    }
 
 private fun saveHomeCatalogue(context: Context, category: String, films: List<Film>) {
-    if (films.isEmpty()) return
-    try {
-        val items = org.json.JSONArray()
-        films.forEach { film ->
-            items.put(JSONObject().put("title", film.title).put("type", film.type).put("year", film.year)
-                .put("description", film.description).put("rating", film.contentRating)
-                .put("language", film.language).put("source", film.source).put("externalId", film.externalId)
-                .put("posterUrl", film.posterUrl))
-        }
-        val root = JSONObject().put("savedAt", System.currentTimeMillis()).put("items", items)
-        context.getSharedPreferences(HOME_CACHE_PREFS, Context.MODE_PRIVATE).edit()
-            .putString("catalogue_$category", root.toString()).apply()
-    } catch (_: Exception) { }
+    CatalogCacheStore.write(
+        context,
+        category,
+        films.map { film ->
+            CatalogCacheEntry(
+                title = film.title,
+                type = film.type,
+                year = film.year,
+                description = film.description,
+                rating = film.contentRating,
+                language = film.language,
+                source = film.source,
+                externalId = film.externalId,
+                posterUrl = film.posterUrl,
+            )
+        },
+    )
 }
 
 suspend fun loadHomeCatalogue(context: Context, category: String): List<Film> = withContext(Dispatchers.IO) {
