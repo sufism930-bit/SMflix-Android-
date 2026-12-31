@@ -91,11 +91,11 @@ fun AddonManifest.supportsResource(resourceName: String, type: String, id: Strin
     if (declarations.isEmpty()) {
         return resourceName in resources &&
             (types.isEmpty() || type in types) &&
-            (idPrefixes.isEmpty() || idPrefixes.any(id::startsWith))
+            (idPrefixes.isEmpty() || id.isBlank() || idPrefixes.any(id::startsWith))
     }
     return declarations.any { resource ->
         resource.name == resourceName &&
             (resource.types.isEmpty() || type in resource.types) &&
-            (resource.idPrefixes.isEmpty() || resource.idPrefixes.any(id::startsWith))
+            (resource.idPrefixes.isEmpty() || id.isBlank() || resource.idPrefixes.any(id::startsWith))
     }
 }
