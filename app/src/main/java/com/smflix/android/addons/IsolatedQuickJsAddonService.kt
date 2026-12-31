@@ -506,7 +506,7 @@ class IsolatedQuickJsAddonService : Service() {
                   try {
                     var message = String(rejected && rejected.message ? rejected.message : rejected);
                     var stack = rejected && rejected.stack ? String(rejected.stack) : "";
-                    state.error = message + (stack && stack.indexOf(message) < 0 ? "\\n" + stack : "");
+                    state.error = message + (stack && stack.indexOf(message) < 0 ? "\n" + stack : "");
                   } catch (_) { state.error = "Addon Promise rejected (stack unavailable)"; }
                   state.done = true;
                 });
@@ -550,6 +550,49 @@ class IsolatedQuickJsAddonService : Service() {
               globalThis.absUrl = globalThis.absUrl || smflixAbsUrl;
               globalThis.getAbsoluteUrl = globalThis.getAbsoluteUrl || smflixAbsUrl;
               globalThis.urljoin = globalThis.urljoin || smflixAbsUrl;
+              if (typeof globalThis.Headers === "undefined") {
+                globalThis.Headers = function (initial) {
+                  var values = {};
+                  if (initial && typeof initial.forEach === "function") initial.forEach(function (v, k) { values[k] = String(v); });
+                  else if (Array.isArray(initial)) initial.forEach(function (pair) { if (pair && pair.length > 1) values[pair[0]] = String(pair[1]); });
+                  else if (initial && typeof initial === "object") Object.keys(initial).forEach(function (k) { values[k] = String(initial[k]); });
+                  this.get = function (name) {
+                    var wanted = String(name).toLowerCase();
+                    var key = Object.keys(values).find(function (k) { return k.toLowerCase() === wanted; });
+                    return key == null ? null : values[key];
+                  };
+                  this.has = function (name) { return this.get(name) !== null; };
+                  this.set = function (name, value) { values[String(name)] = String(value); };
+                  this.append = function (name, value) { var old = this.get(name); this.set(name, old ? old + ", " + value : value); };
+                  this.delete = function (name) { var wanted = String(name).toLowerCase(); Object.keys(values).forEach(function (k) { if (k.toLowerCase() === wanted) delete values[k]; }); };
+                  this.forEach = function (fn, self) { Object.keys(values).forEach(function (k) { fn.call(self, values[k], k, this); }, this); };
+                  this.entries = function () { return Object.keys(values).map(function (k) { return [k, values[k]]; }); };
+                  this.keys = function () { return Object.keys(values); };
+                  this.values = function () { return Object.keys(values).map(function (k) { return values[k]; }); };
+                };
+              }
+              if (typeof globalThis.Response === "undefined") {
+                globalThis.Response = function (body, init) {
+                  init = init || {};
+                  var headers = new globalThis.Headers(init.headers || {});
+                  var status = Number(init.status || 200);
+                  var bodyText = body == null ? "" : String(body);
+                  this.ok = status >= 200 && status < 300;
+                  this.status = status;
+                  this.statusText = init.statusText || "";
+                  this.headers = headers;
+                  this.url = "";
+                  this.redirected = false;
+                  this.type = "default";
+                  this.bodyUsed = false;
+                  this.text = function () { this.bodyUsed = true; return Promise.resolve(bodyText); };
+                  this.json = function () { this.bodyUsed = true; try { return Promise.resolve(JSON.parse(bodyText)); } catch (e) { return Promise.reject(e); } };
+                  this.arrayBuffer = function () { this.bodyUsed = true; return Promise.resolve(bodyText); };
+                  this.blob = function () { this.bodyUsed = true; return Promise.resolve({ size: bodyText.length, type: headers.get("content-type") || "", text: function () { return Promise.resolve(bodyText); } }); };
+                  this.bytes = function () { this.bodyUsed = true; return Promise.resolve(bodyText); };
+                  this.clone = function () { return new globalThis.Response(bodyText, init); };
+                };
+              }
               globalThis.fetch = function (url, options) {
                 options = options || {};
                 var method = String(options.method || "GET").toUpperCase();
