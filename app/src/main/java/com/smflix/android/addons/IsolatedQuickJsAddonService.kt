@@ -324,27 +324,31 @@ class IsolatedQuickJsAddonService : Service() {
                 var searchFn = findFunction(["search"]);
                 var loadFn = findFunction(["load"]);
                 if (searchFn && loadFn) {
-                  var matches = callSync(searchFn, args);
-                  var entries = Array.isArray(matches) ? matches :
-                    (matches && Array.isArray(matches.results) ? matches.results :
-                    (matches && Array.isArray(matches.items) ? matches.items :
-                    (matches && Array.isArray(matches.results?.items) ? matches.results.items : [matches])));
-                  var loadedStreams = [];
-                  entries.slice(0, 20).forEach(function (entry) {
-                    var reference = entry;
-                    if (entry && typeof entry === "object") {
-                      reference = entry.url || entry.href || entry.link || entry.id || entry.slug || entry;
+                  // Search and load may each be synchronous or Promise-returning.
+                  value = (async function () {
+                    var matches = await searchFn.fn.apply(searchFn.owner, args);
+                    var entries = Array.isArray(matches) ? matches :
+                      (matches && Array.isArray(matches.results) ? matches.results :
+                      (matches && Array.isArray(matches.items) ? matches.items :
+                      (matches && Array.isArray(matches.results?.items) ? matches.results.items : [matches])));
+                    var loadedStreams = [];
+                    for (var i = 0; i < entries.length && i < 20; i++) {
+                      var entry = entries[i];
+                      var reference = entry;
+                      if (entry && typeof entry === "object") {
+                        reference = entry.url || entry.href || entry.link || entry.id || entry.slug || entry;
+                      }
+                      var loaded = await loadFn.fn.apply(loadFn.owner, [reference]);
+                      if (Array.isArray(loaded)) {
+                        loaded.forEach(function (item) { loadedStreams.push(item); });
+                      } else if (loaded && Array.isArray(loaded.streams)) {
+                        loaded.streams.forEach(function (item) { loadedStreams.push(item); });
+                      } else {
+                        loadedStreams.push(loaded);
+                      }
                     }
-                    var loaded = callSync(loadFn, [reference]);
-                    if (Array.isArray(loaded)) {
-                      loaded.forEach(function (item) { loadedStreams.push(item); });
-                    } else if (loaded && Array.isArray(loaded.streams)) {
-                      loaded.streams.forEach(function (item) { loadedStreams.push(item); });
-                    } else {
-                      loadedStreams.push(loaded);
-                    }
-                  });
-                  value = { streams: loadedStreams };
+                    return { streams: loadedStreams };
+                  })();
                 }
               }
               if (typeof value === "undefined") {
