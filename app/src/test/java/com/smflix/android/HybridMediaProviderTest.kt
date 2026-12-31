@@ -48,9 +48,9 @@ class HybridMediaProviderTest {
         )
     }
 
-    @Test fun onlyDeclarativeManifestProvidersCanBeEnabled() {
+    @Test fun manifestAndQuarantinedJavascriptProvidersCanBeEnabledButPackagesCannot() {
         assertTrue(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.MANIFEST))
-        assertFalse(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.JS_QUARANTINED))
+        assertTrue(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.JS_QUARANTINED))
         assertFalse(ExtensionEngine.isUserEnableable(ExtensionEngine.Format.PACKAGE_QUARANTINED))
     }
 
