@@ -449,7 +449,18 @@ class IsolatedQuickJsAddonService : Service() {
                     entries.sort(function (a, b) { return resultScore(b) - resultScore(a); });
                     var selected = entries[0];
                     var selectedScore = resultScore(selected);
-                    if (selectedScore < 10) throw new Error("Provider search found no reliable title match for " + metadata.title);
+                    if (selectedScore < 10) {
+                      try {
+                        var lowConfidenceFallback = await videoFn.fn.apply(videoFn.owner, [args[0], metadata.type || args[1], metadata]);
+                        if (lowConfidenceFallback != null) return lowConfidenceFallback;
+                      } catch (fallbackError) {
+                        var lowFallbackMessage = String(fallbackError && fallbackError.message ? fallbackError.message : fallbackError);
+                        throw new Error("Provider search found no reliable title match for " + metadata.title +
+                          "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback failed: " + lowFallbackMessage);
+                      }
+                      throw new Error("Provider search found no reliable title match for " + metadata.title +
+                        "; rawShape=" + JSON.stringify(rawSearchShape) + "; direct getVideoSources fallback returned empty");
+                    }
                     var detail = selected;
                     if (detailFn) {
                       try { detail = await detailFn.fn.apply(detailFn.owner, [selected]); }
