@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.quickjs.QuickJs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -28,6 +29,69 @@ class QuickJsPendingJobsInstrumentedTest {
             assertTrue("Expected one Promise reaction job", engine.executePendingJob())
             val result = engine.evaluate("globalThis.__smflixPromiseValue", "pending-job-result.js")
             assertEquals(17, (result as Number).toInt())
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
+    fun fetchPreservesLargeUtf8BodiesAndResponseMetadataForGetAndPost() {
+        val engine = QuickJs.create()
+        try {
+            engine.evaluate(IsolatedQuickJsAddonService.Companion.COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap-fetch-test.js")
+            val cases = listOf(
+                "GET" to ("A".repeat(300_000) + "雪🙂" + "B".repeat(20_000)),
+                "POST" to ("C".repeat(500_000) + "é漢字" + "D".repeat(30_000))
+            )
+            cases.forEach { (method, payload) ->
+                val body = JSONObject().put("data", payload).toString()
+                val expected = JSONObject.quote(body)
+                engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
+                    override fun httpRequest(url: String, requestMethod: String, requestBody: String, headersJson: String): String {
+                        assertEquals(method, requestMethod)
+                        if (method == "POST") assertEquals("request-body", requestBody)
+                        return JSONObject()
+                            .put("status", 200)
+                            .put("headers", JSONObject().put("Content-Type", "application/json; charset=utf-8"))
+                            .put("body", body)
+                            .toString()
+                    }
+                })
+                val requestBodyLiteral = if (method == "POST") "\"request-body\"" else "undefined"
+                engine.evaluate(
+                    """
+                    globalThis.__fetchExpected = $expected;
+                    globalThis.__fetchCheck = null;
+                    (async function () {
+                      var response = await fetch("https://provider.invalid/test", {
+                        method: "$method",
+                        body: $requestBodyLiteral
+                      });
+                      var text = await response.text();
+                      var parsed = await response.clone().json();
+                      globalThis.__fetchCheck = JSON.stringify({
+                        ok: response.ok,
+                        status: response.status,
+                        contentType: response.headers.get("content-type"),
+                        textMatches: text === globalThis.__fetchExpected,
+                        jsonMatches: parsed.data.length === ${payload.length},
+                        jsonTailMatches: parsed.data.slice(-4) === ${JSONObject.quote(payload.takeLast(4))}
+                      });
+                    })();
+                    """.trimIndent(),
+                    "smflix-addon-fetch-$method.js"
+                )
+                var jobs = 0
+                while (engine.executePendingJob() && jobs < 64) jobs++
+                val check = engine.evaluate("globalThis.__fetchCheck", "smflix-addon-fetch-result.js") as? String
+                val result = JSONObject(check ?: error("fetch $method did not complete"))
+                assertTrue("$method response.ok", result.getBoolean("ok"))
+                assertEquals(200, result.getInt("status"))
+                assertEquals("application/json; charset=utf-8", result.getString("contentType"))
+                assertTrue("$method text() must preserve the exact UTF-8 body", result.getBoolean("textMatches"))
+                assertTrue("$method json() must parse the full large payload", result.getBoolean("jsonMatches"))
+                assertTrue("$method UTF-8 tail must remain intact", result.getBoolean("jsonTailMatches"))
+            }
         } finally {
             engine.close()
         }
