@@ -1,0 +1,26 @@
+package com.smflix.android.domain.model
+
+/**
+ * Stable domain representation of a catalogue title.
+ *
+ * Provider-specific IDs and metadata stay explicit so different catalogue
+ * sources can be normalized without leaking API response models into UI.
+ */
+data class CatalogTitle(
+    val id: String,
+    val title: String,
+    val mediaType: MediaType,
+    val year: Int? = null,
+    val overview: String = "",
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val rating: Double? = null,
+    val originalLanguage: String? = null,
+    val providerId: String? = null,
+)
+
+enum class MediaType {
+    MOVIE,
+    SERIES,
+    ANIME,
+}
