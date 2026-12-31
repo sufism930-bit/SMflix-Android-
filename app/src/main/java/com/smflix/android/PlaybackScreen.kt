@@ -311,6 +311,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                 }
                 val type = resolveStreamProviderContentType(film)
                 val lookupIds = resolvePlaybackExternalLookupIds(context, film)
+                val manifestLookupIds = if (type == "series") lookupIds.map { "$it:${film.seasonNumber ?: 1}:${film.episodeNumber ?: 1}" } + lookupIds else lookupIds
                 val providerSnapshot = ExtensionEngine.state()
                 val manifestProviders = providerSnapshot.providers
                     .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST &&
@@ -328,7 +329,7 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                             if (advertisedPrefixes.isEmpty()) return true
                             return advertisedPrefixes.any { id.lowercase().startsWith(it) }
                         }
-                        val providerLookupIds = lookupIds.filter(::supportsLookupId)
+                        val providerLookupIds = manifestLookupIds.filter(::supportsLookupId)
                         if (providerLookupIds.isEmpty()) {
                             playbackDiagnosticLog("INFO", "Skipping provider=${provider.displayName} type=$type lookupIdCandidates=${lookupIds.joinToString()} reason=no matching manifest idPrefixes=${advertisedPrefixes.joinToString()}")
                             return@firstSuccessful null
@@ -724,8 +725,8 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                                         title = film.title,
                                         year = film.year,
                                         type = type,
-                                        season = film.seasonNumber,
-                                        episode = film.episodeNumber
+                                        season = if (type == "series") film.seasonNumber ?: 1 else film.seasonNumber,
+                                        episode = if (type == "series") film.episodeNumber ?: 1 else film.episodeNumber
                                     )
                                 ).streams
                             }
@@ -743,19 +744,22 @@ fun SMflixPlaybackScreen(film: Film, addonStream: com.smflix.android.addons.Addo
                             if (candidate.url in alreadyKnown || results.any { it.url == candidate.url }) continue
                             try {
                                 val safeUrl = validatePlayableStreamUrl(candidate.url, "QuickJS provider ${provider.name}")
-                                val probe = StreamInspector.inspect(
-                                    safeUrl, candidate.headers, "Addon $safeUrl",
-                                    connectTimeoutMs = 3_000, readTimeoutMs = 3_000, maxRedirects = 2
-                                )
-                                if (probe.httpStatus !in 200..299 || probe.isHtml ||
-                                    probe.contentType.equals("text/html", true) ||
-                                    probe.contentType.equals("application/xhtml+xml", true)) continue
+                                val declaredFormat = listOfNotNull(candidate.type, candidate.container, candidate.kind)
+                                    .joinToString(" ").lowercase(Locale.ROOT)
+                                val streamPath = safeUrl.substringBefore('?').lowercase(Locale.ROOT)
+                                val streamType = when {
+                                    streamPath.endsWith(".m3u8") || declaredFormat.contains("hls") || declaredFormat.contains("mpegurl") -> "HLS"
+                                    streamPath.endsWith(".mpd") || declaredFormat.contains("dash") -> "DASH"
+                                    streamPath.endsWith(".mkv") || declaredFormat.contains("matroska") -> "MKV"
+                                    streamPath.endsWith(".mp4") || declaredFormat.contains("mp4") -> "MP4"
+                                    else -> "Addon"
+                                }
                                 results += ExtensionEngine.StreamSource(
                                     provider.name,
                                     candidate.title?.takeIf { it.isNotBlank() } ?: candidate.quality ?: provider.name,
                                     safeUrl,
                                     candidate.quality,
-                                    "Addon",
+                                    streamType,
                                     candidate.headers
                                 )
                             } catch (failure: Exception) {
