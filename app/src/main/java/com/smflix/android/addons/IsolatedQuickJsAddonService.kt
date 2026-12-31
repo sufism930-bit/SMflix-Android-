@@ -722,8 +722,8 @@ class IsolatedQuickJsAddonService : Service() {
               if (typeof globalThis.URLSearchParams === "undefined") {
                 globalThis.URLSearchParams = function (input) {
                   var pairs = [];
-                  if (typeof input === "string") String(input).replace(/^\\?/, "").split("&").forEach(function (part) {
-                    if (!part) return; var bits = part.split("="); pairs.push([decodeURIComponent(bits[0].replace(/\\+/g, " ")), decodeURIComponent((bits.slice(1).join("=") || "").replace(/\\+/g, " "))]);
+                  if (typeof input === "string") String(input).replace(/^\?/, "").split("&").forEach(function (part) {
+                    if (!part) return; var bits = part.split("="); pairs.push([decodeURIComponent(bits[0].replace(/\+/g, " ")), decodeURIComponent((bits.slice(1).join("=") || "").replace(/\+/g, " "))]);
                   });
                   else if (input && typeof input.forEach === "function") input.forEach(function (v, k) { pairs.push([String(k), String(v)]); });
                   else if (input && typeof input === "object") Object.keys(input).forEach(function (k) { pairs.push([k, String(input[k])]); });
@@ -740,8 +740,8 @@ class IsolatedQuickJsAddonService : Service() {
               if (typeof globalThis.URL === "undefined") {
                 globalThis.URL = function (value, base) {
                   var raw = String(value || "");
-                  if (!/^https?:\\/\\//i.test(raw)) raw = smflixAbsUrl(raw, base || "");
-                  var match = /^(https?):\\/\\/([^\\/?#]+)([^?#]*)?(\\?[^#]*)?(#.*)?$/i.exec(raw);
+                  if (!/^https?:\/\//i.test(raw)) raw = smflixAbsUrl(raw, base || "");
+                  var match = /^(https?):\/\/([^\/?#]+)([^?#]*)?(\?[^#]*)?(#.*)?$/i.exec(raw);
                   if (!match) throw new TypeError("Invalid URL: " + raw);
                   var authority = match[2], at = authority.lastIndexOf("@");
                   if (at >= 0) authority = authority.substring(at + 1);
