@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.core.storage.ProfileLibraryStore
+
 import com.smflix.android.data.datasource.FilmDetailDataSource
 
 import android.os.Bundle
@@ -143,15 +145,18 @@ private fun SMflixApp(appVersion: String) {
     var hero by remember { mutableIntStateOf(0) }
     val saved = remember(settingsPrefs, activeProfile) {
         mutableStateListOf<Film>().apply {
-            val key = profileKey("watchlist_titles")
-            val legacy = if (activeProfile == "Main Profile") settingsPrefs.getStringSet("watchlist_titles", null) else null
-            val titles = settingsPrefs.getStringSet(key, legacy) ?: if (activeProfile == "Main Profile") setOf(films[1].title, films[2].title) else emptySet()
+            val titles = ProfileLibraryStore.readWatchlistTitles(
+                settingsPrefs,
+                activeProfile,
+                if (activeProfile == "Main Profile") setOf(films[1].title, films[2].title) else emptySet()
+            )
             addAll(films.filter { it.title in titles })
-            if (!settingsPrefs.contains(key)) settingsPrefs.edit().putStringSet(key, titles).apply()
         }
     }
     val watched = remember(settingsPrefs, activeProfile) {
-        mutableStateListOf<String>().apply { addAll(settingsPrefs.getStringSet(profileKey("watched_titles"), emptySet()) ?: emptySet()) }
+        mutableStateListOf<String>().apply {
+            addAll(ProfileLibraryStore.readWatchedTitles(settingsPrefs, activeProfile))
+        }
     }
     val hideWatched = settingsPrefs.getBoolean(profileKey("hide_watched_content"), settingsPrefs.getBoolean("hide_watched_content", false))
     fun watchedEntry(film: Film): String? {
@@ -161,11 +166,11 @@ private fun SMflixApp(appVersion: String) {
     val markWatched: (Film) -> Unit = { film ->
         val existing = watchedEntry(film)
         if (existing != null) watched.remove(existing) else watched.add(film.title)
-        settingsPrefs.edit().putStringSet(profileKey("watched_titles"), watched.toSet()).apply()
+        ProfileLibraryStore.writeWatchedTitles(settingsPrefs, activeProfile, watched.toSet())
     }
     val toggleSaved: (Film) -> Unit = { film ->
         if (saved.contains(film)) saved.remove(film) else saved.add(film)
-        settingsPrefs.edit().putStringSet(profileKey("watchlist_titles"), saved.map { it.title }.toSet()).apply()
+        ProfileLibraryStore.writeWatchlistTitles(settingsPrefs, activeProfile, saved.map { it.title }.toSet())
     }
     val removeSaved: (Film) -> Unit = { film ->
         saved.remove(film)
