@@ -102,6 +102,23 @@ class PolicyHttpDataSource(
         }
     }
 
+    private fun skipFully(source: InputStream, byteCount: Long) {
+        var remaining = byteCount
+        val scratch = ByteArray(8 * 1024)
+        while (remaining > 0L) {
+            val skipped = source.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+                continue
+            }
+            val read = source.read(scratch, 0, minOf(scratch.size.toLong(), remaining).toInt())
+            if (read == -1) {
+                throw EOFException("Media response ended before requested position $byteCount")
+            }
+            remaining -= read
+        }
+    }
+
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
