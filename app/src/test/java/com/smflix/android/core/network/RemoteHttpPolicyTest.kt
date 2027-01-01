@@ -180,7 +180,7 @@ class RemoteHttpPolicyTest {
             "X-Api-Key" to "secret-key",
             "X-Provider-Token" to "secret-token",
             "User-Agent" to "SMflix",
-            "Referer" to "https://provider.example/",
+            "Referer" to "https://provider.example/path?token=secret",
             "Accept-Language" to "en"
         )
         val result = RemoteHttpPolicy.headersAfterProbeRedirect(
@@ -191,7 +191,6 @@ class RemoteHttpPolicyTest {
         assertEquals(
             mapOf(
                 "User-Agent" to "SMflix",
-                "Referer" to "https://provider.example/",
                 "Accept-Language" to "en"
             ),
             result
