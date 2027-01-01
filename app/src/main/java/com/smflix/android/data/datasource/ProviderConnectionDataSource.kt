@@ -37,7 +37,7 @@ object ProviderConnectionDataSource {
                     }
                     "anilist" -> {
                         val payload = """{"query":"query { Media(id:1, type:ANIME) { id title { romaji } } }"}"""
-                        HttpJsonClient.request("https://graphql.anilist.co", "POST", body = payload)
+                        HttpJsonClient.publicPost("https://graphql.anilist.co", body = payload)
                         "Connected • AniList GraphQL available"
                     }
                     "kitsu" -> {
