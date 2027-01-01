@@ -3,6 +3,7 @@ package com.smflix.android
 import com.smflix.android.presentation.home.HomeScreen
 import com.smflix.android.presentation.collection.CollectionScreen
 import com.smflix.android.presentation.detail.DetailScreen
+import com.smflix.android.presentation.player.SMflixPlaybackScreen
 
 import com.smflix.android.domain.usecase.ContentRatingPolicy
 
