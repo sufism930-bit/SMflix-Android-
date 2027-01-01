@@ -30,8 +30,8 @@ object FilmDetailDataSource {
                     val kind = if (film.type.startsWith("SERIES", true)) "tv" else "movie"
                     suspend fun get(path: String): JSONObject {
                         val url = "https://api.themoviedb.org/3/" + path
-                        val raw = try { HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer " + token)) }
-                        catch (_: Exception) { HttpJsonClient.request(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
+                        val raw = try { HttpJsonClient.publicGet(url, headers = mapOf("Authorization" to "Bearer " + token)) }
+                        catch (_: Exception) { HttpJsonClient.publicGet(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
                         return JSONObject(raw)
                     }
                     val credits = get(kind + "/" + film.externalId + "/credits")
@@ -98,7 +98,7 @@ object FilmDetailDataSource {
                 "TVMAZE" -> {
                     if (film.externalId.toLongOrNull() == null) return@withContext FilmDetailData()
                     val id = film.externalId
-                    val castRoot = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/shows/" + id + "/cast"))
+                    val castRoot = org.json.JSONArray(HttpJsonClient.publicGet("https://api.tvmaze.com/shows/" + id + "/cast"))
                     val cast = buildList {
                         for (i in 0 until minOf(castRoot.length(), 12)) {
                             val item = castRoot.optJSONObject(i) ?: continue
@@ -107,7 +107,7 @@ object FilmDetailDataSource {
                             if (person.isNotBlank()) add(DetailPerson(person, character.ifBlank { "Cast" }))
                         }
                     }
-                    val episodeRoot = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/shows/" + id + "/episodes"))
+                    val episodeRoot = org.json.JSONArray(HttpJsonClient.publicGet("https://api.tvmaze.com/shows/" + id + "/episodes"))
                     val episodes = buildList {
                         for (i in 0 until minOf(episodeRoot.length(), 100)) {
                             val item = episodeRoot.optJSONObject(i) ?: continue
