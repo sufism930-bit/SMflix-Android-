@@ -65,8 +65,8 @@ object ExploreCollectionDataSource {
         } else if (token.isNotBlank() && ApiCredentialVault.enabled(context, "tmdb")) {
             suspend fun tmdb(path: String): org.json.JSONArray {
                 val url = "https://api.themoviedb.org/3/$path"
-                val raw = try { HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer $token")) }
-                    catch (_: Exception) { HttpJsonClient.request(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
+                val raw = try { HttpJsonClient.publicGet(url, headers = mapOf("Authorization" to "Bearer $token")) }
+                    catch (_: Exception) { HttpJsonClient.publicGet(url + (if (url.contains("?")) "&" else "?") + "api_key=" + URLEncoder.encode(token, "UTF-8")) }
                 return JSONObject(raw).optJSONArray("results") ?: org.json.JSONArray()
             }
             try {
