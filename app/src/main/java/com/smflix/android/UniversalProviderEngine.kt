@@ -1,5 +1,12 @@
 package com.smflix.android
 
+import com.smflix.android.data.addons.AddonRuntimeMappers
+import com.smflix.android.data.addons.AddonRuntimeMappers.toContract
+import com.smflix.android.data.addons.AddonRuntimeMappers.toUniversalModel
+import com.smflix.android.domain.addons.AddonProviderDiagnostic
+import com.smflix.android.domain.addons.AddonProviderHealth
+import com.smflix.android.domain.addons.AddonStream
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -36,6 +43,10 @@ object UniversalProviderEngine {
 
     @Synchronized fun health(id:String)=health[id] ?: Health(Status.UNKNOWN,null,0,0,0,0)
     @Synchronized fun diagnostics()=logs.toList()
+    /** Domain-facing health snapshot; legacy engine models remain source-compatible. */
+    fun healthContract(id:String): AddonProviderHealth = AddonRuntimeMappers.run { health(id).toContract() }
+    /** Domain-facing sanitized diagnostics snapshot. */
+    fun diagnosticsContracts(): List<AddonProviderDiagnostic> = diagnostics().map { AddonRuntimeMappers.run { it.toContract() } }
     @Synchronized fun record(id:String,ok:Boolean,latency:Long?,reason:String="") {
         val old=health(id); val fail=if(ok)0 else old.failures+1
         failures[id]=fail
@@ -64,21 +75,33 @@ object UniversalProviderEngine {
         val path=url.substringBefore('?').lowercase()
         return listOf(".m3u8",".mp4",".mkv",".mpd",".m3u").any{path.endsWith(it)}
     }
-    fun parsePlaylist(text:String,base:String):List<NormalizedStream> {
-        val out= mutableListOf<NormalizedStream>(); var title="Playlist item"
-        text.lineSequence().map{it.trim()}.filter{it.isNotEmpty()}.forEach { line ->
-            if(line.startsWith("#EXTINF",true)) title=line.substringAfter(',',"Playlist item").trim()
-            else if(!line.startsWith("#")) {
-                val resolved=runCatching{URL(URL(base),line).toString()}.getOrDefault(line)
-                val safe=runCatching{validateRemoteUrl(resolved)}.isSuccess
-                if(safe&&(resolved.startsWith("http://",true)||resolved.startsWith("https://",true))) {
-                    out.add(NormalizedStream("Playlist",title,resolved,null,if(resolved.substringBefore('?').endsWith(".m3u8",true))"HLS" else "HTTP"))
-                    title="Playlist item"
+    /** Parse playlists into engine-neutral domain streams. URL safety checks are unchanged. */
+    fun parsePlaylistContracts(text:String,base:String):List<AddonStream> {
+        val out = mutableListOf<AddonStream>()
+        var title = "Playlist item"
+        text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+            if (line.startsWith("#EXTINF", true)) title = line.substringAfter(',', "Playlist item").trim()
+            else if (!line.startsWith("#")) {
+                val resolved = runCatching { URL(URL(base), line).toString() }.getOrDefault(line)
+                val safe = runCatching { validateRemoteUrl(resolved) }.isSuccess
+                if (safe && (resolved.startsWith("http://", true) || resolved.startsWith("https://", true))) {
+                    out.add(AddonStream(
+                        name = "Playlist",
+                        title = title,
+                        url = resolved,
+                        type = if (resolved.substringBefore('?').endsWith(".m3u8", true)) "HLS" else "HTTP"
+                    ))
+                    title = "Playlist item"
                 }
             }
         }
         return out
     }
+
+    /** Compatibility API retained for existing playback and UI callers. */
+    fun parsePlaylist(text:String,base:String):List<NormalizedStream> =
+        parsePlaylistContracts(text, base).map { AddonRuntimeMappers.run { it.toUniversalModel() } }
+
     fun testUrl(address:String):Detection {
         val started=System.nanoTime()
         val url=address.trim()
@@ -117,19 +140,30 @@ object UniversalProviderEngine {
             o.optString("type").ifBlank{o.optString("media_type")}.ifBlank{null},o.optString("year").take(4).toIntOrNull(),
             o.optString("rating").toDoubleOrNull(),genres)
     }
-    fun mapRestStreams(json:JSONObject,provider:String):List<NormalizedStream> {
-        val array=json.optJSONArray("streams")?:json.optJSONArray("items")?:json.optJSONArray("results")?:JSONArray()
+    /** Normalize REST stream payloads directly into the shared domain contract. */
+    fun mapRestStreamContracts(json:JSONObject,provider:String):List<AddonStream> {
+        val array = json.optJSONArray("streams") ?: json.optJSONArray("items") ?: json.optJSONArray("results") ?: JSONArray()
         return (0 until array.length()).mapNotNull { i ->
-            val o=array.optJSONObject(i)?:return@mapNotNull null
-            val link=o.optString("url").ifBlank{o.optString("stream")}.ifBlank{o.optString("link")}
-            if(link.isBlank())null else NormalizedStream(o.optString("name").ifBlank{provider},o.optString("title").ifBlank{provider},link,
-                o.optString("quality").ifBlank{null},when {
-                    link.substringBefore('?').endsWith(".mpd",true) -> "DASH"
-                    link.substringBefore('?').endsWith(".m3u8",true) -> "HLS"
+            val o = array.optJSONObject(i) ?: return@mapNotNull null
+            val link = o.optString("url").ifBlank { o.optString("stream") }.ifBlank { o.optString("link") }
+            if (link.isBlank()) null else AddonStream(
+                name = o.optString("name").ifBlank { provider },
+                title = o.optString("title").ifBlank { provider },
+                url = link,
+                quality = o.optString("quality").ifBlank { null },
+                type = when {
+                    link.substringBefore('?').endsWith(".mpd", true) -> "DASH"
+                    link.substringBefore('?').endsWith(".m3u8", true) -> "HLS"
                     else -> "MP4"
-                })
+                }
+            )
         }
     }
+
+    /** Compatibility API retained for existing engine consumers. */
+    fun mapRestStreams(json:JSONObject,provider:String):List<NormalizedStream> =
+        mapRestStreamContracts(json, provider).map { AddonRuntimeMappers.run { it.toUniversalModel() } }
+
     private fun fetch(address:String):String {
         var current=address
         repeat(4) { hop ->
