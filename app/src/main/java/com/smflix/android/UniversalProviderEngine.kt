@@ -1,7 +1,6 @@
 package com.smflix.android
 
 import com.smflix.android.core.network.RemoteHttpPolicy
-
 import com.smflix.android.data.addons.AddonRuntimeMappers
 import com.smflix.android.data.addons.AddonRuntimeEventBus
 import com.smflix.android.data.addons.AddonRuntimeMappers.toContract
@@ -34,7 +33,6 @@ object UniversalProviderEngine {
     data class Health(val status:Status,val latencyMs:Long?,val checkedAt:Long,val ok:Int,val total:Int,val failures:Int)
 
     private const val TIMEOUT=8000
-    private const val MAX_BYTES=2*1024*1024
     private val health= mutableMapOf<String,Health>()
     private val logs= mutableListOf<Diagnostic>()
     private val failures= mutableMapOf<String,Int>()
