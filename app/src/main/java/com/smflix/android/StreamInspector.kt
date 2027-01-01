@@ -1,6 +1,6 @@
 package com.smflix.android
 
-import java.net.HttpURLConnection
+import com.smflix.android.core.network.RemoteHttpPolicy
 import java.net.URL
 import java.util.Locale
 
@@ -21,47 +21,25 @@ internal object StreamInspector {
     }
 
     fun inspect(url: String, headers: Map<String, String>, hint: String = ""): Result {
-        var current = URL(UniversalProviderEngine.validateRemoteUrl(url).toString())
-        var redirectCount = 0
-        while (redirectCount <= 5) {
-            val connection = (current.openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                requestMethod = "GET"
-                setRequestProperty("Range", "bytes=0-1023")
-                setRequestProperty("Accept", "*/*")
-                headers.forEach { (name, value) ->
-                    if (name.isNotBlank() && value.isNotBlank()) setRequestProperty(name, value)
-                }
-            }
-            try {
-                val status = connection.responseCode
-                if (status in 300..399) {
-                    val location = connection.getHeaderField("Location")
-                        ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
-                    if (redirectCount == 5) throw IllegalStateException("Too many stream redirects")
-                    val next = URL(current, location)
-                    current = URL(UniversalProviderEngine.validateRemoteUrl(next.toString()).toString())
-                    redirectCount++
-                    continue
-                }
-                val contentType = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
-                val body = runCatching {
-                    val input = if (status >= 400) connection.errorStream else connection.inputStream
-                    input?.use { stream -> ByteArray(1024).also { buffer ->
-                        val count = stream.read(buffer)
-                        if (count <= 0) byteArrayOf() else buffer.copyOf(count)
-                    } } ?: byteArrayOf()
-                }.getOrDefault(byteArrayOf())
-                val prefix = body.toString(Charsets.UTF_8).trimStart().take(256).lowercase(Locale.ROOT)
-                val format = detectFormat(current.toString(), contentType, prefix, hint)
-                return Result(format, status, contentType.ifBlank { "unknown" }, current.toString())
-            } finally {
-                connection.disconnect()
-            }
-        }
-        throw IllegalStateException("Too many stream redirects")
+        val response = RemoteHttpPolicy.getBytePrefix(
+            address = url,
+            headers = headers,
+            rangeHeader = "bytes=0-1023",
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 10_000,
+            maxBytes = 1024,
+            maxRedirects = 5
+        )
+        val contentType = response.contentType.lowercase(Locale.ROOT)
+        val prefix = response.bodyPrefix.toString(Charsets.UTF_8)
+            .trimStart().take(256).lowercase(Locale.ROOT)
+        val format = detectFormat(response.finalUrl, contentType, prefix, hint)
+        return Result(
+            format,
+            response.statusCode,
+            contentType.ifBlank { "unknown" },
+            response.finalUrl
+        )
     }
 
     internal fun detectFormat(url: String, contentType: String, bodyPrefix: String = "", hint: String = ""): Format {
