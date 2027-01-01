@@ -35,8 +35,8 @@ class PolicyHttpDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
-        check(dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET) {
-            "Only GET requests are supported by the secure media data source"
+        if (dataSpec.httpMethod != DataSpec.HTTP_METHOD_GET) {
+            throw IOException("Only GET requests are supported by the secure media data source")
         }
 
         // Media3 permits a zero-byte DataSpec. Complete it locally instead of sending
