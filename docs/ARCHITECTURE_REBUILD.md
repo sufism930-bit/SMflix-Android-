@@ -303,3 +303,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Preserved manual redirect handling, per-hop public URL validation, the existing redirect count, request headers, status handling, timeouts, and response-size limits. The existing RequestOptions flag and error-message fields remain source-compatible.
 - Added pure JVM tests for case-insensitive host matching with equivalent default ports, different-host rejection, port-change rejection, and HTTPS-downgrade rejection.
 - No provider URLs, credentials, request payloads, provider health behavior, catalogue mapping, playback, UI, persistence, or signing configuration were intentionally changed. Full CI verification is required before considering this slice complete.
+
+
+### Phase AU fifteenth slice — Additional non-public IP range blocking
+- Extended shared outbound URL validation to explicitly reject IPv6 unique-local addresses (fc00::/7) and IPv4 shared address space (100.64.0.0/10), which are not consistently covered by the JVM generic site-local checks.
+- Retained existing rejection of any-local, loopback, link-local, site-local, and multicast addresses; all DNS-resolved addresses must still pass validation.
+- Added JVM regression tests for both ends of the IPv4 shared range, representative IPv6 unique-local addresses, and acceptance of a public IPv4 address.
+- No endpoint, redirect count, request header, timeout, response cap, catalogue mapping, playback, UI, persistence, or signing behavior was intentionally changed. Full CI verification is required.
