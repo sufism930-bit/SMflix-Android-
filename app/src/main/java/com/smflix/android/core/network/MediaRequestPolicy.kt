@@ -39,12 +39,20 @@ internal object MediaRequestPolicy {
         }
         require(requestedPosition >= 0L) { "Media request position cannot be negative" }
         if (requestedLength == 0L) return 0L
+
+        // A 206 response's Content-Length is the size of the returned range.
+        // A 200 response that ignored Range reports the whole object, so subtract
+        // the locally skipped prefix before applying the caller's requested cap.
         val availableFromResponse = if (responseContentLength >= 0L) {
             (responseContentLength - if (serverIgnoredRange) requestedPosition else 0L)
                 .coerceAtLeast(0L)
         } else {
             LENGTH_UNSET
         }
-        return if (requestedLength != LENGTH_UNSET) requestedLength else availableFromResponse
+        return when {
+            requestedLength == LENGTH_UNSET -> availableFromResponse
+            availableFromResponse == LENGTH_UNSET -> requestedLength
+            else -> minOf(requestedLength, availableFromResponse)
+        }
     }
 }
