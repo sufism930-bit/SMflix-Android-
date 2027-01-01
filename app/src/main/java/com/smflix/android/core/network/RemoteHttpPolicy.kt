@@ -1,16 +1,22 @@
 package com.smflix.android.core.network
 
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /**
- * Shared outbound HTTP boundary for remote add-on/provider metadata.
- *
- * Every initial URL and redirect target is validated before a connection is opened.
- * Redirects are handled manually so a redirect cannot bypass host/IP restrictions.
+ * Shared outbound HTTP boundary. OkHttp's custom DNS resolver validates and returns
+ * the exact InetAddress list used by its socket route planner. This closes the
+ * validate-then-resolve-again gap present when URLConnection resolves a hostname
+ * independently after a preliminary DNS check.
  */
 object RemoteHttpPolicy {
     data class ValidationMessages(
@@ -50,17 +56,40 @@ object RemoteHttpPolicy {
         require(parsed.host.isNotBlank()) { messages.missingHost }
         val host = parsed.host.lowercase()
         require(host !in setOf("localhost", "localhost.localdomain")) { messages.localHost }
-        val resolved = InetAddress.getAllByName(parsed.host)
-        require(resolved.isNotEmpty() && resolved.all { ip ->
-            !isDisallowedAddress(ip)
-        }) { messages.privateAddress }
+        resolvePublicAddresses(parsed.host, { InetAddress.getAllByName(it) }, messages.localHost, messages.privateAddress)
         return parsed
     }
 
     /**
-     * Rejects non-public address classes beyond the JVM generic local-address flags.
-     * Java's isSiteLocalAddress does not cover IPv6 unique-local (fc00::/7)
-     * or IPv4 shared address space (100.64.0.0/10).
+     * Resolve and validate every answer as one set. The returned addresses are
+     * passed directly to OkHttp's route planner; OkHttp retains the original URL
+     * hostname for HTTP Host, TLS SNI, and certificate hostname verification.
+     */
+    internal fun resolvePublicAddresses(
+        hostname: String,
+        lookup: (String) -> Array<InetAddress>,
+        localHostMessage: String = "Local hosts are not allowed",
+        privateAddressMessage: String = "Private or local network addresses are not allowed"
+    ): List<InetAddress> {
+        require(hostname.isNotBlank()) { "URL host is missing" }
+        require(hostname.lowercase() !in setOf("localhost", "localhost.localdomain")) {
+            localHostMessage
+        }
+        val resolved = lookup(hostname)
+        require(resolved.isNotEmpty() && resolved.all { ip -> !isDisallowedAddress(ip) }) {
+            privateAddressMessage
+        }
+        return resolved.toList()
+    }
+
+    /** DNS callback used by every actual OkHttp connection, not just preflight validation. */
+    internal fun createPublicDns(lookup: (String) -> Array<InetAddress>): Dns =
+        Dns { hostname -> resolvePublicAddresses(hostname, lookup) }
+
+    /**
+     * Rejects non-public address classes beyond JVM generic local-address flags.
+     * Explicitly covers IPv6 unique-local (fc00::/7), IPv4 shared space
+     * (100.64.0.0/10), and IPv4-mapped IPv6 representations.
      */
     internal fun isDisallowedAddress(address: InetAddress): Boolean {
         if (address.isAnyLocalAddress || address.isLoopbackAddress ||
@@ -70,12 +99,39 @@ object RemoteHttpPolicy {
 
         val bytes = address.address.map { it.toInt() and 0xff }
         if (bytes.size == 16) {
-            return (bytes[0] and 0xfe) == 0xfc
+            if ((bytes[0] and 0xfe) == 0xfc) return true
+            val mappedV4 = bytes.take(10).all { it == 0 } && bytes[10] == 0xff && bytes[11] == 0xff
+            if (mappedV4) return isDisallowedIpv4(bytes.takeLast(4))
+            return false
         }
-        if (bytes.size == 4) {
-            return bytes[0] == 100 && bytes[1] in 64..127
-        }
+        if (bytes.size == 4) return isDisallowedIpv4(bytes)
         return true
+    }
+
+    private fun isDisallowedIpv4(bytes: List<Int>): Boolean {
+        if (bytes.size != 4) return true
+        if (bytes[0] == 100 && bytes[1] in 64..127) return true
+        return false
+    }
+
+    private fun newClient(options: RequestOptions): OkHttpClient =
+        OkHttpClient.Builder()
+            .dns(createPublicDns { InetAddress.getAllByName(it) })
+            .followRedirects(false)
+            .followSslRedirects(false)
+            // Do not delegate target DNS resolution to an HTTP proxy; the socket must use our pinned IPs.
+            .proxy(Proxy.NO_PROXY)
+            .connectTimeout(options.connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(options.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+
+    private fun requestBuilder(
+        address: String,
+        headers: Map<String, String>
+    ): Request.Builder {
+        return Request.Builder().url(address).apply {
+            headers.forEach { (name, value) -> header(name, value) }
+        }
     }
 
     fun getText(
@@ -84,56 +140,51 @@ object RemoteHttpPolicy {
         validationMessages: ValidationMessages = ValidationMessages()
     ): TextResponse {
         var current = address
+        val client = newClient(options)
         for (hop in 0..options.maxRedirects) {
             validatePublicHttpUrl(current, validationMessages)
-            val connection = (URL(current).openConnection() as HttpURLConnection)
-            try {
-                connection.instanceFollowRedirects = false
-                connection.requestMethod = "GET"
-                connection.connectTimeout = options.connectTimeoutMs
-                connection.readTimeout = options.readTimeoutMs
-                options.headers.forEach { (name, value) ->
-                    connection.setRequestProperty(name, value)
-                }
-                val status = connection.responseCode
-                if (status in 300..399) {
-                    require(hop < options.maxRedirects) { options.redirectLimitMessage }
-                    val location = connection.getHeaderField("Location")
-                        ?: throw IllegalStateException(options.missingLocationMessage)
-                    val redirect = URL(URL(current), location)
-                    if (options.sameHostRedirectsOnly) {
-                        require(sameOriginRedirectAllowed(URL(current), redirect)) {
-                            options.crossHostRedirectMessage
-                        }
+            val request = requestBuilder(current, options.headers).get().build()
+            val response = client.newCall(request).execute()
+            val status = response.code
+            if (status in 300..399) {
+                val location = response.header("Location")
+                response.close()
+                require(hop < options.maxRedirects) { options.redirectLimitMessage }
+                val redirectLocation = location
+                    ?: throw IllegalStateException(options.missingLocationMessage)
+                val redirect = URL(URL(current), redirectLocation)
+                if (options.sameHostRedirectsOnly) {
+                    require(sameOriginRedirectAllowed(URL(current), redirect)) {
+                        options.crossHostRedirectMessage
                     }
-                    current = redirect.toString()
-                    continue
                 }
-                val stream = when {
-                    status in 200..299 -> connection.inputStream
-                    options.readErrorBody -> connection.errorStream
-                    else -> null
-                }
-                val body = stream?.use {
-                    readLimited(it, options.maxBytes, options.responseTooLargeMessage)
-                } ?: if (status in 200..299 || options.readErrorBody) {
-                    throw IllegalStateException(options.emptyBodyMessage)
+                current = redirect.toString()
+                continue
+            }
+            try {
+                val responseBody = response.body
+                val body = if (responseBody != null && (status in 200..299 || options.readErrorBody)) {
+                    responseBody.byteStream().use {
+                        readLimited(it, options.maxBytes, options.responseTooLargeMessage)
+                    }
                 } else {
                     ""
                 }
+                if (status in 200..299 && responseBody == null) {
+                    throw IllegalStateException(options.emptyBodyMessage)
+                }
+                if (options.readErrorBody && status !in 200..299 && responseBody == null) {
+                    throw IllegalStateException(options.emptyBodyMessage)
+                }
                 return TextResponse(status, body)
             } finally {
-                connection.disconnect()
+                response.close()
             }
         }
         throw IllegalStateException(options.redirectLimitMessage)
     }
 
-
-    /**
-     * Performs a bounded JSON POST. Only 307/308 redirects are followed so the
-     * method and request body are never silently rewritten as GET.
-     */
+    /** Bounded JSON POST; only 307/308 redirects preserve and replay its method/body. */
     fun postText(
         address: String,
         body: String,
@@ -143,55 +194,50 @@ object RemoteHttpPolicy {
     ): TextResponse {
         var current = address
         val payload = encodePostBody(body)
+        val client = newClient(options)
         for (hop in 0..options.maxRedirects) {
             validatePublicHttpUrl(current, validationMessages)
-            val connection = URL(current).openConnection() as HttpURLConnection
+            val request = requestBuilder(current, options.headers)
+                .post(payload.toRequestBody(contentType.toMediaType()))
+                .build()
+            val response = client.newCall(request).execute()
+            val status = response.code
+            if (status in 300..399) {
+                val location = response.header("Location")
+                response.close()
+                require(shouldFollowPostRedirect(status)) {
+                    "POST redirect must preserve the request method"
+                }
+                require(hop < options.maxRedirects) { options.redirectLimitMessage }
+                val redirectLocation = location
+                    ?: throw IllegalStateException(options.missingLocationMessage)
+                val redirect = URL(URL(current), redirectLocation)
+                require(sameOriginRedirectAllowed(URL(current), redirect)) {
+                    options.crossHostRedirectMessage
+                }
+                current = redirect.toString()
+                continue
+            }
             try {
-                connection.instanceFollowRedirects = false
-                connection.requestMethod = "POST"
-                connection.connectTimeout = options.connectTimeoutMs
-                connection.readTimeout = options.readTimeoutMs
-                connection.doOutput = true
-                options.headers.forEach { (name, value) ->
-                    connection.setRequestProperty(name, value)
-                }
-                connection.setRequestProperty("Content-Type", contentType)
-                connection.setFixedLengthStreamingMode(payload.size)
-                connection.outputStream.use { it.write(payload) }
-                val status = connection.responseCode
-                if (status in 300..399) {
-                    require(shouldFollowPostRedirect(status)) {
-                        "POST redirect must preserve the request method"
+                val responseBody = response.body
+                val responseText = if (status in 200..299 && responseBody != null) {
+                    responseBody.byteStream().use {
+                        readLimited(it, options.maxBytes, options.responseTooLargeMessage)
                     }
-                    require(hop < options.maxRedirects) { options.redirectLimitMessage }
-                    val location = connection.getHeaderField("Location")
-                        ?: throw IllegalStateException(options.missingLocationMessage)
-                    val redirect = URL(URL(current), location)
-                    require(sameOriginRedirectAllowed(URL(current), redirect)) {
-                        options.crossHostRedirectMessage
-                    }
-                    current = redirect.toString()
-                    continue
+                } else {
+                    ""
                 }
-                val stream = if (status in 200..299) connection.inputStream else null
-                val response = stream?.use {
-                    readLimited(it, options.maxBytes, options.responseTooLargeMessage)
-                } ?: if (status in 200..299) {
+                if (status in 200..299 && responseBody == null) {
                     throw IllegalStateException(options.emptyBodyMessage)
-                } else ""
-                return TextResponse(status, response)
+                }
+                return TextResponse(status, responseText)
             } finally {
-                connection.disconnect()
+                response.close()
             }
         }
         throw IllegalStateException(options.redirectLimitMessage)
     }
 
-    /**
-     * Keeps credential-bearing provider requests on the same origin across redirects.
-     * A host-only comparison is insufficient: changing ports or downgrading HTTPS
-     * could otherwise forward authorization/custom headers to a different endpoint.
-     */
     internal fun sameOriginRedirectAllowed(current: URL, redirect: URL): Boolean =
         current.protocol.equals(redirect.protocol, ignoreCase = true) &&
             current.host.equals(redirect.host, ignoreCase = true) &&
@@ -204,10 +250,8 @@ object RemoteHttpPolicy {
         else -> url.defaultPort
     }
 
-    /** UTF-8 encoding shared by POST execution and focused JVM regression tests. */
     internal fun encodePostBody(body: String): ByteArray = body.toByteArray(Charsets.UTF_8)
 
-    /** POST may only follow redirects that explicitly preserve method and body. */
     internal fun shouldFollowPostRedirect(statusCode: Int): Boolean =
         statusCode == 307 || statusCode == 308
 
@@ -218,10 +262,7 @@ object RemoteHttpPolicy {
         val bodyPrefix: ByteArray
     )
 
-    /**
-     * Performs a bounded GET probe for media inspection. Redirects are validated
-     * individually and only a small response prefix is read.
-     */
+    /** Bounded GET probe for media inspection with DNS checks at socket connection time. */
     fun getBytePrefix(
         address: String,
         headers: Map<String, String>,
@@ -233,50 +274,45 @@ object RemoteHttpPolicy {
     ): ProbeResponse {
         require(maxBytes > 0) { "Probe byte limit must be positive" }
         require(maxRedirects >= 0) { "Redirect limit cannot be negative" }
+        val options = RequestOptions(connectTimeoutMs, readTimeoutMs, maxBytes, maxRedirects)
+        val client = newClient(options)
         var current = address
         var requestHeaders = headers
         for (hop in 0..maxRedirects) {
             validatePublicHttpUrl(current)
-            val connection = URL(current).openConnection() as HttpURLConnection
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = connectTimeoutMs
-                connection.readTimeout = readTimeoutMs
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("Range", rangeHeader)
-                connection.setRequestProperty("Accept", "*/*")
+            val request = Request.Builder().url(current).apply {
+                header("Range", rangeHeader)
+                header("Accept", "*/*")
                 requestHeaders.forEach { (name, value) ->
-                    if (name.isNotBlank() && value.isNotBlank()) connection.setRequestProperty(name, value)
+                    if (name.isNotBlank() && value.isNotBlank()) header(name, value)
                 }
-                val status = connection.responseCode
-                if (status in 300..399) {
-                    require(hop < maxRedirects) { "Too many stream redirects" }
-                    val location = connection.getHeaderField("Location")
-                        ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
-                    val redirect = URL(URL(current), location)
-                    requestHeaders = headersAfterProbeRedirect(requestHeaders, URL(current), redirect)
-                    current = redirect.toString()
-                    continue
-                }
-                val contentType = connection.contentType.orEmpty().substringBefore(';').trim()
-                val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            }.get().build()
+            val response = client.newCall(request).execute()
+            val status = response.code
+            if (status in 300..399) {
+                val location = response.header("Location")
+                response.close()
+                require(hop < maxRedirects) { "Too many stream redirects" }
+                val redirectLocation = location
+                    ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
+                val redirect = URL(URL(current), redirectLocation)
+                requestHeaders = headersAfterProbeRedirect(requestHeaders, URL(current), redirect)
+                current = redirect.toString()
+                continue
+            }
+            try {
+                val contentType = response.header("Content-Type").orEmpty().substringBefore(';').trim()
                 val prefix = runCatching {
-                    stream?.use { readBytePrefix(it, maxBytes) } ?: byteArrayOf()
+                    response.body?.byteStream()?.use { readBytePrefix(it, maxBytes) } ?: byteArrayOf()
                 }.getOrDefault(byteArrayOf())
                 return ProbeResponse(status, contentType, current, prefix)
             } finally {
-                connection.disconnect()
+                response.close()
             }
         }
         throw IllegalStateException("Too many stream redirects")
     }
 
-    /**
-     * Cross-origin media redirects may legitimately lead to a CDN. Follow them,
-     * but do not forward provider credentials or arbitrary custom headers there.
-     * A conservative allowlist retains only headers commonly needed for media
-     * negotiation; once removed, sensitive headers stay removed for later hops.
-     */
     internal fun headersAfterProbeRedirect(
         headers: Map<String, String>,
         current: URL,

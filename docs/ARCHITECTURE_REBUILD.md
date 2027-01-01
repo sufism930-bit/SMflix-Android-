@@ -327,3 +327,13 @@ The first code slice introduces only platform-independent domain contracts and a
 - Every redirect target continues to pass the shared HTTP(S)/public-address validation before a connection is opened; the five-hop probe limit and 1024-byte response-prefix cap remain unchanged.
 - Added pure JVM tests covering cross-origin credential/custom-header stripping, same-origin header preservation, and non-restoration across a multi-hop redirect chain.
 - This reduces credential-forwarding exposure but does not solve DNS rebinding/validation-to-connect TOCTOU; robust DNS pinning remains a separate networking task. No playback URL selection, player UI, provider ordering, preferences, persistence, or signing behavior was changed. Full JVM and Debug APK CI verification is required.
+
+
+### Phase AU eighteenth slice — DNS rebinding and connection-time address pinning
+- Replaced the shared policy's URLConnection transport with OkHttp and a custom DNS resolver.
+- The resolver validates every DNS answer immediately before OkHttp builds its socket route and returns that exact validated address list to the route planner. A DNS answer that changes between preflight validation and connection-time lookup is rejected before a socket is opened.
+- OkHttp retains the URL hostname for the HTTP Host header, TLS SNI, and standard certificate hostname verification; no trust-all TLS manager, hostname-verifier bypass, or URL-to-IP rewrite is used.
+- Manual redirect handling remains in place. Each redirect target is preflight-validated and its actual connection-time DNS answers are independently validated and pinned. Existing redirect limits, same-origin credential rules, media cross-origin header stripping, request timeouts, response caps, status behavior, and UTF-8 body handling are retained.
+- Added JVM tests for a public-to-private DNS answer change between validation and connection-time resolution, mixed public/private DNS answers, and IPv4-mapped IPv6 loopback rejection.
+- This protects the shared RemoteHttpPolicy request paths. It does not claim to control independent networking performed by Media3 playback or third-party libraries that do not use this policy; those paths require their own network-stack integration review.
+- No application ID, version, signing configuration, provider format, credentials, persistence, UI, or playback-selection behavior was intentionally changed. Full JVM and Debug APK CI verification is required.
