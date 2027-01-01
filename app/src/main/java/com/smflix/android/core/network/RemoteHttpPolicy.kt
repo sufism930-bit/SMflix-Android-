@@ -52,10 +52,30 @@ object RemoteHttpPolicy {
         require(host !in setOf("localhost", "localhost.localdomain")) { messages.localHost }
         val resolved = InetAddress.getAllByName(parsed.host)
         require(resolved.isNotEmpty() && resolved.all { ip ->
-            !ip.isAnyLocalAddress && !ip.isLoopbackAddress && !ip.isLinkLocalAddress &&
-                !ip.isSiteLocalAddress && !ip.isMulticastAddress
+            !isDisallowedAddress(ip)
         }) { messages.privateAddress }
         return parsed
+    }
+
+    /**
+     * Rejects non-public address classes beyond the JVM generic local-address flags.
+     * Java's isSiteLocalAddress does not cover IPv6 unique-local (fc00::/7)
+     * or IPv4 shared address space (100.64.0.0/10).
+     */
+    internal fun isDisallowedAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress ||
+            address.isLinkLocalAddress || address.isSiteLocalAddress ||
+            address.isMulticastAddress
+        ) return true
+
+        val bytes = address.address.map { it.toInt() and 0xff }
+        if (bytes.size == 16) {
+            return (bytes[0] and 0xfe) == 0xfc
+        }
+        if (bytes.size == 4) {
+            return bytes[0] == 100 && bytes[1] in 64..127
+        }
+        return true
     }
 
     fun getText(
