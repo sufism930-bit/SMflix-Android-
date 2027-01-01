@@ -54,6 +54,7 @@ import com.smflix.android.data.datasource.PolicyHttpDataSource
 import com.smflix.android.core.network.RemoteHttpPolicy
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -289,7 +290,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         .build()
                 }
                 if (externalSubtitles.isNotEmpty()) itemBuilder.setSubtitleConfigurations(externalSubtitles)
-                val mediaSource = DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory).createMediaSource(itemBuilder.build())
+                // Give transient network failures a bounded retry window. Media3's default policy
+                // still treats non-retryable HTTP responses according to its built-in rules.
+                val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(4)
+                val mediaSource = DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(httpFactory)
+                    .setLoadErrorHandlingPolicy(loadErrorPolicy)
+                    .createMediaSource(itemBuilder.build())
                 player.setMediaSource(mediaSource)
                 if (resumeEnabled) player.seekTo(PlaybackProgressStore.read(appPrefs, film.externalId))
                 player.prepare()
