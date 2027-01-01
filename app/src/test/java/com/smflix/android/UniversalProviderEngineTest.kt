@@ -3,6 +3,7 @@ package com.smflix.android
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 
 class UniversalProviderEngineTest {
     @Test
@@ -58,4 +59,48 @@ javascript:alert(1)
         assertEquals(1, streams.size)
         assertTrue(streams.single().url.startsWith("https://"))
     }
+    @Test
+    fun playlistContractApiPreservesNormalizedStreamData() {
+        val playlist = """#EXTM3U
+#EXTINF:-1,Contract item
+https://8.8.8.8/contract.m3u8
+"""
+        val streams = UniversalProviderEngine.parsePlaylistContracts(playlist, "https://8.8.8.8/list.m3u")
+        assertEquals(1, streams.size)
+        assertEquals("Contract item", streams.single().title)
+        assertEquals("https://8.8.8.8/contract.m3u8", streams.single().url)
+        assertEquals("HLS", streams.single().type)
+        assertEquals(streams.single(), com.smflix.android.data.addons.AddonRuntimeMappers.run {
+            UniversalProviderEngine.parsePlaylist(playlist, "https://8.8.8.8/list.m3u").single().toContract()
+        })
+    }
+
+    @Test
+    fun restStreamsCanBeConsumedAsNeutralContracts() {
+        val payload = JSONObject().put("streams", org.json.JSONArray().put(
+            JSONObject()
+                .put("name", "REST provider")
+                .put("title", "Film")
+                .put("url", "https://8.8.8.8/film.mpd")
+                .put("quality", "1080p")
+        ))
+        val stream = UniversalProviderEngine.mapRestStreamContracts(payload, "Fallback").single()
+        assertEquals("REST provider", stream.name)
+        assertEquals("Film", stream.title)
+        assertEquals("DASH", stream.type)
+        assertEquals("1080p", stream.quality)
+    }
+
+    @Test
+    fun providerHealthAndDiagnosticsExposeNeutralSnapshots() {
+        UniversalProviderEngine.clearDiagnostics()
+        UniversalProviderEngine.record("contract-provider", true, 3000, "ignored")
+        val health = UniversalProviderEngine.healthContract("contract-provider")
+        val diagnostic = UniversalProviderEngine.diagnosticsContracts().first { it.provider == "contract-provider" }
+        assertEquals(com.smflix.android.domain.addons.AddonHealthStatus.SLOW, health.status)
+        assertEquals(1, health.successCount)
+        assertEquals(1, health.totalChecks)
+        assertEquals("SUCCESS", diagnostic.level)
+    }
+
 }
