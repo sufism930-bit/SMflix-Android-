@@ -170,12 +170,15 @@ object RemoteHttpPolicy {
                 require(hop < options.maxRedirects) { options.redirectLimitMessage }
                 val redirectLocation = location
                     ?: throw IllegalStateException(options.missingLocationMessage)
-                val redirect = URL(URL(current), redirectLocation)
+                val currentUrl = URL(current)
+                val redirect = URL(currentUrl, redirectLocation)
                 if (options.sameHostRedirectsOnly) {
-                    require(sameOriginRedirectAllowed(URL(current), redirect)) {
+                    require(sameOriginRedirectAllowed(currentUrl, redirect)) {
                         options.crossHostRedirectMessage
                     }
                 }
+                // Never forward provider credentials or custom headers to a different origin.
+                requestHeaders = headersAfterGetRedirect(requestHeaders, currentUrl, redirect)
                 current = redirect.toString()
                 continue
             }
@@ -331,10 +334,23 @@ object RemoteHttpPolicy {
         throw IllegalStateException("Too many stream redirects")
     }
 
+    /** Preserve request headers only while a redirect remains on the same origin. */
+    internal fun headersAfterGetRedirect(
+        headers: Map<String, String>,
+        current: URL,
+        redirect: URL
+    ): Map<String, String> = headersAfterCrossOriginRedirect(current, redirect, headers)
+
     internal fun headersAfterProbeRedirect(
         headers: Map<String, String>,
         current: URL,
         redirect: URL
+    ): Map<String, String> = headersAfterCrossOriginRedirect(current, redirect, headers)
+
+    private fun headersAfterCrossOriginRedirect(
+        current: URL,
+        redirect: URL,
+        headers: Map<String, String>
     ): Map<String, String> {
         if (sameOriginRedirectAllowed(current, redirect)) return headers
         val safeCrossOriginHeaders = setOf("accept", "accept-language", "user-agent")

@@ -202,4 +202,62 @@ class RemoteHttpPolicyTest {
         )
         assertEquals(true, RemoteHttpPolicy.isDisallowedAddress(mappedLoopback))
     }
+    @Test fun getRedirectCrossOriginDropsCredentialsAndUnknownCustomHeaders() {
+        val headers = mapOf(
+            "Authorization" to "Bearer secret",
+            "Cookie" to "session=secret",
+            "X-Api-Key" to "secret-key",
+            "X-Provider-Token" to "secret-token",
+            "X-Custom-Header" to "private-value",
+            "Referer" to "https://provider.example/path?token=secret",
+            "Accept" to "application/json",
+            "Accept-Language" to "en",
+            "User-Agent" to "SMflix"
+        )
+        val result = RemoteHttpPolicy.headersAfterGetRedirect(
+            headers, URL("https://provider.example/api"), URL("https://cdn.example/api")
+        )
+        assertEquals(
+            mapOf(
+                "Accept" to "application/json",
+                "Accept-Language" to "en",
+                "User-Agent" to "SMflix"
+            ),
+            result
+        )
+    }
+
+    @Test fun getRedirectSameOriginPreservesAllHeaders() {
+        val headers = mapOf(
+            "Authorization" to "Bearer secret",
+            "Cookie" to "session=secret",
+            "X-Provider-Token" to "secret-token",
+            "X-Custom-Header" to "private-value"
+        )
+        val result = RemoteHttpPolicy.headersAfterGetRedirect(
+            headers, URL("https://provider.example/api"), URL("https://provider.example/v2/api")
+        )
+        assertEquals(headers, result)
+    }
+
+    @Test fun getRedirectChainCannotRestoreHeadersRemovedAtFirstCrossOriginHop() {
+        val original = mapOf(
+            "Authorization" to "Bearer secret",
+            "Cookie" to "session=secret",
+            "X-Provider-Token" to "secret-token",
+            "Accept" to "application/json",
+            "User-Agent" to "SMflix"
+        )
+        val firstHop = RemoteHttpPolicy.headersAfterGetRedirect(
+            original, URL("https://provider.example/api"), URL("https://cdn.example/api")
+        )
+        val secondHop = RemoteHttpPolicy.headersAfterGetRedirect(
+            firstHop, URL("https://cdn.example/api"), URL("https://edge.example/api")
+        )
+        assertEquals(
+            mapOf("Accept" to "application/json", "User-Agent" to "SMflix"),
+            secondHop
+        )
+    }
+
 }
