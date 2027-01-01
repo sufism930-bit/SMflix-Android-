@@ -62,10 +62,23 @@ internal object AddonRuntimeMappers {
 
     fun UniversalProviderEngine.Diagnostic.toContract() = AddonProviderDiagnostic(
         timestamp = at,
-        provider = provider,
+        provider = sanitizeDiagnosticText(provider),
         level = level,
-        reason = reason
+        reason = sanitizeDiagnosticText(reason)
     )
+
+    fun ExtensionEngine.Log.toContract() = AddonProviderDiagnostic(
+        timestamp = at,
+        provider = sanitizeDiagnosticText(source),
+        level = level,
+        reason = sanitizeDiagnosticText(message)
+    )
+
+    private fun sanitizeDiagnosticText(value: String): String = value
+        .replace(Regex("(?i)(authorization\\s*[:=]\\s*(?:bearer\\s+)?)[^\\s,;]+"), "$1[REDACTED]")
+        .replace(Regex("(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)(=|%3D)[^&\\s,;]+"), "$1$2[REDACTED]")
+        .replace(Regex("(?i)(https?://)[^/@\\s]+:[^/@\\s]+@"), "$1[REDACTED]@")
+        .take(500)
 
     fun UniversalProviderEngine.Health.toContract() = AddonProviderHealth(
         status = when (status) {
