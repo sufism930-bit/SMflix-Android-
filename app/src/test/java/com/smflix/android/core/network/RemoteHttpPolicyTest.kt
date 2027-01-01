@@ -31,7 +31,7 @@ class RemoteHttpPolicyTest {
     fun boundedReaderAcceptsPayloadAtLimitAndPreservesUtf8() {
         val value = RemoteHttpPolicy.readLimited(
             ByteArrayInputStream("café".toByteArray(Charsets.UTF_8)),
-            maxBytes = 4,
+            maxBytes = 5,
             tooLargeMessage = "too large"
         )
         assertEquals("café", value)
@@ -47,6 +47,17 @@ class RemoteHttpPolicyTest {
             )
         }
     }
+    @Test
+    fun boundedReaderRejectsMultibytePayloadByActualUtf8ByteCount() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteHttpPolicy.readLimited(
+                ByteArrayInputStream("éé".toByteArray(Charsets.UTF_8)),
+                maxBytes = 3,
+                tooLargeMessage = "payload cap exceeded"
+            )
+        }
+    }
+
     @Test
     fun bytePrefixReaderReturnsOnlyRequestedPrefix() {
         val value = RemoteHttpPolicy.readBytePrefix(
