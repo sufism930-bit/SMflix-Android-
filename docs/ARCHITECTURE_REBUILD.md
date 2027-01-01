@@ -175,3 +175,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Added data-layer compatibility mappers for both existing stream models and the universal provider health/diagnostic models. Existing public engine model signatures remain unchanged while consumers can migrate incrementally.
 - Added JVM coverage for round-trip stream mapping, headers/subtitle preservation, health counters/status mapping, and construction of the neutral stream contract.
 - This slice does not change provider networking, URL validation, playback selection, local diagnostics storage, UI, preferences, or signing. Executable add-on packages remain quarantined.
+
+### Universal provider engine contract integration
+- Updated playlist parsing and REST stream normalization to produce the neutral AddonStream domain contract as their canonical internal output.
+- Retained the existing NormalizedStream return APIs as compatibility wrappers, mapping contract values back to the legacy model for current callers.
+- Added domain-facing provider health and sanitized diagnostics snapshots while retaining the existing engine-facing health and diagnostics APIs.
+- Added JVM coverage for playlist contract output, REST stream normalization, and neutral health/diagnostic snapshots.
+- Existing URL validation, redirect/private-network checks, stream metadata, playback-facing compatibility, and diagnostic sanitization remain unchanged. No UI, persistence, provider install format, or signing behavior changed.
