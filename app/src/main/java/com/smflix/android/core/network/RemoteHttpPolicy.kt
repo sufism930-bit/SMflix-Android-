@@ -82,7 +82,7 @@ object RemoteHttpPolicy {
                         ?: throw IllegalStateException(options.missingLocationMessage)
                     val redirect = URL(URL(current), location)
                     if (options.sameHostRedirectsOnly) {
-                        require(sameHostRedirectAllowed(URL(current).host, redirect.host)) {
+                        require(sameOriginRedirectAllowed(URL(current), redirect)) {
                             options.crossHostRedirectMessage
                         }
                     }
@@ -163,9 +163,22 @@ object RemoteHttpPolicy {
         throw IllegalStateException(options.redirectLimitMessage)
     }
 
-    /** Keeps credential-bearing provider requests on their configured host across redirects. */
-    internal fun sameHostRedirectAllowed(currentHost: String, redirectHost: String): Boolean =
-        currentHost.equals(redirectHost, ignoreCase = true)
+    /**
+     * Keeps credential-bearing provider requests on the same origin across redirects.
+     * A host-only comparison is insufficient: changing ports or downgrading HTTPS
+     * could otherwise forward authorization/custom headers to a different endpoint.
+     */
+    internal fun sameOriginRedirectAllowed(current: URL, redirect: URL): Boolean =
+        current.protocol.equals(redirect.protocol, ignoreCase = true) &&
+            current.host.equals(redirect.host, ignoreCase = true) &&
+            effectivePort(current) == effectivePort(redirect)
+
+    private fun effectivePort(url: URL): Int = when {
+        url.port >= 0 -> url.port
+        url.protocol.equals("https", ignoreCase = true) -> 443
+        url.protocol.equals("http", ignoreCase = true) -> 80
+        else -> url.defaultPort
+    }
 
     /** UTF-8 encoding shared by POST execution and focused JVM regression tests. */
     internal fun encodePostBody(body: String): ByteArray = body.toByteArray(Charsets.UTF_8)
