@@ -77,9 +77,9 @@ object FilmPosterDataSource {
                         val endpoint = if (film.type.startsWith("ANIME")) "multi" else media
                         val url = "https://api.themoviedb.org/3/search/$endpoint?query=$query&include_adult=false&page=1"
                         val response = try {
-                            HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer $tmdbToken"))
+                            HttpJsonClient.publicGet(url, headers = mapOf("Authorization" to "Bearer $tmdbToken"))
                         } catch (_: Exception) {
-                            HttpJsonClient.request(url + "&api_key=" + URLEncoder.encode(tmdbToken, "UTF-8"))
+                            HttpJsonClient.publicGet(url + "&api_key=" + URLEncoder.encode(tmdbToken, "UTF-8"))
                         }
                         val results = JSONObject(response).optJSONArray("results") ?: org.json.JSONArray()
                         for (i in 0 until results.length()) {
@@ -106,7 +106,7 @@ object FilmPosterDataSource {
                         val keyValue = ApiCredentialVault.read(context, "omdb").orEmpty()
                         if (keyValue.isNotBlank()) {
                             val query = URLEncoder.encode(title, "UTF-8")
-                            val results = JSONObject(HttpJsonClient.request(
+                            val results = JSONObject(HttpJsonClient.publicGet(
                                 "https://www.omdbapi.com/?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&s=$query"
                             )).optJSONArray("Search") ?: org.json.JSONArray()
                             for (i in 0 until minOf(results.length(), 10)) {
@@ -128,7 +128,7 @@ object FilmPosterDataSource {
                         val keyValue = ApiCredentialVault.read(context, "mdblist").orEmpty()
                         if (keyValue.isNotBlank()) {
                             val query = URLEncoder.encode(title, "UTF-8")
-                            val results = JSONObject(HttpJsonClient.request(
+                            val results = JSONObject(HttpJsonClient.publicGet(
                                 "https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(keyValue, "UTF-8")}&query=$query&limit=10"
                             )).optJSONArray("search") ?: org.json.JSONArray()
                             for (i in 0 until minOf(results.length(), 10)) {
@@ -148,7 +148,7 @@ object FilmPosterDataSource {
                 if (resolved == null && film.type.startsWith("SERIES")) {
                     try {
                         val query = URLEncoder.encode(title, "UTF-8")
-                        val results = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/search/shows?q=$query"))
+                        val results = org.json.JSONArray(HttpJsonClient.publicGet("https://api.tvmaze.com/search/shows?q=$query"))
                         for (i in 0 until minOf(results.length(), 10)) {
                             val show = results.optJSONObject(i)?.optJSONObject("show") ?: continue
                             if (show.optString("name").lowercase().replace(Regex("[^a-z0-9]"), "") == normalized) {
@@ -169,7 +169,7 @@ object FilmPosterDataSource {
                             "query",
                             "query { Media(search:\"$safeTitle\", type:ANIME) { title { romaji english } coverImage { extraLarge large } } }"
                         ).toString()
-                        val results = JSONObject(HttpJsonClient.request(
+                        val results = JSONObject(HttpJsonClient.publicGet(
                             "https://graphql.anilist.co", "POST", body = payload
                         )).optJSONObject("data")?.optJSONObject("Media")
                         val names = results?.optJSONObject("title")
