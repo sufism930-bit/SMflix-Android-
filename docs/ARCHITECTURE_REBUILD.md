@@ -209,3 +209,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept the existing ExtensionEngine detection method as a compatibility wrapper for current callers and tests.
 - Removed UniversalProviderEngine's direct dependency on ExtensionEngine for manifest classification; both runtimes now depend on the shared detector for this decision.
 - Preserved the existing URL-path and JSON-shape rules, including local-JVM-safe raw JSON value checks. No provider install, networking, quarantine, UI, persistence, or signing behavior changed.
+
+### Universal provider neutral subtitle boundary
+- Removed the UniversalProviderEngine normalized stream model's dependency on the ExtensionEngine subtitle model; it now carries the shared AddonSubtitle domain contract directly.
+- Updated the declarative REST runtime to construct neutral subtitle descriptors and updated compatibility mappers to preserve subtitle metadata when crossing to legacy stream APIs.
+- Added JVM regression coverage for neutral subtitle mapping through the UniversalProviderEngine stream compatibility model.
+- Existing subtitle IDs, URLs, language/label values, stream headers, playback-facing normalized stream shape, provider health, URL validation, and quarantined executable-package policy remain unchanged. No UI, persistence, or signing configuration changed.
