@@ -47,4 +47,19 @@ class RemoteHttpPolicyTest {
             )
         }
     }
+    @Test
+    fun bytePrefixReaderReturnsOnlyRequestedPrefix() {
+        val value = RemoteHttpPolicy.readBytePrefix(
+            ByteArrayInputStream("0123456789".toByteArray(Charsets.UTF_8)),
+            maxBytes = 4
+        )
+        assertEquals("0123", value.toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun bytePrefixReaderReturnsEmptyForEmptyStream() {
+        val value = RemoteHttpPolicy.readBytePrefix(ByteArrayInputStream(byteArrayOf()), maxBytes = 8)
+        assertEquals(0, value.size)
+    }
+
 }
