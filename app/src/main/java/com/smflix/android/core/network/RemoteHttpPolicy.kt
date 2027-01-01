@@ -234,6 +234,7 @@ object RemoteHttpPolicy {
         require(maxBytes > 0) { "Probe byte limit must be positive" }
         require(maxRedirects >= 0) { "Redirect limit cannot be negative" }
         var current = address
+        var requestHeaders = headers
         for (hop in 0..maxRedirects) {
             validatePublicHttpUrl(current)
             val connection = URL(current).openConnection() as HttpURLConnection
@@ -244,7 +245,7 @@ object RemoteHttpPolicy {
                 connection.requestMethod = "GET"
                 connection.setRequestProperty("Range", rangeHeader)
                 connection.setRequestProperty("Accept", "*/*")
-                headers.forEach { (name, value) ->
+                requestHeaders.forEach { (name, value) ->
                     if (name.isNotBlank() && value.isNotBlank()) connection.setRequestProperty(name, value)
                 }
                 val status = connection.responseCode
@@ -252,7 +253,9 @@ object RemoteHttpPolicy {
                     require(hop < maxRedirects) { "Too many stream redirects" }
                     val location = connection.getHeaderField("Location")
                         ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
-                    current = URL(URL(current), location).toString()
+                    val redirect = URL(URL(current), location)
+                    requestHeaders = headersAfterProbeRedirect(requestHeaders, URL(current), redirect)
+                    current = redirect.toString()
                     continue
                 }
                 val contentType = connection.contentType.orEmpty().substringBefore(';').trim()
@@ -266,6 +269,22 @@ object RemoteHttpPolicy {
             }
         }
         throw IllegalStateException("Too many stream redirects")
+    }
+
+    /**
+     * Cross-origin media redirects may legitimately lead to a CDN. Follow them,
+     * but do not forward provider credentials or arbitrary custom headers there.
+     * A conservative allowlist retains only headers commonly needed for media
+     * negotiation; once removed, sensitive headers stay removed for later hops.
+     */
+    internal fun headersAfterProbeRedirect(
+        headers: Map<String, String>,
+        current: URL,
+        redirect: URL
+    ): Map<String, String> {
+        if (sameOriginRedirectAllowed(current, redirect)) return headers
+        val safeCrossOriginHeaders = setOf("accept", "accept-language", "user-agent", "referer")
+        return headers.filterKeys { name -> name.lowercase() in safeCrossOriginHeaders }
     }
 
     internal fun readBytePrefix(input: InputStream, maxBytes: Int): ByteArray {
