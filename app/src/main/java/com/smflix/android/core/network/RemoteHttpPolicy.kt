@@ -149,7 +149,9 @@ object RemoteHttpPolicy {
                 }
                 val contentType = connection.contentType.orEmpty().substringBefore(';').trim()
                 val stream = if (status >= 400) connection.errorStream else connection.inputStream
-                val prefix = stream?.use { readBytePrefix(it, maxBytes) } ?: byteArrayOf()
+                val prefix = runCatching {
+                    stream?.use { readBytePrefix(it, maxBytes) } ?: byteArrayOf()
+                }.getOrDefault(byteArrayOf())
                 return ProbeResponse(status, contentType, current, prefix)
             } finally {
                 connection.disconnect()
