@@ -1,7 +1,6 @@
 package com.smflix.android
 
 import com.smflix.android.core.network.RemoteHttpPolicy
-
 import com.smflix.android.data.addons.ApertureAddonAdapter
 import com.smflix.android.domain.addons.AddonCategory
 import com.smflix.android.domain.addons.AddonStream
@@ -26,7 +25,6 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object ExtensionEngine {
     const val REQUEST_TIMEOUT_MS = 6_000
-    private const val MAX_BYTES = 2 * 1024 * 1024
 
     enum class Format { MANIFEST, REPOSITORY, JS_QUARANTINED, PACKAGE_QUARANTINED }
     enum class Category { STREAMS, CATALOGS, SUBTITLES, METADATA, OTHER }
