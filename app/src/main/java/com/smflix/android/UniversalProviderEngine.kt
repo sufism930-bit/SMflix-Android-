@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.core.network.RemoteHttpPolicy
+
 import com.smflix.android.data.addons.AddonRuntimeMappers
 import com.smflix.android.data.addons.AddonRuntimeEventBus
 import com.smflix.android.data.addons.AddonRuntimeMappers.toContract
@@ -12,12 +14,8 @@ import com.smflix.android.domain.addons.AddonRuntimeEvent
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.net.InetAddress
-import java.io.BufferedReader
-import java.io.InputStreamReader
 
 /**
  * Data-only universal resolver. Remote executable modules are deliberately quarantined:
@@ -65,13 +63,16 @@ object UniversalProviderEngine {
     private fun sanitize(s:String)=s.replace(Regex("https?://\\S+"),"[URL]").replace(Regex("(?i)(token|api[_-]?key|authorization)=?[^&\\s]+"),"$1=[REDACTED]").take(220)
 
     fun validateRemoteUrl(address:String) {
-        val parsed=URL(address)
-        require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) media URLs are supported"}
-        require(parsed.userInfo==null&&parsed.host.isNotBlank()){"Invalid remote URL"}
-        val host=parsed.host.lowercase()
-        require(host !in setOf("localhost","localhost.localdomain")){"Local host blocked"}
-        val ips=InetAddress.getAllByName(parsed.host)
-        require(ips.isNotEmpty()&&ips.all{!it.isAnyLocalAddress&&!it.isLoopbackAddress&&!it.isLinkLocalAddress&&!it.isSiteLocalAddress&&!it.isMulticastAddress}){"Private network address blocked"}
+        RemoteHttpPolicy.validatePublicHttpUrl(
+            address,
+            RemoteHttpPolicy.ValidationMessages(
+                scheme = "Only HTTP(S) media URLs are supported",
+                credentials = "Invalid remote URL",
+                missingHost = "Invalid remote URL",
+                localHost = "Local host blocked",
+                privateAddress = "Private network address blocked"
+            )
+        )
     }
 
     fun isDirectMedia(url:String):Boolean {
@@ -168,27 +169,27 @@ object UniversalProviderEngine {
         mapRestStreamContracts(json, provider).map { AddonRuntimeMappers.run { it.toUniversalModel() } }
 
     private fun fetch(address:String):String {
-        var current=address
-        repeat(4) { hop ->
-            val parsed=URL(current); require(parsed.userInfo==null){"URL credentials are not allowed"}
-            val host=parsed.host.lowercase(); require(host !in setOf("localhost","localhost.localdomain")){"Local host blocked"}
-            val ips=InetAddress.getAllByName(parsed.host)
-            require(ips.isNotEmpty()&&ips.all{!it.isAnyLocalAddress&&!it.isLoopbackAddress&&!it.isLinkLocalAddress&&!it.isSiteLocalAddress&&!it.isMulticastAddress}){"Private network address blocked"}
-            val c=parsed.openConnection() as HttpURLConnection
-            try {
-                c.instanceFollowRedirects=false;c.connectTimeout=TIMEOUT;c.readTimeout=TIMEOUT
-                c.setRequestProperty("Accept","application/json, text/plain, */*")
-                val code=c.responseCode
-                if(code in 300..399) { require(hop<3){"Too many redirects"};current=URL(parsed,c.getHeaderField("Location")?:error("Redirect missing location")).toString();return@repeat }
-                require(code in 200..299){"HTTP $code"}
-                val stream=c.inputStream
-                return BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use { r ->
-                    val b=StringBuilder();val buf=CharArray(4096);var n=0
-                    while(true){val k=r.read(buf);if(k<0)break;n+=k;require(n<=MAX_BYTES){"Response exceeds 2MB"};b.append(buf,0,k)}
-                    b.toString()
-                }
-            } finally { c.disconnect() }
-        }
-        error("Redirect did not resolve")
+        val response = RemoteHttpPolicy.getText(
+            address,
+            RemoteHttpPolicy.RequestOptions(
+                connectTimeoutMs = TIMEOUT,
+                readTimeoutMs = TIMEOUT,
+                headers = mapOf("Accept" to "application/json, text/plain, */*"),
+                readErrorBody = false,
+                redirectLimitMessage = "Too many redirects",
+                missingLocationMessage = "Redirect missing location",
+                responseTooLargeMessage = "Response exceeds 2MB"
+            ),
+            RemoteHttpPolicy.ValidationMessages(
+                scheme = "Only HTTP(S) media URLs are supported",
+                credentials = "Invalid remote URL",
+                missingHost = "Invalid remote URL",
+                localHost = "Local host blocked",
+                privateAddress = "Private network address blocked"
+            )
+        )
+        require(response.statusCode in 200..299) { "HTTP ${response.statusCode}" }
+        return response.body
     }
+
 }
