@@ -7,6 +7,22 @@ import org.json.JSONObject
 
 class UniversalProviderEngineTest {
     @Test
+    fun sharedManifestDetectorClassifiesManifestShapesWithoutEngineCoupling() {
+        assertTrue(StremioManifestDetector.isManifestPayload(
+            "https://example.com/addon/manifest.json",
+            JSONObject()
+        ))
+        assertTrue(StremioManifestDetector.isManifestPayload(
+            "https://example.com/addon",
+            JSONObject("""{"id":"catalog-addon","catalogs":[{"type":"movie"}]}""")
+        ))
+        assertTrue(StremioManifestDetector.isManifestPayload(
+            "https://example.com/addon",
+            JSONObject("""{"id":"stream-addon","resources":["stream"]}""")
+        ))
+    }
+
+    @Test
     fun directMediaExtensionsAreRecognizedWithoutNetworkAccess() {
         listOf("https://media.example/video.mp4", "https://media.example/master.m3u8",
             "https://media.example/video.mpd", "https://media.example/channel.m3u")
