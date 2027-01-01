@@ -32,7 +32,9 @@ object RemoteHttpPolicy {
         val emptyBodyMessage: String = "Empty HTTP response",
         val redirectLimitMessage: String = "Too many redirects",
         val missingLocationMessage: String = "Redirect missing Location",
-        val responseTooLargeMessage: String = "HTTP response exceeds size limit"
+        val responseTooLargeMessage: String = "HTTP response exceeds size limit",
+        val sameHostRedirectsOnly: Boolean = false,
+        val crossHostRedirectMessage: String = "Cross-host redirects are not allowed"
     )
 
     data class TextResponse(val statusCode: Int, val body: String)
@@ -79,7 +81,13 @@ object RemoteHttpPolicy {
                     require(hop < options.maxRedirects) { options.redirectLimitMessage }
                     val location = connection.getHeaderField("Location")
                         ?: throw IllegalStateException(options.missingLocationMessage)
-                    current = URL(URL(current), location).toString()
+                    val redirect = URL(URL(current), location)
+                    if (options.sameHostRedirectsOnly) {
+                        require(sameHostRedirectAllowed(URL(current).host, redirect.host)) {
+                            options.crossHostRedirectMessage
+                        }
+                    }
+                    current = redirect.toString()
                     continue
                 }
                 val stream = when {
@@ -155,6 +163,10 @@ object RemoteHttpPolicy {
         }
         throw IllegalStateException(options.redirectLimitMessage)
     }
+
+    /** Keeps credential-bearing provider requests on their configured host across redirects. */
+    internal fun sameHostRedirectAllowed(currentHost: String, redirectHost: String): Boolean =
+        currentHost.equals(redirectHost, ignoreCase = true)
 
     /** UTF-8 encoding shared by POST execution and focused JVM regression tests. */
     internal fun encodePostBody(body: String): ByteArray = body.toByteArray(Charsets.UTF_8)
