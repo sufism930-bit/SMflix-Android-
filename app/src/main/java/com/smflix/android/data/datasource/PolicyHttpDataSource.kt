@@ -5,12 +5,13 @@ import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DataSourceException
 import com.smflix.android.core.network.RemoteHttpPolicy
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.net.URL
+
+private const val MEDIA_LENGTH_UNSET = -1L
 
 /**
  * Media3 network source that routes every manifest, segment, key and subtitle GET through
@@ -28,7 +29,7 @@ class PolicyHttpDataSource(
     private var openedDataSpec: DataSpec? = null
     private var resolvedUri: Uri? = null
     private var responseHeaders: Map<String, List<String>> = emptyMap()
-    private var bytesRemaining: Long = C.LENGTH_UNSET
+    private var bytesRemaining: Long = MEDIA_LENGTH_UNSET
     private var opened = false
 
     override fun open(dataSpec: DataSpec): Long {
@@ -72,10 +73,10 @@ class PolicyHttpDataSource(
             val availableFromResponse = if (contentLength >= 0) {
                 (contentLength - if (ignoredRange) dataSpec.position else 0L).coerceAtLeast(0L)
             } else {
-                C.LENGTH_UNSET
+                MEDIA_LENGTH_UNSET
             }
             bytesRemaining = when {
-                dataSpec.length != C.LENGTH_UNSET -> dataSpec.length
+                dataSpec.length != MEDIA_LENGTH_UNSET -> dataSpec.length
                 else -> availableFromResponse
             }
             openedDataSpec = dataSpec
@@ -95,14 +96,14 @@ class PolicyHttpDataSource(
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val source = input ?: throw IOException("Media source is not open")
-        val read = source.read(buffer, offset, if (bytesRemaining == C.LENGTH_UNSET) length else minOf(length.toLong(), bytesRemaining).toInt())
+        val read = source.read(buffer, offset, if (bytesRemaining == MEDIA_LENGTH_UNSET) length else minOf(length.toLong(), bytesRemaining).toInt())
         if (read == -1) {
-            if (bytesRemaining > 0L && bytesRemaining != C.LENGTH_UNSET) {
+            if (bytesRemaining > 0L && bytesRemaining != MEDIA_LENGTH_UNSET) {
                 throw EOFException("Media response ended before the requested byte range was complete")
             }
             return C.RESULT_END_OF_INPUT
         }
-        if (bytesRemaining != C.LENGTH_UNSET) bytesRemaining -= read
+        if (bytesRemaining != MEDIA_LENGTH_UNSET) bytesRemaining -= read
         bytesTransferred(read)
         return read
     }
@@ -123,14 +124,14 @@ class PolicyHttpDataSource(
             openedDataSpec = null
             resolvedUri = null
             responseHeaders = emptyMap()
-            bytesRemaining = C.LENGTH_UNSET
+            bytesRemaining = MEDIA_LENGTH_UNSET
             if (wasOpened) transferEnded()
         }
     }
 
     private fun buildRangeHeader(position: Long, length: Long): String? {
-        if (position == 0L && length == C.LENGTH_UNSET) return null
-        val end = if (length == C.LENGTH_UNSET) "" else {
+        if (position == 0L && length == MEDIA_LENGTH_UNSET) return null
+        val end = if (length == MEDIA_LENGTH_UNSET) "" else {
             try {
                 Math.addExact(position, length - 1L).toString()
             } catch (error: ArithmeticException) {
