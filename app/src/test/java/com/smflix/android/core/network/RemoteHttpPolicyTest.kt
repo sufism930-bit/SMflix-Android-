@@ -128,6 +128,17 @@ class RemoteHttpPolicyTest {
         assertEquals(body, RemoteHttpPolicy.encodePostBody(body).toString(Charsets.UTF_8))
     }
 
+    @Test fun getFollowsOnlyStandardRedirectStatusesAndNotNotModified() {
+        listOf(301, 302, 303, 307, 308).forEach { status ->
+            assertEquals("HTTP $status should redirect", true,
+                RemoteHttpPolicy.shouldFollowGetRedirect(status))
+        }
+        listOf(300, 304, 305, 306, 400, 404, 500).forEach { status ->
+            assertEquals("HTTP $status should not redirect", false,
+                RemoteHttpPolicy.shouldFollowGetRedirect(status))
+        }
+    }
+
     @Test fun postFollowsOnlyMethodPreservingRedirects() {
         assertEquals(true, RemoteHttpPolicy.shouldFollowPostRedirect(307))
         assertEquals(true, RemoteHttpPolicy.shouldFollowPostRedirect(308))
