@@ -62,9 +62,6 @@ import kotlinx.coroutines.delay
 
 
 import com.smflix.android.*
-import com.smflix.android.core.common.TitleNormalizer
-import com.smflix.android.domain.usecase.ContentRatingPolicy
-
 private val universes = listOf("Marvel / MCU", "DC Universe", "Star Wars", "Harry Potter", "MonsterVerse", "Dragon Ball", "Naruto", "One Piece", "Demon Slayer")
 
 private fun ratingAllowed(rating: String, maximum: String): Boolean =
