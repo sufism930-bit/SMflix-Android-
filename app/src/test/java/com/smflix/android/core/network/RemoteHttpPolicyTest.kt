@@ -117,6 +117,17 @@ class RemoteHttpPolicyTest {
     }
 
     @Test
+    fun postRedirectPolicyRejectsCrossOriginCredentialForwarding() {
+        assertEquals(
+            false,
+            RemoteHttpPolicy.sameOriginRedirectAllowed(
+                java.net.URL("https://api.example/graphql"),
+                java.net.URL("https://cdn.example/graphql")
+            )
+        )
+    }
+
+    @Test
     fun sameOriginRedirectPolicyAllowsCaseInsensitiveHostAndDefaultPortMatch() {
         assertEquals(
             true,
