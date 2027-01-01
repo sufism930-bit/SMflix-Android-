@@ -118,3 +118,8 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept filter state ownership in `HomeScreen`; the extracted component receives values and callbacks only.
 - Preserved the existing filter choices, labels, order, spacing, selected styling, and search behaviour.
 - No catalogue, persistence, navigation, or visual redesign changes.
+
+### Home brand and search header extraction
+- Moved the existing Home brand header, search input, and recent-searches row into `presentation/home/HomeSearchHeader.kt`.
+- Kept query state, search submission, recent-search selection, and clear-history ownership in `HomeScreen`; extracted composables receive values and callbacks only.
+- Preserved the existing text, icons, layout, spacing, styling, and interactions; no search logic, persistence, navigation, or visual redesign changes.
