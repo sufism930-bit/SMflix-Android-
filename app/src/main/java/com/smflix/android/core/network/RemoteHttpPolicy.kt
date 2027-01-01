@@ -283,7 +283,7 @@ object RemoteHttpPolicy {
         redirect: URL
     ): Map<String, String> {
         if (sameOriginRedirectAllowed(current, redirect)) return headers
-        val safeCrossOriginHeaders = setOf("accept", "accept-language", "user-agent", "referer")
+        val safeCrossOriginHeaders = setOf("accept", "accept-language", "user-agent")
         return headers.filterKeys { name -> name.lowercase() in safeCrossOriginHeaders }
     }
 
