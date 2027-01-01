@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import com.smflix.android.presentation.search.ApiSearchPanel
+import com.smflix.android.presentation.settings.SettingsHubScreen
 
 import com.smflix.android.core.storage.AppSettingsStore
 import com.smflix.android.core.storage.ProfileLibraryStore
