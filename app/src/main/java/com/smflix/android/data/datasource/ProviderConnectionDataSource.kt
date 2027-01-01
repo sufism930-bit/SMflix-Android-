@@ -20,18 +20,18 @@ object ProviderConnectionDataSource {
             try {
                 when (providerId) {
                     "tvmaze" -> {
-                        HttpJsonClient.request("https://api.tvmaze.com/search/shows?q=office")
+                        HttpJsonClient.publicGet("https://api.tvmaze.com/search/shows?q=office")
                         "Connected • TVmaze public API available"
                     }
                     "mdblist" -> {
                         val q = URLEncoder.encode("Batman", "UTF-8")
-                        val json = JSONObject(HttpJsonClient.request("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(credential, "UTF-8")}&query=$q&limit=1"))
+                        val json = JSONObject(HttpJsonClient.publicGet("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(credential, "UTF-8")}&query=$q&limit=1"))
                         if (json.has("search")) "Connected • MDBList API key verified"
                         else "MDBList responded, but search format was unexpected"
                     }
                     "omdb" -> {
                         val q = URLEncoder.encode("Batman", "UTF-8")
-                        val json = JSONObject(HttpJsonClient.request("https://www.omdbapi.com/?apikey=${URLEncoder.encode(credential, "UTF-8")}&s=$q"))
+                        val json = JSONObject(HttpJsonClient.publicGet("https://www.omdbapi.com/?apikey=${URLEncoder.encode(credential, "UTF-8")}&s=$q"))
                         if (json.optString("Response") == "True") "Connected • OMDb key verified"
                         else "OMDb replied: ${json.optString("Error", "check API key")}"
                     }
@@ -60,11 +60,11 @@ object ProviderConnectionDataSource {
     suspend fun verifyTmdbCredential(credential: String): String = withContext(Dispatchers.IO) {
         val encoded = URLEncoder.encode(credential, "UTF-8")
         try {
-            HttpJsonClient.request("https://api.themoviedb.org/3/configuration", headers = mapOf("Authorization" to "Bearer $credential"))
+            HttpJsonClient.publicGet("https://api.themoviedb.org/3/configuration", headers = mapOf("Authorization" to "Bearer $credential"))
             "Connected • TMDB credential verified (v4)"
         } catch (_: Exception) {
             try {
-                HttpJsonClient.request("https://api.themoviedb.org/3/configuration?api_key=$encoded")
+                HttpJsonClient.publicGet("https://api.themoviedb.org/3/configuration?api_key=$encoded")
                 "Connected • TMDB credential verified (v3)"
             } catch (e: Exception) {
                 when {
