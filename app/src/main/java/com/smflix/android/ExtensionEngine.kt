@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.data.addons.ApertureAddonAdapter
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
