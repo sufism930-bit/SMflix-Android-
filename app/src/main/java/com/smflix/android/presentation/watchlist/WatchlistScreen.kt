@@ -55,7 +55,7 @@ private fun StatTile(value: String, label: String, modifier: Modifier) {
     }
 }
 @Composable
-private fun EmptyState(title: String, subtitle: String, fg: Color) {
+internal fun EmptyState(title: String, subtitle: String, fg: Color) {
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Default.Movie, null, tint = Rose, modifier = Modifier.size(38.dp))
         Text(title, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
