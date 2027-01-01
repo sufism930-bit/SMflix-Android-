@@ -84,6 +84,36 @@ class AddonRuntimeMapperTest {
     }
 
     @Test
+    fun extensionProviderHealthMapsAllRuntimeCountersToNeutralContract() {
+        val provider = ExtensionEngine.Provider(
+            id = "manifest-provider",
+            name = "Manifest provider",
+            version = "1.2.0",
+            url = "https://provider.example/manifest.json",
+            format = ExtensionEngine.Format.MANIFEST,
+            categories = setOf(ExtensionEngine.Category.STREAMS),
+            health = ExtensionEngine.Health.OFFLINE,
+            latencyMs = 950
+        )
+
+        val contract = AddonRuntimeMappers.run {
+            provider.toContract(
+                checkedAt = 4567L,
+                successCount = 4,
+                totalChecks = 7,
+                consecutiveFailures = 3
+            )
+        }
+
+        assertEquals(AddonHealthStatus.OFFLINE, contract.status)
+        assertEquals(950L, contract.latencyMs)
+        assertEquals(4567L, contract.checkedAt)
+        assertEquals(4, contract.successCount)
+        assertEquals(7, contract.totalChecks)
+        assertEquals(3, contract.consecutiveFailures)
+    }
+
+    @Test
     fun neutralStreamCanBeConstructedWithoutEngineDependencies() {
         val stream = AddonStream("Test", "Title", "https://media.example/a.mp4", type = "MP4")
         assertEquals("https://media.example/a.mp4", stream.url)
