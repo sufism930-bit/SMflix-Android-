@@ -189,6 +189,13 @@ class RemoteHttpPolicyTest {
         assertEquals(mapOf("User-Agent" to "SMflix"), secondHop)
     }
 
+    @Test fun rejectsIpv4MappedIpv6PrivateNetworkAddresses() {
+        val mappedPrivate = InetAddress.getByAddress(
+            byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, 10, 1, 2, 3)
+        )
+        assertEquals(true, RemoteHttpPolicy.isDisallowedAddress(mappedPrivate))
+    }
+
     @Test fun rejectsIpv4MappedIpv6Loopback() {
         val mappedLoopback = InetAddress.getByAddress(
             byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, 127, 0, 0, 1)

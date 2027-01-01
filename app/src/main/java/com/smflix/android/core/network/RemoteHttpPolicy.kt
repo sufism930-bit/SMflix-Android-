@@ -110,8 +110,23 @@ object RemoteHttpPolicy {
 
     private fun isDisallowedIpv4(bytes: List<Int>): Boolean {
         if (bytes.size != 4) return true
-        if (bytes[0] == 100 && bytes[1] in 64..127) return true
-        return false
+        val first = bytes[0]
+        val second = bytes[1]
+        val third = bytes[2]
+        return when {
+            first == 0 || first == 10 || first == 127 || first >= 224 -> true
+            first == 100 && second in 64..127 -> true
+            first == 169 && second == 254 -> true
+            first == 172 && second in 16..31 -> true
+            first == 192 && second == 168 -> true
+            first == 192 && second == 0 && third == 0 -> true
+            first == 192 && second == 0 && third == 2 -> true
+            first == 192 && second == 88 && third == 99 -> true
+            first == 198 && second in 18..19 -> true
+            first == 198 && second == 51 && third == 100 -> true
+            first == 203 && second == 0 && third == 113 -> true
+            else -> false
+        }
     }
 
     private fun newClient(options: RequestOptions): OkHttpClient =
