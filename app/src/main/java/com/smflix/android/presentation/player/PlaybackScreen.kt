@@ -213,13 +213,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         stream = null
         player.stop()
         player.clearMediaItems()
+        var resolutionFailure: String? = null
         val resolved = try {
             PlaybackStreamDataSource.resolve(context, film)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            loading = false
-            error = failure.message?.takeIf { it.isNotBlank() }
+            resolutionFailure = failure.message?.takeIf { it.isNotBlank() }
                 ?: "Stream lookup failed. Check the provider and try again."
             null
         }
@@ -227,8 +227,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         val selected = resolved
         if (selected == null) {
             loading = false
-            error = if (ExtensionEngine.state().safeMode) "Safe Mode is enabled. External streams are paused."
-            else "No playable stream was returned by an enabled provider for this title."
+            error = resolutionFailure
+                ?: if (ExtensionEngine.state().safeMode) "Safe Mode is enabled. External streams are paused."
+                else "No playable stream was returned by an enabled provider for this title."
         } else {
             try {
                 player.stop()
