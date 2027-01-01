@@ -117,7 +117,7 @@ object UniversalProviderEngine {
             return Detection(Kind.PLAYLIST,elapsed,parsePlaylist(body,url).size,body.take(12000),"M3U playlist",setOf("Streams"),emptyList())
         val json=if(body.trimStart().startsWith("[")) JSONObject().put("plugins",JSONArray(body)) else JSONObject(body)
         val kind=when {
-            ExtensionEngine.isManifestPayload(url,json) -> Kind.MANIFEST
+            StremioManifestDetector.isManifestPayload(url,json) -> Kind.MANIFEST
             json.has("plugins")||json.has("providers")||json.has("addons")||json.has("extensions")||json.has("items")&&json.opt("items") is JSONArray -> Kind.REPOSITORY
             else -> Kind.REST_JSON
         }
