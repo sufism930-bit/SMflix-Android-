@@ -91,7 +91,7 @@ object RemoteHttpPolicy {
             validatePublicHttpUrl(current)
             val request = requestBuilder(current, requestHeaders).get().build()
             val response = client.newCall(request).execute()
-            if (response.code in 300..399) {
+            if (shouldFollowGetRedirect(response.code)) {
                 val location = response.header("Location")
                 response.close()
                 require(hop < maxRedirects) { "Too many stream redirects" }
@@ -251,7 +251,7 @@ object RemoteHttpPolicy {
             val request = requestBuilder(current, requestHeaders).get().build()
             val response = client.newCall(request).execute()
             val status = response.code
-            if (status in 300..399) {
+            if (shouldFollowGetRedirect(status)) {
                 val location = response.header("Location")
                 response.close()
                 require(hop < options.maxRedirects) { options.redirectLimitMessage }
@@ -310,7 +310,7 @@ object RemoteHttpPolicy {
                 .build()
             val response = client.newCall(request).execute()
             val status = response.code
-            if (status in 300..399) {
+            if (shouldFollowGetRedirect(status)) {
                 val location = response.header("Location")
                 response.close()
                 require(shouldFollowPostRedirect(status)) {
@@ -360,6 +360,10 @@ object RemoteHttpPolicy {
 
     internal fun encodePostBody(body: String): ByteArray = body.toByteArray(Charsets.UTF_8)
 
+    internal fun shouldFollowGetRedirect(statusCode: Int): Boolean =
+        statusCode == 301 || statusCode == 302 || statusCode == 303 ||
+            statusCode == 307 || statusCode == 308
+
     internal fun shouldFollowPostRedirect(statusCode: Int): Boolean =
         statusCode == 307 || statusCode == 308
 
@@ -397,7 +401,7 @@ object RemoteHttpPolicy {
             }.get().build()
             val response = client.newCall(request).execute()
             val status = response.code
-            if (status in 300..399) {
+            if (shouldFollowGetRedirect(status)) {
                 val location = response.header("Location")
                 response.close()
                 require(hop < maxRedirects) { "Too many stream redirects" }
