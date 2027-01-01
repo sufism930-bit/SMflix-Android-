@@ -77,4 +77,14 @@ class RemoteHttpPolicyTest {
         assertEquals(false, RemoteHttpPolicy.shouldFollowPostRedirect(303))
     }
 
+    @Test
+    fun sameHostRedirectPolicyAllowsCaseInsensitiveHostMatch() {
+        assertEquals(true, RemoteHttpPolicy.sameHostRedirectAllowed("Example.com", "example.COM"))
+    }
+
+    @Test
+    fun sameHostRedirectPolicyRejectsDifferentHost() {
+        assertEquals(false, RemoteHttpPolicy.sameHostRedirectAllowed("provider.example", "cdn.example"))
+    }
+
 }
