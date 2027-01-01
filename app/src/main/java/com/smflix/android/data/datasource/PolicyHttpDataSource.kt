@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import com.smflix.android.core.network.MediaRequestPolicy
 import com.smflix.android.core.network.RemoteHttpPolicy
 import java.io.EOFException
 import java.io.IOException
@@ -37,8 +38,21 @@ class PolicyHttpDataSource(
         check(dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET) {
             "Only GET requests are supported by the secure media data source"
         }
+
+        // Media3 permits a zero-byte DataSpec. Complete it locally instead of sending
+        // the invalid range "bytes=N-(N-1)" or opening a needless network connection.
+        if (dataSpec.length == 0L) {
+            openedDataSpec = dataSpec
+            resolvedUri = dataSpec.uri
+            responseHeaders = emptyMap()
+            bytesRemaining = 0L
+            opened = true
+            transferStarted(dataSpec)
+            return 0L
+        }
+
         val address = dataSpec.uri.toString()
-        val range = buildRangeHeader(dataSpec.position, dataSpec.length)
+        val range = MediaRequestPolicy.buildRangeHeader(dataSpec.position, dataSpec.length)
         val combinedHeaders = LinkedHashMap<String, String>().apply {
             putAll(defaultRequestProperties)
             putAll(dataSpec.httpRequestHeaders)
@@ -69,16 +83,12 @@ class PolicyHttpDataSource(
             val ignoredRange = dataSpec.position > 0 && openedResponse.statusCode == 200
             if (ignoredRange) skipFully(body, dataSpec.position)
 
-            val contentLength = openedResponse.contentLength
-            val availableFromResponse = if (contentLength >= 0) {
-                (contentLength - if (ignoredRange) dataSpec.position else 0L).coerceAtLeast(0L)
-            } else {
-                MEDIA_LENGTH_UNSET
-            }
-            bytesRemaining = when {
-                dataSpec.length != MEDIA_LENGTH_UNSET -> dataSpec.length
-                else -> availableFromResponse
-            }
+            bytesRemaining = MediaRequestPolicy.remainingBytes(
+                responseContentLength = openedResponse.contentLength,
+                requestedLength = dataSpec.length,
+                serverIgnoredRange = ignoredRange,
+                requestedPosition = dataSpec.position
+            )
             openedDataSpec = dataSpec
             opened = true
             transferStarted(dataSpec)
@@ -96,7 +106,12 @@ class PolicyHttpDataSource(
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val source = input ?: throw IOException("Media source is not open")
-        val read = source.read(buffer, offset, if (bytesRemaining == MEDIA_LENGTH_UNSET) length else minOf(length.toLong(), bytesRemaining).toInt())
+        val read = source.read(
+            buffer,
+            offset,
+            if (bytesRemaining == MEDIA_LENGTH_UNSET) length
+            else minOf(length.toLong(), bytesRemaining).toInt()
+        )
         if (read == -1) {
             if (bytesRemaining > 0L && bytesRemaining != MEDIA_LENGTH_UNSET) {
                 throw EOFException("Media response ended before the requested byte range was complete")
@@ -126,33 +141,6 @@ class PolicyHttpDataSource(
             responseHeaders = emptyMap()
             bytesRemaining = MEDIA_LENGTH_UNSET
             if (wasOpened) transferEnded()
-        }
-    }
-
-    private fun buildRangeHeader(position: Long, length: Long): String? {
-        if (position == 0L && length == MEDIA_LENGTH_UNSET) return null
-        val end = if (length == MEDIA_LENGTH_UNSET) "" else {
-            try {
-                Math.addExact(position, length - 1L).toString()
-            } catch (error: ArithmeticException) {
-                throw IOException("Requested media byte range is too large", error)
-            }
-        }
-        return "bytes=$position-$end"
-    }
-
-    private fun skipFully(source: InputStream, count: Long) {
-        var remaining = count
-        val scratch = ByteArray(8192)
-        while (remaining > 0L) {
-            val skipped = source.skip(remaining)
-            if (skipped > 0L) {
-                remaining -= skipped
-            } else {
-                val read = source.read(scratch, 0, minOf(scratch.size.toLong(), remaining).toInt())
-                if (read == -1) throw EOFException("Media server ignored Range and returned a shorter resource")
-                remaining -= read
-            }
         }
     }
 
