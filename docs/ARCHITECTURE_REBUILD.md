@@ -182,3 +182,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Added domain-facing provider health and sanitized diagnostics snapshots while retaining the existing engine-facing health and diagnostics APIs.
 - Added JVM coverage for playlist contract output, REST stream normalization, and neutral health/diagnostic snapshots.
 - Existing URL validation, redirect/private-network checks, stream metadata, playback-facing compatibility, and diagnostic sanitization remain unchanged. No UI, persistence, provider install format, or signing behavior changed.
+
+### Extension engine neutral stream boundary
+- Added `ExtensionEngine.streamsContracts(...)` as the domain-facing stream API, returning `AddonStream` values with normalized headers and subtitle metadata.
+- Moved the existing Stremio stream normalization output to the neutral contract while preserving URL validation, subtitle URL filtering, stream-type detection, and header precedence.
+- Retained `ExtensionEngine.streams(...)` as a compatibility wrapper that maps neutral values back to the existing `StreamSource` model for playback and current callers.
+- This incremental boundary does not alter provider installation, network policy, fallback/health recording, playback selection, UI, persistence, or signing. Executable add-on packages remain quarantined.
