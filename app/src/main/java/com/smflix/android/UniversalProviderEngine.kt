@@ -1,12 +1,14 @@
 package com.smflix.android
 
 import com.smflix.android.data.addons.AddonRuntimeMappers
+import com.smflix.android.data.addons.AddonRuntimeEventBus
 import com.smflix.android.data.addons.AddonRuntimeMappers.toContract
 import com.smflix.android.data.addons.AddonRuntimeMappers.toUniversalModel
 import com.smflix.android.domain.addons.AddonProviderDiagnostic
 import com.smflix.android.domain.addons.AddonProviderHealth
 import com.smflix.android.domain.addons.AddonStream
 import com.smflix.android.domain.addons.AddonSubtitle
+import com.smflix.android.domain.addons.AddonRuntimeEvent
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,7 +56,7 @@ object UniversalProviderEngine {
         val total=old.total+1; val successes=old.ok+(if(ok)1 else 0)
         val status=if(ok){if((latency?:0)>2500)Status.SLOW else Status.ONLINE}else if(fail>=5)Status.PAUSED else Status.ERROR
         health[id]=Health(status,latency,System.currentTimeMillis(),successes,total,fail)
-        if(fail>=5) ExtensionEngine.setProvidersEnabledByUrl(id,false)
+        if(fail>=5) AddonRuntimeEventBus.publish(AddonRuntimeEvent.PauseProvidersRequested(id))
         if(diagnosticsEnabled) {
             logs.add(0,Diagnostic(System.currentTimeMillis(),id,if(ok)"SUCCESS" else "ERROR",if(ok)"OK ${latency ?: 0}ms" else sanitize(reason)))
             while(logs.size>100)logs.removeAt(logs.lastIndex)
