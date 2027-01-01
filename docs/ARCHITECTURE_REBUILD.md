@@ -310,3 +310,11 @@ The first code slice introduces only platform-independent domain contracts and a
 - Retained existing rejection of any-local, loopback, link-local, site-local, and multicast addresses; all DNS-resolved addresses must still pass validation.
 - Added JVM regression tests for both ends of the IPv4 shared range, representative IPv6 unique-local addresses, and acceptance of a public IPv4 address.
 - No endpoint, redirect count, request header, timeout, response cap, catalogue mapping, playback, UI, persistence, or signing behavior was intentionally changed. Full CI verification is required.
+
+
+### Phase AU sixteenth slice — Same-origin enforcement for JSON POST redirects
+- Closed a credential-forwarding gap in the shared POST path: 307/308 redirects now must remain on the exact same origin (scheme, case-insensitive host, effective port) before the request body or configured headers are replayed.
+- This applies to all shared POST callers, including fixed-public GraphQL requests; cross-origin redirects fail closed rather than forwarding Authorization or custom headers.
+- Preserved the existing 307/308-only method-preserving redirect behavior, redirect limit, per-hop public URL validation, timeouts, bounded response handling, and request payloads.
+- Added a JVM regression test for cross-origin POST redirect rejection; existing same-origin, port-change, and HTTPS-downgrade tests remain in place.
+- No endpoint, credentials, payload, catalogue mapping, playback, UI, persistence, or signing configuration was intentionally changed. Full CI verification is required before considering this slice complete.
