@@ -95,3 +95,8 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept the existing root package imports for shared app models, palette, catalogue APIs, and shared composables; the HomeScreen call signature and callbacks are unchanged.
 - Kept the Home-specific universe folder list with the Home presentation file. MainActivity retains app-level state ownership and routes to the extracted screen.
 - No intended visual, catalogue, search, persistence, navigation, or signing changes.
+
+### Home hero component extraction
+- Moved the existing `HeroBanner` composable into `presentation/home/HeroBanner.kt` and exposed it only within the app module for the existing `HomeScreen` call site.
+- Preserved the same banner height, spacing, gradients, artwork rendering, typography, controls, pagination, and callbacks; no UI redesign or state-ownership change.
+- Kept the existing `HomeScreen` call signature and hero index state in `MainActivity`.
