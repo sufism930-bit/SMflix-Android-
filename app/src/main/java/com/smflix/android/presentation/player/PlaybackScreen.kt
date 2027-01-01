@@ -124,8 +124,6 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             playWhenReady = true
         }
     }
-    // Read the latest title from disposal; the player instance survives film changes.
-    val latestFilmId = rememberUpdatedState(film.externalId)
     var stream by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
@@ -204,11 +202,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         onDispose {
             player.removeListener(listener)
             val finalPosition = player.currentPosition.coerceAtLeast(0L)
-            if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
-                PlaybackProgressStore.clear(appPrefs, latestFilmId.value)
-            } else if (latestResumeEnabled.value && finalPosition > 0L) {
-                // Persist before release; the periodic saver may not get another 400 ms tick.
-                PlaybackProgressStore.save(appPrefs, latestFilmId.value, finalPosition)
+            val activeMediaId = player.currentMediaItem?.mediaId.orEmpty()
+            if (activeMediaId.isNotBlank() && player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                PlaybackProgressStore.clear(appPrefs, activeMediaId)
+            } else if (activeMediaId.isNotBlank() && latestResumeEnabled.value && finalPosition > 0L) {
+                // Persist against the media actually loaded, not whichever title recomposed last.
+                // The periodic saver may not get another 400 ms tick before release.
+                PlaybackProgressStore.save(appPrefs, activeMediaId, finalPosition)
             }
             player.release()
         }
@@ -285,7 +285,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     credentialOrigin = finalPlayableUrl
                 )
                 // Use the inspected redirect target and match Media3 MIME type to detected format.
-                val itemBuilder = MediaItem.Builder().setUri(Uri.parse(finalPlayableUrl))
+                val itemBuilder = MediaItem.Builder()
+                    .setMediaId(film.externalId)
+                    .setUri(Uri.parse(finalPlayableUrl))
                 when (inspection.format) {
                     StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
                     StreamInspector.Format.DASH -> itemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
@@ -350,10 +352,12 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             if (!isSeeking) position = player.currentPosition.coerceAtLeast(0L)
             duration = player.duration.takeIf { it > 0 } ?: 0L
             buffered = player.bufferedPosition.coerceAtLeast(0L)
-            if (resumeEnabled && position > 0L && player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
-                PlaybackProgressStore.save(appPrefs, film.externalId, position)
-            } else if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
-                PlaybackProgressStore.clear(appPrefs, film.externalId)
+            val activeMediaId = player.currentMediaItem?.mediaId.orEmpty()
+            if (activeMediaId.isNotBlank() && latestResumeEnabled.value && position > 0L &&
+                player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+                PlaybackProgressStore.save(appPrefs, activeMediaId, position)
+            } else if (activeMediaId.isNotBlank() && player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                PlaybackProgressStore.clear(appPrefs, activeMediaId)
             }
             if (abStart >= 0 && abEnd > abStart && position >= abEnd) player.seekTo(abStart)
             delay(400)
