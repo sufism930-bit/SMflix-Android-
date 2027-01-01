@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import com.smflix.android.data.addons.ApertureAddonAdapter
+import com.smflix.android.domain.addons.AddonCategory
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -212,7 +213,15 @@ object ExtensionEngine {
                                     version=newVersion,
                                     url=safeProviderUrl,
                                     format=Format.JS_QUARANTINED,
-                                    categories=aperture.categories,
+                                    categories=aperture.categories.mapTo(mutableSetOf()) { capability ->
+                                        when (capability) {
+                                            AddonCategory.STREAMS -> Category.STREAMS
+                                            AddonCategory.CATALOGS -> Category.CATALOGS
+                                            AddonCategory.SUBTITLES -> Category.SUBTITLES
+                                            AddonCategory.METADATA -> Category.METADATA
+                                            AddonCategory.OTHER -> Category.OTHER
+                                        }
+                                    },
                                     enabled=false,
                                     health=Health.QUARANTINED,
                                     manifest=manifestJson,
