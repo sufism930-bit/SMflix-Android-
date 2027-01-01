@@ -44,6 +44,82 @@ object RemoteHttpPolicy {
 
     data class TextResponse(val statusCode: Int, val body: String)
 
+    /**
+     * Streaming response for media bytes. The response stays open until close() is called;
+     * callers must close it even when opening or reading fails.
+     */
+    class StreamingResponse internal constructor(
+        val statusCode: Int,
+        val finalUrl: String,
+        val responseHeaders: Map<String, List<String>>,
+        val contentLength: Long,
+        val body: InputStream?,
+        private val closeAction: () -> Unit
+    ) : java.io.Closeable {
+        override fun close() = closeAction()
+    }
+
+    /**
+     * Opens a bounded-redirect, DNS-pinned GET without buffering media bytes in memory.
+     * Range requests are preserved across redirects; provider credentials are stripped
+     * whenever a redirect changes origin.
+     */
+    fun openStream(
+        address: String,
+        headers: Map<String, String>,
+        rangeHeader: String?,
+        connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 30_000,
+        maxRedirects: Int = 5
+    ): StreamingResponse {
+        require(maxRedirects >= 0) { "Redirect limit cannot be negative" }
+        val options = RequestOptions(
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs,
+            maxRedirects = maxRedirects
+        )
+        val client = newClient(options)
+        var current = address
+        val safeMediaHeaders = headers.toMutableMap().apply {
+            removeHeaderCaseInsensitive("Range")
+            removeHeaderCaseInsensitive("Accept-Encoding")
+            put("Accept-Encoding", "identity")
+            if (!rangeHeader.isNullOrBlank()) put("Range", rangeHeader)
+        }
+        var requestHeaders = safeMediaHeaders.toMap()
+        for (hop in 0..maxRedirects) {
+            validatePublicHttpUrl(current)
+            val request = requestBuilder(current, requestHeaders).get().build()
+            val response = client.newCall(request).execute()
+            if (response.code in 300..399) {
+                val location = response.header("Location")
+                response.close()
+                require(hop < maxRedirects) { "Too many stream redirects" }
+                val redirectLocation = location
+                    ?: throw IllegalStateException("Stream redirect missing Location")
+                val currentUrl = URL(current)
+                val redirect = URL(currentUrl, redirectLocation)
+                requestHeaders = headersAfterMediaRedirect(requestHeaders, currentUrl, redirect)
+                current = redirect.toString()
+                continue
+            }
+            val responseBody = response.body
+            return StreamingResponse(
+                statusCode = response.code,
+                finalUrl = response.request.url.toString(),
+                responseHeaders = response.headers.toMultimap(),
+                contentLength = responseBody?.contentLength() ?: -1L,
+                body = responseBody?.byteStream(),
+                closeAction = { response.close() }
+            )
+        }
+        throw IllegalStateException("Too many stream redirects")
+    }
+
+    private fun MutableMap<String, String>.removeHeaderCaseInsensitive(name: String) {
+        keys.filter { it.equals(name, ignoreCase = true) }.forEach { remove(it) }
+    }
+
     fun validatePublicHttpUrl(
         address: String,
         messages: ValidationMessages = ValidationMessages()
@@ -351,6 +427,18 @@ object RemoteHttpPolicy {
         current: URL,
         redirect: URL
     ): Map<String, String> = headersAfterCrossOriginRedirect(current, redirect, headers)
+
+
+    /** Preserve only non-sensitive media protocol headers across cross-origin redirects. */
+    internal fun headersAfterMediaRedirect(
+        headers: Map<String, String>,
+        current: URL,
+        redirect: URL
+    ): Map<String, String> {
+        if (sameOriginRedirectAllowed(current, redirect)) return headers
+        val safeHeaders = setOf("accept", "accept-language", "user-agent", "range", "accept-encoding")
+        return headers.filterKeys { name -> name.lowercase() in safeHeaders }
+    }
 
     internal fun headersAfterProbeRedirect(
         headers: Map<String, String>,
