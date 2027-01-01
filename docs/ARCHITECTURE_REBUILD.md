@@ -88,3 +88,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the shared `Film` presentation model and existing `Ink`, `Panel`, `Muted`, `Rose`, and `Burgundy` palette tokens into `presentation/model/FilmModels.kt`.
 - Kept the existing `com.smflix.android` package and property names/types so current Compose call sites remain source-compatible.
 - Kept sample catalogue entries and universe labels in `MainActivity.kt`; no catalogue content, screen layout, colors, persistence, navigation, or signing behavior changed.
+
+
+### Home presentation extraction
+- Moved `HomeScreen`, its hero/discovery/collection-folder composables, and its content-rating helper into `presentation/home/HomeScreen.kt`.
+- Kept the existing root package imports for shared app models, palette, catalogue APIs, and shared composables; the HomeScreen call signature and callbacks are unchanged.
+- Kept the Home-specific universe folder list with the Home presentation file. MainActivity retains app-level state ownership and routes to the extracted screen.
+- No intended visual, catalogue, search, persistence, navigation, or signing changes.
