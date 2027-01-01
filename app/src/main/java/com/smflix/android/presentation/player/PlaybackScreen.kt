@@ -358,10 +358,14 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(keepAwake) {
+    DisposableEffect(keepAwake) {
         val activity = context.findActivity()
         if (keepAwake) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            // Do not leave the host Activity forced awake after the player screen closes.
+            if (keepAwake) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     LaunchedEffect(quality, dataSaver) {
