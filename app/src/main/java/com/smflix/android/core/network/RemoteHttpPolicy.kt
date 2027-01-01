@@ -84,7 +84,10 @@ object RemoteHttpPolicy {
 
     /** DNS callback used by every actual OkHttp connection, not just preflight validation. */
     internal fun createPublicDns(lookup: (String) -> Array<InetAddress>): Dns =
-        Dns { hostname -> resolvePublicAddresses(hostname, lookup) }
+        object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                resolvePublicAddresses(hostname, lookup)
+        }
 
     /**
      * Rejects non-public address classes beyond JVM generic local-address flags.
