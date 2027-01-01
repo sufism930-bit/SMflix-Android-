@@ -278,3 +278,12 @@ The first code slice introduces only platform-independent domain contracts and a
 - All fixed-public AniList POST requests now use the shared outbound policy: HTTP(S)/public-destination validation, validation of every followed redirect, 307/308-only method-preserving redirects, bounded UTF-8 response reads, 12-second connect and 15-second read timeouts, and a 2MB response cap.
 - Kept the generic HttpJsonClient.request compatibility method intact pending a separate audit of any remaining callers; this slice does not alter custom REST provider request semantics or playback stream resolution.
 - No UI, ranking, provider ordering, preferences, persistence, playback selection, or signing configuration changed. Full JVM and Debug APK CI validation is required before marking this slice complete.
+
+
+### Phase AU eleventh slice — Custom REST provider shared HTTP boundary
+- Replaced the declarative custom REST runtime's duplicated HttpURLConnection, DNS validation, bounded response reader, and redirect loop with RemoteHttpPolicy.getText.
+- Preserved the custom provider's 8-second connect/read timeouts, 2MB response limit, Accept/User-Agent and configured custom headers, bearer/header/query API-key authentication, and existing HTTP status handling.
+- Added an opt-in same-host redirect constraint to shared GET policy. Custom REST credentials and headers are not forwarded to a different host; redirects are limited to three and every target is independently checked against HTTP(S), embedded-credential, localhost, and private/local IP rules.
+- Kept provider-specific validation messages, request URL/query construction, JSON array/object normalization, provider health/failure recording, and automatic disable after five consecutive failures unchanged.
+- Added JVM tests for case-insensitive same-host redirect acceptance and cross-host redirect rejection.
+- No catalogue mapping, stream selection, player UI, profile storage, credentials, or signing configuration was intentionally changed. Full JVM and Debug APK CI validation is required before this slice is complete.
