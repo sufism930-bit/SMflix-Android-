@@ -126,7 +126,6 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     }
     // Read the latest title from disposal; the player instance survives film changes.
     val latestFilmId = rememberUpdatedState(film.externalId)
-    val latestResumeEnabled = rememberUpdatedState(resumeEnabled)
     var stream by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
@@ -157,6 +156,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var gestureEnabled by remember { mutableStateOf(PlaybackPreferencesStore.readGestures(prefs)) }
     var pipEnabled by remember { mutableStateOf(PlaybackPreferencesStore.readPictureInPicture(appPrefs)) }
     var resumeEnabled by remember { mutableStateOf(PlaybackPreferencesStore.readResumeEnabled(appPrefs)) }
+    val latestResumeEnabled = rememberUpdatedState(resumeEnabled)
     var dataSaver by remember { mutableStateOf(PlaybackPreferencesStore.readDataSaver(appPrefs)) }
     var keepAwake by remember { mutableStateOf(PlaybackPreferencesStore.readKeepAwake(prefs)) }
     var repeat by remember { mutableStateOf(PlaybackPreferencesStore.readRepeat(prefs)) }
