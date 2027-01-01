@@ -89,13 +89,47 @@ class RemoteHttpPolicyTest {
     }
 
     @Test
-    fun sameHostRedirectPolicyAllowsCaseInsensitiveHostMatch() {
-        assertEquals(true, RemoteHttpPolicy.sameHostRedirectAllowed("Example.com", "example.COM"))
+    fun sameOriginRedirectPolicyAllowsCaseInsensitiveHostAndDefaultPortMatch() {
+        assertEquals(
+            true,
+            RemoteHttpPolicy.sameOriginRedirectAllowed(
+                java.net.URL("https://Example.com/path"),
+                java.net.URL("https://example.COM:443/next")
+            )
+        )
     }
 
     @Test
-    fun sameHostRedirectPolicyRejectsDifferentHost() {
-        assertEquals(false, RemoteHttpPolicy.sameHostRedirectAllowed("provider.example", "cdn.example"))
+    fun sameOriginRedirectPolicyRejectsDifferentHost() {
+        assertEquals(
+            false,
+            RemoteHttpPolicy.sameOriginRedirectAllowed(
+                java.net.URL("https://provider.example/path"),
+                java.net.URL("https://cdn.example/next")
+            )
+        )
+    }
+
+    @Test
+    fun sameOriginRedirectPolicyRejectsPortChanges() {
+        assertEquals(
+            false,
+            RemoteHttpPolicy.sameOriginRedirectAllowed(
+                java.net.URL("https://provider.example/path"),
+                java.net.URL("https://provider.example:8443/next")
+            )
+        )
+    }
+
+    @Test
+    fun sameOriginRedirectPolicyRejectsHttpsDowngrade() {
+        assertEquals(
+            false,
+            RemoteHttpPolicy.sameOriginRedirectAllowed(
+                java.net.URL("https://provider.example/path"),
+                java.net.URL("http://provider.example/next")
+            )
+        )
     }
 
 }
