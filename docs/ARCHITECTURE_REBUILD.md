@@ -70,3 +70,9 @@ Each phase must compile and pass relevant tests before the next phase begins.
 ## First slice
 
 The first code slice introduces only platform-independent domain contracts and a shared result type. It does not wire them into the existing screens yet. This avoids a risky "big bang" migration and gives subsequent extraction work stable interfaces.
+
+### Watchlist presentation extraction
+- Moved `WatchlistScreen`, its stat tiles, and its empty state into `presentation/watchlist/WatchlistScreen.kt`.
+- Kept the existing Compose layout, copy, colors, spacing, interactions, and callbacks unchanged.
+- `MainActivity` continues to call the same screen API; `SectionHeader` was made package-visible for reuse.
+- No persistence, navigation, UI repository, or signing changes.
