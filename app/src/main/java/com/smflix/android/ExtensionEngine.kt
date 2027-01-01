@@ -7,7 +7,9 @@ import com.smflix.android.domain.addons.AddonHealthStatus
 import com.smflix.android.domain.addons.AddonProviderHealth
 import com.smflix.android.domain.addons.AddonProviderDiagnostic
 import com.smflix.android.domain.addons.AddonSubtitle
+import com.smflix.android.domain.addons.AddonRuntimeEvent
 import com.smflix.android.data.addons.AddonRuntimeMappers
+import com.smflix.android.data.addons.AddonRuntimeEventBus
 import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
 
 import org.json.JSONArray
@@ -147,7 +149,7 @@ object ExtensionEngine {
         } catch(e:Exception) {
             val reason=technicalReason(e)
             log("ERROR",url,"Install failed: $reason")
-            UniversalProviderEngine.record(url,false,null,reason)
+            AddonRuntimeEventBus.publish(AddonRuntimeEvent.ProviderCheckRecorded(url, false, null, reason))
             throw IllegalStateException(reason,e)
         }
     }
@@ -302,7 +304,7 @@ object ExtensionEngine {
                 failed++
                 val reason=technicalReason(e)
                 log("ERROR",url,"Repository entry #${i+1} (${entry.optString("name").ifBlank{child}}) failed: $reason")
-                UniversalProviderEngine.record(url,false,null,reason)
+                AddonRuntimeEventBus.publish(AddonRuntimeEvent.ProviderCheckRecorded(url, false, null, reason))
             }
         }
         synchronized(lock){providers.removeAll{it.repositoryUrl==url && it.id !in seenIds}}
@@ -321,7 +323,7 @@ object ExtensionEngine {
     fun recordFailure(source:String,error:Throwable) {
         val reason=technicalReason(error)
         log("ERROR",source,reason)
-        UniversalProviderEngine.record(source,false,null,reason)
+        AddonRuntimeEventBus.publish(AddonRuntimeEvent.ProviderCheckRecorded(source, false, null, reason))
     }
 
     private fun technicalReason(error:Throwable):String {
@@ -401,11 +403,11 @@ object ExtensionEngine {
             try{
                 val start=System.nanoTime();val value=call(p);val elapsed=(System.nanoTime()-start)/1_000_000
                 setHealth(p.id,if(value==null)Health.OFFLINE else Health.ONLINE,elapsed)
-                UniversalProviderEngine.record(p.repositoryUrl?:p.url,value!=null,elapsed,if(value==null)"Empty provider response" else "")
+                AddonRuntimeEventBus.publish(AddonRuntimeEvent.ProviderCheckRecorded(p.repositoryUrl?:p.url, value != null, elapsed, if(value==null)"Empty provider response" else ""))
                 if(value!=null)return value
             }catch(e:Exception){
                 setHealth(p.id,Health.OFFLINE,null)
-                UniversalProviderEngine.record(p.repositoryUrl?:p.url,false,null,e.message?:"Provider failed")
+                AddonRuntimeEventBus.publish(AddonRuntimeEvent.ProviderCheckRecorded(p.repositoryUrl?:p.url, false, null, e.message?:"Provider failed"))
                 log("ERROR",p.id,e.message?:"Provider failed")
             }
         }
