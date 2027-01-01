@@ -210,8 +210,21 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         error = null
         playbackDiagnostic = null
         detectedFormatLabel = null
-        stream = PlaybackStreamDataSource.resolve(context, film)
-        val selected = stream
+        stream = null
+        player.stop()
+        player.clearMediaItems()
+        val resolved = try {
+            PlaybackStreamDataSource.resolve(context, film)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            loading = false
+            error = failure.message?.takeIf { it.isNotBlank() }
+                ?: "Stream lookup failed. Check the provider and try again."
+            null
+        }
+        stream = resolved
+        val selected = resolved
         if (selected == null) {
             loading = false
             error = if (ExtensionEngine.state().safeMode) "Safe Mode is enabled. External streams are paused."
@@ -472,16 +485,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     Text(error.orEmpty(), color = PlayerMuted, fontSize = 11.sp)
                     playbackDiagnostic?.let { Text(it, color = PlayerRose, fontSize = 10.sp) }
                     Text("Check the provider stream URL, access headers and supported format.", color = PlayerMuted, fontSize = 10.sp)
-                    if (stream != null) {
-                        OutlinedButton(onClick = {
-                            error = null
-                            loading = true
-                            hasReachedReady = false
-                            startupRetryCount += 1
-                            // Re-run stream resolution and secure inspection as well as player preparation.
-                            // Calling prepare() alone cannot recover failures that happened before a MediaSource existed.
-                        }) { Text("Retry stream") }
-                    }
+                    OutlinedButton(onClick = {
+                        error = null
+                        loading = true
+                        hasReachedReady = false
+                        startupRetryCount += 1
+                        // Retry the complete provider lookup, URL validation, inspection and player setup.
+                    }) { Text("Retry stream") }
                 }
             }
             if (showStats && stream != null) {
