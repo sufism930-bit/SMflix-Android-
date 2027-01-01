@@ -35,8 +35,8 @@ object MultiSourceSearchDataSource {
             .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
         if (tmdbCredential.isNotBlank()) try {
             val url = "https://api.themoviedb.org/3/search/multi?query=$q&include_adult=false&page=1"
-            val response = try { HttpJsonClient.request(url, headers = mapOf("Authorization" to "Bearer $tmdbCredential")) }
-                catch (_: Exception) { HttpJsonClient.request(url + "&api_key=" + URLEncoder.encode(tmdbCredential, "UTF-8")) }
+            val response = try { HttpJsonClient.publicGet(url, headers = mapOf("Authorization" to "Bearer $tmdbCredential")) }
+                catch (_: Exception) { HttpJsonClient.publicGet(url + "&api_key=" + URLEncoder.encode(tmdbCredential, "UTF-8")) }
             val arr = JSONObject(response).optJSONArray("results") ?: org.json.JSONArray()
             for (i in 0 until minOf(arr.length(), 20)) {
                 val item = arr.optJSONObject(i) ?: continue
@@ -52,7 +52,7 @@ object MultiSourceSearchDataSource {
             try {
                 when (providerId) {
                     "tvmaze" -> {
-                        val arr = org.json.JSONArray(HttpJsonClient.request("https://api.tvmaze.com/search/shows?q=$q"))
+                        val arr = org.json.JSONArray(HttpJsonClient.publicGet("https://api.tvmaze.com/search/shows?q=$q"))
                         for (i in 0 until minOf(arr.length(), 20)) {
                             val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
                             add(show.optString("name"), "SERIES • TVMAZE", show.optString("premiered"),
@@ -62,7 +62,7 @@ object MultiSourceSearchDataSource {
                     "mdblist" -> {
                         val key = ApiCredentialVault.read(context, "mdblist").orEmpty()
                         if (key.isNotBlank()) {
-                            val root = JSONObject(HttpJsonClient.request("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=20"))
+                            val root = JSONObject(HttpJsonClient.publicGet("https://api.mdblist.com/search/any?apikey=${URLEncoder.encode(key, "UTF-8")}&query=$q&limit=20"))
                             val arr = root.optJSONArray("search") ?: org.json.JSONArray()
                             for (i in 0 until minOf(arr.length(), 20)) {
                                 val item = arr.optJSONObject(i) ?: continue
@@ -76,7 +76,7 @@ object MultiSourceSearchDataSource {
                     "omdb" -> {
                         val key = ApiCredentialVault.read(context, "omdb").orEmpty()
                         if (key.isNotBlank()) {
-                            val root = JSONObject(HttpJsonClient.request("https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}&s=$q"))
+                            val root = JSONObject(HttpJsonClient.publicGet("https://www.omdbapi.com/?apikey=${URLEncoder.encode(key, "UTF-8")}&s=$q"))
                             val arr = root.optJSONArray("Search") ?: org.json.JSONArray()
                             for (i in 0 until minOf(arr.length(), 10)) {
                                 val item = arr.optJSONObject(i) ?: continue
