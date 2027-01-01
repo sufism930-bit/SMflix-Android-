@@ -128,49 +128,10 @@ fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeM
         typeMatches && yearMatches && languageMatches
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(Brush.linearGradient(listOf(Burgundy, Rose))), contentAlignment = Alignment.Center) {
-                            Text("S", color = Color.White, fontWeight = FontWeight.Black)
-                        }
-                        Spacer(Modifier.width(9.dp))
-                        Text("SMflix", color = fg, fontSize = 27.sp, fontWeight = FontWeight.Black)
-                    }
-                    Text("YOUR CINEMATIC UNIVERSE", color = Muted, fontSize = 8.sp, letterSpacing = 2.sp)
-                }
-                Icon(Icons.Default.Person, "Profile", tint = Rose, modifier = Modifier.size(25.dp))
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null, tint = Muted)
-                Spacer(Modifier.width(10.dp))
-                BasicTextField(query, setQuery, Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit(query) }), textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontSize = 14.sp),
-                    decorationBox = { inner -> if (query.isEmpty()) Text("Search movies, series, anime…", color = Muted, fontSize = 14.sp); inner() })
-                if (query.isNotEmpty()) Icon(Icons.Default.Close, "Clear", tint = Muted, modifier = Modifier.clickable { setQuery("") })
-                Icon(Icons.Default.Search, "Save search", tint = Rose, modifier = Modifier.padding(start = 10.dp).clickable { onSearchSubmit(query) })
-            }
-        }
+        item { HomeBrandHeader(fg) }
+        item { HomeSearchBar(query, setQuery, onSearchSubmit, fg) }
         if (query.isBlank() && recentSearches.isNotEmpty()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("RECENT SEARCHES", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                        Text("CLEAR", color = Rose, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { clearRecentSearches() })
-                    }
-                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        items(recentSearches, key = { it }) { term ->
-                            Row(Modifier.clip(CircleShape).background(Panel).clickable { setQuery(term) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.History, null, tint = Muted, modifier = Modifier.size(13.dp))
-                                Text("  $term", color = fg, fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-            }
+            item { HomeRecentSearches(recentSearches, setQuery, clearRecentSearches, fg) }
         }
         if (query.isNotBlank()) {
             item { HomeSearchFilters(searchType, { searchType = it }, searchYear, { searchYear = it }, searchLanguage, { searchLanguage = it }, fg) }
