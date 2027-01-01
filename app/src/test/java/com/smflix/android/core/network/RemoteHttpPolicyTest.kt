@@ -62,4 +62,19 @@ class RemoteHttpPolicyTest {
         assertEquals(0, value.size)
     }
 
+    @Test
+    fun postBodyIsEncodedAsExactUtf8Bytes() {
+        val body = """{"query":"café 東京"}"""
+        assertEquals(body, RemoteHttpPolicy.encodePostBody(body).toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun postFollowsOnlyMethodPreservingRedirects() {
+        assertEquals(true, RemoteHttpPolicy.shouldFollowPostRedirect(307))
+        assertEquals(true, RemoteHttpPolicy.shouldFollowPostRedirect(308))
+        assertEquals(false, RemoteHttpPolicy.shouldFollowPostRedirect(301))
+        assertEquals(false, RemoteHttpPolicy.shouldFollowPostRedirect(302))
+        assertEquals(false, RemoteHttpPolicy.shouldFollowPostRedirect(303))
+    }
+
 }
