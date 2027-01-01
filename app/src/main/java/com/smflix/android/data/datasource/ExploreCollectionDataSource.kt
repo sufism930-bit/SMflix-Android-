@@ -44,7 +44,7 @@ object ExploreCollectionDataSource {
                 else if (genreIds.containsKey(name))
                     "query { Page(page:1, perPage:30) { media(type:ANIME, sort:POPULARITY_DESC, isAdult:false, genre: \"$name\") { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
                 else "query { Page(page:1, perPage:30) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } startDate { year } description coverImage { extraLarge large } genres } } }"
-                val root = JSONObject(HttpJsonClient.request("https://graphql.anilist.co", "POST", body = JSONObject().put("query", query).toString()))
+                val root = JSONObject(HttpJsonClient.publicPost("https://graphql.anilist.co", body = JSONObject().put("query", query).toString()))
                 val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
                 for (i in 0 until arr.length()) {
                     val item = arr.optJSONObject(i) ?: continue
