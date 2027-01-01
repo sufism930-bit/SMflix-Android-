@@ -75,6 +75,7 @@ private val films = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AddonRuntimeCoordinator.initialize()
         window.statusBarColor = android.graphics.Color.rgb(5, 5, 7)
         window.navigationBarColor = android.graphics.Color.rgb(5, 5, 7)
         val appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "Unknown"
