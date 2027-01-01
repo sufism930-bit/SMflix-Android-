@@ -146,18 +146,26 @@ class PolicyHttpDataSource(
 
     override fun close() {
         val wasOpened = opened
+        val activeInput = input
+        val activeResponse = response
         opened = false
+
+        // Clear references and Media3 state even if either close operation throws.
+        // Always attempt to close the owning HTTP response after closing its stream.
         try {
-            input?.close()
+            activeInput?.close()
         } finally {
-            input = null
-            response?.close()
-            response = null
-            openedDataSpec = null
-            resolvedUri = null
-            responseHeaders = emptyMap()
-            bytesRemaining = MEDIA_LENGTH_UNSET
-            if (wasOpened) transferEnded()
+            try {
+                activeResponse?.close()
+            } finally {
+                input = null
+                response = null
+                openedDataSpec = null
+                resolvedUri = null
+                responseHeaders = emptyMap()
+                bytesRemaining = MEDIA_LENGTH_UNSET
+                if (wasOpened) transferEnded()
+            }
         }
     }
 
