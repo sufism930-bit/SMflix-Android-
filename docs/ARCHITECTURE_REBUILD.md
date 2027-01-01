@@ -233,3 +233,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept compatibility validation APIs on both engines; no provider descriptor formats, health events, persistence, UI, playback, or signing behavior changed.
 - Added JVM tests for non-HTTP schemes, embedded credentials, loopback blocking, UTF-8 bounded reads, and payload-size enforcement.
 - StreamInspector and general catalogue/Kitsu HTTP clients remain separate in this slice; they will be assessed independently before migration to avoid changing playback probing or catalogue request semantics.
+
+### Phase AU fifth slice — Shared bounded media probe
+- Routed `StreamInspector` through `core/network/RemoteHttpPolicy` for outbound media inspection.
+- Added a bounded byte-prefix GET probe that validates every redirect target, applies caller headers and Range, and reads at most the configured prefix.
+- Preserved the inspector's 10-second timeouts, `bytes=0-1023` request, 1024-byte read cap, five-redirect limit, HTTP status/content-type reporting, and HLS/DASH/progressive detection rules.
+- Kept stream inspection separate from playback resolution and catalogue clients; no playback URL, player UI, provider contract, or catalogue behavior was intentionally changed.
+- Added JVM coverage for bounded byte-prefix reads, including empty responses. Full CI verification is required before considering this slice complete.
