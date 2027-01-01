@@ -240,3 +240,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Preserved the inspector's 10-second timeouts, `bytes=0-1023` request, 1024-byte read cap, five-redirect limit, HTTP status/content-type reporting, and HLS/DASH/progressive detection rules.
 - Kept stream inspection separate from playback resolution and catalogue clients; no playback URL, player UI, provider contract, or catalogue behavior was intentionally changed.
 - Added JVM coverage for bounded byte-prefix reads, including empty responses. Full CI verification is required before considering this slice complete.
+
+### Phase AU sixth slice — Kitsu API shared HTTP boundary
+- Migrated only `KitsuApiClient` requests from the general-purpose `HttpJsonClient` to `RemoteHttpPolicy`.
+- Preserved the existing primary `kitsu.app` endpoint, `kitsu.io` compatibility fallback, JSON:API headers, 12-second connect timeout, 15-second read timeout, JSON document validation, and final fallback error reporting.
+- Kitsu metadata requests now receive shared HTTP(S)/credential/private-address validation, manual redirect validation, a 3-redirect ceiling, and a 2MB response cap.
+- Left the general-purpose `HttpJsonClient` GET/POST implementation unchanged for other catalogue integrations; those call paths require separate request-semantics review before migration.
+- No UI, search filters, catalogue mapping, playback, preferences, signing, or add-on executable policy changes are intended. Full JVM and Debug APK CI validation is required.
