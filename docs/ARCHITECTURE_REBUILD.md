@@ -322,7 +322,7 @@ The first code slice introduces only platform-independent domain contracts and a
 
 ### Phase AU seventeenth slice — Credential isolation for cross-origin media-probe redirects
 - Kept cross-origin media/CDN redirects enabled so legitimate stream inspection can still reach CDN endpoints.
-- On an origin change (scheme, host, or effective port), the bounded media probe now strips caller-supplied credentials and arbitrary custom headers before following the redirect. Only the conservative media-negotiation allowlist (Accept, Accept-Language, User-Agent, Referer) is retained.
+- On an origin change (scheme, host, or effective port), the bounded media probe now strips caller-supplied credentials and arbitrary custom headers before following the redirect. Only the conservative media-negotiation allowlist (Accept, Accept-Language, User-Agent) is retained; Referer is stripped because its URL may contain tokens or other sensitive query data.
 - Same-origin redirects preserve the full header set. Once sensitive/custom headers are stripped, later redirect hops cannot restore them.
 - Every redirect target continues to pass the shared HTTP(S)/public-address validation before a connection is opened; the five-hop probe limit and 1024-byte response-prefix cap remain unchanged.
 - Added pure JVM tests covering cross-origin credential/custom-header stripping, same-origin header preservation, and non-restoration across a multi-hop redirect chain.
