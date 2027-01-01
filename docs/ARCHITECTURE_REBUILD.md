@@ -202,3 +202,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Retained the legacy State/log API and its ordering; the new snapshot exposes only timestamp, source/provider label, severity, and a bounded reason string.
 - Added defensive redaction for authorization values, common token/key/password query-style values, and URL user-info before diagnostics cross the neutral boundary.
 - Added JVM regression coverage for severity/timestamp/source mapping and credential redaction. No UI, persistence, provider execution, or signing behavior changed.
+
+
+### Shared Stremio manifest detection
+- Extracted URL/payload-aware manifest classification into a side-effect-free shared detector used by both extension installation and universal URL inspection.
+- Kept the existing ExtensionEngine detection method as a compatibility wrapper for current callers and tests.
+- Removed UniversalProviderEngine's direct dependency on ExtensionEngine for manifest classification; both runtimes now depend on the shared detector for this decision.
+- Preserved the existing URL-path and JSON-shape rules, including local-JVM-safe raw JSON value checks. No provider install, networking, quarantine, UI, persistence, or signing behavior changed.
