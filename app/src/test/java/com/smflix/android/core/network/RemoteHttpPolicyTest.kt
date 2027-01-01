@@ -344,6 +344,12 @@ class RemoteHttpPolicyTest {
         assertEquals(300L, MediaRequestPolicy.remainingBytes(500L, -1L, true, 200L))
         assertEquals(100L, MediaRequestPolicy.remainingBytes(100L, -1L, false, 200L))
         assertEquals(-1L, MediaRequestPolicy.remainingBytes(-1L, -1L, false, 0L))
+        // A valid 206 may return fewer bytes than requested when the resource ends.
+        assertEquals(40L, MediaRequestPolicy.remainingBytes(40L, 100L, false, 960L))
+        // If Range is ignored, only bytes after the local skip are available.
+        assertEquals(40L, MediaRequestPolicy.remainingBytes(1000L, 100L, true, 960L))
+        // Unknown response length still relies on the requested finite cap.
+        assertEquals(100L, MediaRequestPolicy.remainingBytes(-1L, 100L, false, 0L))
     }
 
     @Test fun zeroLengthMediaRequestHasNoRemainingBytes() {
