@@ -166,7 +166,11 @@ object RemoteHttpPolicy {
                     require(hop < options.maxRedirects) { options.redirectLimitMessage }
                     val location = connection.getHeaderField("Location")
                         ?: throw IllegalStateException(options.missingLocationMessage)
-                    current = URL(URL(current), location).toString()
+                    val redirect = URL(URL(current), location)
+                    require(sameOriginRedirectAllowed(URL(current), redirect)) {
+                        options.crossHostRedirectMessage
+                    }
+                    current = redirect.toString()
                     continue
                 }
                 val stream = if (status in 200..299) connection.inputStream else null
