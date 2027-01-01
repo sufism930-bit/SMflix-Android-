@@ -316,4 +316,39 @@ class RemoteHttpPolicyTest {
         )
     }
 
+
+    @Test fun mediaRangeHeaderHandlesOpenEndedAndFiniteRanges() {
+        assertEquals(null, MediaRequestPolicy.buildRangeHeader(0L, -1L))
+        assertEquals("bytes=0-99", MediaRequestPolicy.buildRangeHeader(0L, 100L))
+        assertEquals("bytes=128-", MediaRequestPolicy.buildRangeHeader(128L, -1L))
+        assertEquals("bytes=128-227", MediaRequestPolicy.buildRangeHeader(128L, 100L))
+    }
+
+    @Test fun mediaRangeHeaderRejectsZeroLengthAndNegativePosition() {
+        assertThrows(IllegalArgumentException::class.java) {
+            MediaRequestPolicy.buildRangeHeader(10L, 0L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            MediaRequestPolicy.buildRangeHeader(-1L, 10L)
+        }
+    }
+
+    @Test fun mediaRangeHeaderRejectsLongOverflow() {
+        assertThrows(java.io.IOException::class.java) {
+            MediaRequestPolicy.buildRangeHeader(Long.MAX_VALUE, 2L)
+        }
+    }
+
+    @Test fun mediaRemainingBytesHonorsRequestedLengthAndServerRangeBehavior() {
+        assertEquals(100L, MediaRequestPolicy.remainingBytes(500L, 100L, false, 200L))
+        assertEquals(300L, MediaRequestPolicy.remainingBytes(500L, -1L, true, 200L))
+        assertEquals(100L, MediaRequestPolicy.remainingBytes(100L, -1L, false, 200L))
+        assertEquals(-1L, MediaRequestPolicy.remainingBytes(-1L, -1L, false, 0L))
+    }
+
+    @Test fun zeroLengthMediaRequestHasNoRemainingBytes() {
+        assertEquals(0L, MediaRequestPolicy.remainingBytes(500L, 0L, false, 0L))
+    }
+
+
 }
