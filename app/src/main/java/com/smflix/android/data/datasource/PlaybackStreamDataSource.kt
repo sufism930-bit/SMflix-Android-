@@ -39,7 +39,7 @@ object PlaybackStreamDataSource {
                 val json = try {
                     JSONObject(HttpJsonClient.publicGet(endpoint, headers = mapOf("Authorization" to "Bearer " + token)))
                 } catch (_: Exception) {
-                    JSONObject(HttpJsonClient.publicGet(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8"))))
+                    JSONObject(HttpJsonClient.publicGet(endpoint + "?api_key=" + URLEncoder.encode(token, "UTF-8")))
                 }
                 json.optString("imdb_id").takeIf { it.isNotBlank() } ?: fallback
             }.getOrDefault(fallback)
