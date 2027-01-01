@@ -166,6 +166,31 @@ class RemoteHttpPolicyTest {
         ))
     }
 
+    @Test fun mediaRedirectKeepsRangeButDropsProviderCredentials() {
+        val headers = mapOf(
+            "Authorization" to "Bearer secret",
+            "Cookie" to "session=secret",
+            "X-Provider-Token" to "secret-token",
+            "Range" to "bytes=100-199",
+            "Accept-Encoding" to "identity",
+            "User-Agent" to "SMflix"
+        )
+        val result = RemoteHttpPolicy.headersAfterMediaRedirect(
+            headers, URL("https://provider.example/master.m3u8"), URL("https://cdn.example/segment.ts")
+        )
+        assertEquals(
+            mapOf("Range" to "bytes=100-199", "Accept-Encoding" to "identity", "User-Agent" to "SMflix"),
+            result
+        )
+    }
+
+    @Test fun mediaSameOriginRedirectPreservesProviderHeaders() {
+        val headers = mapOf("Authorization" to "Bearer secret", "Range" to "bytes=0-99")
+        assertEquals(headers, RemoteHttpPolicy.headersAfterMediaRedirect(
+            headers, URL("https://provider.example/a"), URL("https://provider.example/b")
+        ))
+    }
+
     @Test fun mediaProbeCrossOriginRedirectDropsCredentialsAndUnknownCustomHeaders() {
         val headers = mapOf(
             "Authorization" to "Bearer secret",
