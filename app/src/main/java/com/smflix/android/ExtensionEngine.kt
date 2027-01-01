@@ -5,6 +5,7 @@ import com.smflix.android.domain.addons.AddonCategory
 import com.smflix.android.domain.addons.AddonStream
 import com.smflix.android.domain.addons.AddonHealthStatus
 import com.smflix.android.domain.addons.AddonProviderHealth
+import com.smflix.android.domain.addons.AddonProviderDiagnostic
 import com.smflix.android.domain.addons.AddonSubtitle
 import com.smflix.android.data.addons.AddonRuntimeMappers
 import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
@@ -72,6 +73,13 @@ object ExtensionEngine {
                 totalChecks=successes+failures,
                 consecutiveFailures=consecutiveFailures[id]?:0
             )
+        }
+    }
+
+    /** Sanitized domain-facing diagnostic snapshot; legacy state/log APIs remain compatible. */
+    fun providerDiagnosticsContracts(): List<AddonProviderDiagnostic> = synchronized(lock) {
+        logs.map { entry ->
+            AddonRuntimeMappers.run { entry.toContract() }
         }
     }
 
