@@ -142,3 +142,8 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing shared `FilmArtwork` composable into `FilmArtwork.kt` in the existing root package so all current call sites remain source-compatible without new imports.
 - Preserved poster URL normalization, fallback resolution, Coil request/cache behavior, crossfade, crop scaling, tint background, placeholder, dimensions, and parameters.
 - Kept poster resolution in the existing application layer and did not change catalogue, navigation, persistence, UI styling, or signing configuration.
+
+### Detail screen presentation extraction
+- Moved the existing `DetailScreen` composable and its local detail-loading, season-selection, trailer, episode, cast/crew, and recommendation presentation into `presentation/detail/DetailScreen.kt`.
+- Kept the same composable parameters and callback contract; `MainActivity` retains selected-film, watchlist, watched-state, playback, and navigation ownership.
+- Preserved the existing detail data-source call, share intent, trailer launch, artwork, text, colors, spacing, season selection, and interactions. No data, persistence, navigation policy, UI redesign, or signing changes are intended.
