@@ -224,3 +224,12 @@ The first code slice introduces only platform-independent domain contracts and a
 - Preserved provider result identifiers, latency/reason values, health counters, diagnostics, and the existing five-consecutive-failure pause threshold.
 - Added JVM regression tests for event dispatch/unsubscription, listener isolation, extension-to-universal health reporting, and universal pause requests.
 - No UI, provider formats, persistence, URL/network validation, executable-package quarantine, playback, or signing behavior changed.
+
+### Shared remote HTTP/network policy
+- Added `core/network/RemoteHttpPolicy.kt` as the shared outbound HTTP boundary for declarative add-on/provider metadata requests.
+- Centralized HTTP(S)-only URL validation, rejection of embedded URL credentials, localhost/private-address blocking, and manual redirect handling with validation on every redirect target.
+- Centralized bounded UTF-8 response reading, connection/read timeouts, request headers, response status/body handling, and configurable redirect/size error messages.
+- Migrated `ExtensionEngine` and `UniversalProviderEngine` to the shared policy while retaining their existing timeout values (6s and 8s), accepted response types, headers, 3-redirect limit, 2MB response cap, status handling, and user-facing error semantics.
+- Kept compatibility validation APIs on both engines; no provider descriptor formats, health events, persistence, UI, playback, or signing behavior changed.
+- Added JVM tests for non-HTTP schemes, embedded credentials, loopback blocking, UTF-8 bounded reads, and payload-size enforcement.
+- StreamInspector and general catalogue/Kitsu HTTP clients remain separate in this slice; they will be assessed independently before migration to avoid changing playback probing or catalogue request semantics.
