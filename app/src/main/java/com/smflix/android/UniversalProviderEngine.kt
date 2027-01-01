@@ -6,6 +6,7 @@ import com.smflix.android.data.addons.AddonRuntimeMappers.toUniversalModel
 import com.smflix.android.domain.addons.AddonProviderDiagnostic
 import com.smflix.android.domain.addons.AddonProviderHealth
 import com.smflix.android.domain.addons.AddonStream
+import com.smflix.android.domain.addons.AddonSubtitle
 
 import org.json.JSONArray
 import org.json.JSONObject
