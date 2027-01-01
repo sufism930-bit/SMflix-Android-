@@ -106,3 +106,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing Explore poster strips, universe tiles, and animated cinematic universe backdrops into `presentation/home/ExploreCollections.kt`.
 - Moved the existing universe-name list with those presentation components and kept the HomeScreen call sites and callbacks unchanged.
 - Preserved the existing artwork, animation timings, labels, dimensions, colors, and collection navigation behavior; this is a file-boundary refactor only.
+
+
+### Home content row components extraction
+- Moved the existing `SectionHeader` and `FilmRow` composables into `presentation/home/HomeContentComponents.kt`.
+- Kept the component names, parameters, visual styling, dimensions, spacing, poster rendering, bookmark state checks, and callbacks unchanged.
+- Preserved `SectionHeader` visibility for the existing Watchlist and MainActivity callers; HomeScreen remains the owner of catalogue and UI state.
