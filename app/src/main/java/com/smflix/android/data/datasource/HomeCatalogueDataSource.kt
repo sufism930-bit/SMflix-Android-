@@ -26,7 +26,7 @@ object HomeCatalogueDataSource {
             try {
                 val payload = JSONObject().put("query",
                     "query { Page(page:1, perPage:24) { media(type:ANIME, sort:TRENDING_DESC, isAdult:false) { id title { english romaji } seasonYear startDate { year } description coverImage { extraLarge large } genres averageScore } } }").toString()
-                val root = JSONObject(HttpJsonClient.request("https://graphql.anilist.co", "POST", body = payload))
+                val root = JSONObject(HttpJsonClient.publicPost("https://graphql.anilist.co", body = payload))
                 val media = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
                 buildList {
                     for (i in 0 until media.length()) {
