@@ -160,3 +160,11 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing declarative Aperture metadata parser from the root application package into `data/addons/ApertureAddonAdapter.kt`.
 - Updated the extension engine to consume the adapter from its data-layer package; parser fields, capability mapping, and quarantine behavior are unchanged.
 - This is a package-boundary refactor only: no executable provider code is loaded, no add-on formats or permissions changed, and no UI or persistence behavior changed.
+
+### Add-on/provider runtime boundary assessment
+- Inspected `ExtensionEngine`, `UniversalProviderEngine`, `UniversalExtensionHub`, `ApertureAddonAdapter`, `StreamInspector`, and the provider-engine JVM tests before selecting the next extraction.
+- `UniversalProviderEngine` is not yet an isolated data-layer component: it uses `ExtensionEngine` nested models and manifest detection, while `ExtensionEngine` records health/failure diagnostics through `UniversalProviderEngine`. `StreamInspector`, the Compose hub, and JVM tests also consume its public API.
+- Moving either engine as-is would preserve a reverse dependency or create a cyclic package boundary. This phase therefore deliberately avoids a cosmetic package move.
+- Keep remote JavaScript, ZIP, and CS3 packages quarantined; this assessment does not authorize execution or weaken URL validation, redirect checks, private-network blocking, response-size limits, or credential redaction.
+- Safe extraction order: (1) introduce neutral add-on contracts for provider categories, normalized media/stream values, and health diagnostics; (2) migrate both engines to those contracts without changing their public behavior; (3) isolate shared remote-URL/HTTP policy; (4) move runtime implementation behind the contracts; (5) update the Compose hub to consume manager-facing state/actions. Each step requires focused JVM regression coverage and a passing CI build before continuing.
+- No UI, preference key, provider installation format, profile scoping, persistence, playback, or signing behavior was changed in this assessment.
