@@ -295,3 +295,11 @@ The first code slice introduces only platform-independent domain contracts and a
 - POST redirects continue to be limited to 307/308 so request method and body are preserved. GET requests with a body and methods other than GET/POST are rejected explicitly rather than bypassing the shared policy.
 - Added pure JVM tests for method normalization and rejection of unsupported methods; no live network is required by these tests.
 - No provider endpoint, payload, API credential, catalogue mapping, playback stream selection, UI, persistence, profile, or signing behavior was intentionally changed. Full CI verification is required before considering this slice complete.
+
+
+### Phase AU fourteenth slice — Credential-safe same-origin redirects
+- Tightened the shared redirect restriction used by custom REST providers: credential-bearing requests must now remain on the exact same origin (scheme, case-insensitive host, and effective port), not merely the same hostname.
+- This prevents authorization/custom headers from being forwarded to a different port on the same host and blocks HTTPS-to-HTTP downgrade redirects.
+- Preserved manual redirect handling, per-hop public URL validation, the existing redirect count, request headers, status handling, timeouts, and response-size limits. The existing RequestOptions flag and error-message fields remain source-compatible.
+- Added pure JVM tests for case-insensitive host matching with equivalent default ports, different-host rejection, port-change rejection, and HTTPS-downgrade rejection.
+- No provider URLs, credentials, request payloads, provider health behavior, catalogue mapping, playback, UI, persistence, or signing configuration were intentionally changed. Full CI verification is required before considering this slice complete.
