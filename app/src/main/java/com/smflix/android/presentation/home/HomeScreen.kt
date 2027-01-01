@@ -136,32 +136,11 @@ fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeM
         if (query.isNotBlank()) {
             item { HomeSearchFilters(searchType, { searchType = it }, searchYear, { searchYear = it }, searchLanguage, { searchLanguage = it }, fg) }
         }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                modifier = Modifier.padding(vertical = 17.dp)
-            ) {
-                items(categories, key = { it }) { c ->
-                    Box(Modifier.clip(CircleShape).background(if (c == category) Rose else Panel).clickable { setCategory(c) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
-                        Text(c, color = if (c == category) Ink else fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
+        item { HomeCategorySelector(categories, category, setCategory, fg) }
         if (remoteCatalogue == null && query.isBlank()) item { EmptyState("Loading catalogue", "Fetching real titles and posters from connected sources…", fg) }
         if (remoteCatalogue != null && catalogue.isEmpty() && query.isBlank()) item { EmptyState("Catalogue unavailable", if (category == "Anime") "AniList could not be reached. Check your internet connection." else "Connect and save a TMDB credential in Extensions & APIs to load real movie and series posters.", fg) }
         if (homeMode == "Discover" && query.isBlank() && sectionFilms.isNotEmpty()) item { HeroBanner(sectionFilms, hero, setHero) { sectionFilms.getOrNull(hero % sectionFilms.size)?.let(openFilm) } }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(CircleShape).background(Panel).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("Discover", "Explore").forEach { mode ->
-                    Box(Modifier.weight(1f).clip(CircleShape).background(if (homeMode == mode) Rose else Color.Transparent)
-                        .clickable { setHomeMode(mode) }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        Text(mode, color = if (homeMode == mode) Ink else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
+        item { HomeModeSelector(homeMode, setHomeMode) }
         if (homeMode == "Explore") {
             item { SectionHeader("Smart Collections", "CURATED", fg) }
             item { ExplorePosterStrip(listOf("4K Ultra HD", "Dual Audio", "Top Rated 9+", "Weekend Binge"), catalogue, fg, openCollection) }
