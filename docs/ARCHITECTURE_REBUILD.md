@@ -112,3 +112,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing `SectionHeader` and `FilmRow` composables into `presentation/home/HomeContentComponents.kt`.
 - Kept the component names, parameters, visual styling, dimensions, spacing, poster rendering, bookmark state checks, and callbacks unchanged.
 - Preserved `SectionHeader` visibility for the existing Watchlist and MainActivity callers; HomeScreen remains the owner of catalogue and UI state.
+
+### Home search filter extraction
+- Moved the existing Home search type, year, and language filter controls into `presentation/home/HomeSearchFilters.kt`.
+- Kept filter state ownership in `HomeScreen`; the extracted component receives values and callbacks only.
+- Preserved the existing filter choices, labels, order, spacing, selected styling, and search behaviour.
+- No catalogue, persistence, navigation, or visual redesign changes.
