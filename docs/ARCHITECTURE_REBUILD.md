@@ -256,3 +256,11 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept AniList GraphQL POST calls on the existing generic HttpJsonClient.request path because the shared policy currently exposes a GET contract only; no method semantics were silently changed.
 - Kept PlaybackStreamDataSource external-ID lookup on its existing path in this slice so playback resolution remains isolated from catalogue-network changes. ExtensionRestRuntime continues using its already validated add-on request boundary.
 - No search ranking, provider enablement, API credential storage, catalogue mapping, UI, playback stream selection, persistence, or signing behavior was intentionally changed. Full JVM and Debug APK CI validation is required.
+
+
+### Phase AU eighth slice — Validated JSON POST boundary
+- Added bounded POST support to RemoteHttpPolicy and exposed it through HttpJsonClient.publicPost with the same 12-second connect timeout, 15-second read timeout, JSON Accept header, and 2MB response cap used by the public GET client.
+- POST redirects are restricted to 307/308 so method and body are preserved; all redirect targets are revalidated by the shared public-URL policy. 301/302/303 are rejected rather than silently rewriting POST to GET.
+- Migrated the AniList GraphQL artwork lookup to publicPost without changing its endpoint or GraphQL payload.
+- Added focused JVM tests for exact UTF-8 POST body encoding and method-preserving redirect classification. Existing bounded-reader tests continue to cover response-size enforcement.
+- This is not a change to playback stream resolution or the generic compatibility request API. Full JVM and Debug APK CI validation is required before marking this slice complete.
