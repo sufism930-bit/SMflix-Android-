@@ -147,3 +147,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing `DetailScreen` composable and its local detail-loading, season-selection, trailer, episode, cast/crew, and recommendation presentation into `presentation/detail/DetailScreen.kt`.
 - Kept the same composable parameters and callback contract; `MainActivity` retains selected-film, watchlist, watched-state, playback, and navigation ownership.
 - Preserved the existing detail data-source call, share intent, trailer launch, artwork, text, colors, spacing, season selection, and interactions. No data, persistence, navigation policy, UI redesign, or signing changes are intended.
+
+
+### Playback screen presentation extraction
+- Moved the existing Media3-based `SMflixPlaybackScreen` and its player-only UI helpers into `presentation/player/PlaybackScreen.kt` under a dedicated presentation package.
+- Kept stream validation in the original root package as `PlaybackStreamValidation.kt` so existing same-package callers and tests retain the same API.
+- Updated `MainActivity` to import the extracted player screen; playback state, stream resolution, Media3 lifecycle, preferences, gestures, track selection, subtitles, PiP, and player UI behavior remain unchanged.
+- No player redesign, stream-resolution policy, persistence-key, navigation, dependency, or signing changes are intended.
