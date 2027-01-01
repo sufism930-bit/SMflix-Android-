@@ -57,7 +57,7 @@ internal object AddonRuntimeMappers {
         quality = quality,
         type = type,
         headers = headers.toMap(),
-        subtitles = subtitles.map { it.toContract() }
+        subtitles = subtitles.map { it.copy() }
     )
 
     fun UniversalProviderEngine.Diagnostic.toContract() = AddonProviderDiagnostic(
@@ -119,6 +119,6 @@ internal object AddonRuntimeMappers {
         quality = quality,
         type = type,
         headers = headers.toMap(),
-        subtitles = subtitles.map { it.toExtensionModel() }
+        subtitles = subtitles.map { it.copy() }
     )
 }
