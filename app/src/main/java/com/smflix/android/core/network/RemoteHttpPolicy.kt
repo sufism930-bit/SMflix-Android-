@@ -103,6 +103,16 @@ object RemoteHttpPolicy {
         val bytes = address.address.map { it.toInt() and 0xff }
         if (bytes.size == 16) {
             if ((bytes[0] and 0xfe) == 0xfc) return true
+            // IPv6 discard-only and documentation/benchmarking/ORCHID ranges are not public endpoints.
+            if (bytes[0] == 0x01 && bytes.drop(1).take(7).all { it == 0 }) return true // 0100::/64
+            if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0d && bytes[3] == 0xb8) return true // 2001:db8::/32
+            if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 && bytes[3] == 0x02 &&
+                bytes[4] == 0x00 && bytes[5] == 0x00) return true // 2001:2::/48
+            if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 &&
+                (bytes[3] and 0xf0) == 0x10) return true // 2001:10::/28 (ORCHID)
+            if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 &&
+                (bytes[3] and 0xf0) == 0x20) return true // 2001:20::/28 (ORCHIDv2)
+            if (bytes[0] == 0x3f && (bytes[1] and 0xf0) == 0xf0) return true // 3fff::/20 documentation
             val mappedV4 = bytes.take(10).all { it == 0 } && bytes[10] == 0xff && bytes[11] == 0xff
             if (mappedV4) return isDisallowedIpv4(bytes.takeLast(4))
             return false
@@ -162,7 +172,7 @@ object RemoteHttpPolicy {
         val client = newClient(options)
         for (hop in 0..options.maxRedirects) {
             validatePublicHttpUrl(current, validationMessages)
-            val request = requestBuilder(current, options.headers).get().build()
+            val request = requestBuilder(current, requestHeaders).get().build()
             val response = client.newCall(request).execute()
             val status = response.code
             if (status in 300..399) {

@@ -44,6 +44,26 @@ class RemoteHttpPolicyTest {
         }
     }
 
+
+    @Test fun rejectsIpv6DocumentationAndSpecialPurposeRanges() {
+        listOf(
+            "2001:db8::1",       // Documentation
+            "2001:2::1",         // Benchmarking
+            "2001:10::1",        // ORCHID
+            "2001:20::1",        // ORCHIDv2
+            "3fff::1",           // Documentation
+            "100::1"             // Discard-only
+        ).forEach { address ->
+            assertEquals("Expected $address to be rejected", true,
+                RemoteHttpPolicy.isDisallowedAddress(InetAddress.getByName(address)))
+        }
+    }
+
+    @Test fun allowsOrdinaryPublicIpv6Address() {
+        assertEquals(false,
+            RemoteHttpPolicy.isDisallowedAddress(InetAddress.getByName("2606:4700:4700::1111")))
+    }
+
     @Test fun allowsPublicIpv4Address() {
         assertEquals(false, RemoteHttpPolicy.isDisallowedAddress(InetAddress.getByName("8.8.8.8")))
     }
