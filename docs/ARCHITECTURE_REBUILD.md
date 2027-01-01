@@ -195,3 +195,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - The snapshots expose status, latency, last-check timestamp, successful/total checks, and consecutive failures without exposing API credentials, raw manifests, or provider configuration.
 - Runtime health updates now maintain in-memory success/failure counters and timestamps alongside the existing consecutive-failure auto-pause behavior.
 - Added mapper regression coverage for status and all health counters. Provider installation, URL validation, quarantine policy, persistence, UI, and signing behavior are unchanged.
+
+
+### Extension engine neutral diagnostics integration
+- Added a domain-facing diagnostics snapshot API that maps the existing local ExtensionEngine log records into the shared AddonProviderDiagnostic contract.
+- Retained the legacy State/log API and its ordering; the new snapshot exposes only timestamp, source/provider label, severity, and a bounded reason string.
+- Added defensive redaction for authorization values, common token/key/password query-style values, and URL user-info before diagnostics cross the neutral boundary.
+- Added JVM regression coverage for severity/timestamp/source mapping and credential redaction. No UI, persistence, provider execution, or signing behavior changed.
