@@ -287,3 +287,11 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept provider-specific validation messages, request URL/query construction, JSON array/object normalization, provider health/failure recording, and automatic disable after five consecutive failures unchanged.
 - Added JVM tests for case-insensitive same-host redirect acceptance and cross-host redirect rejection.
 - No catalogue mapping, stream selection, player UI, profile storage, credentials, or signing configuration was intentionally changed. Full JVM and Debug APK CI validation is required before this slice is complete.
+
+
+### Phase AU thirteenth slice — Legacy JSON HTTP compatibility boundary
+- Replaced the remaining direct `HttpURLConnection` implementation in `HttpJsonClient.request` with dispatch to the shared `publicGet` and `publicPost` paths.
+- The compatibility method signature remains available. GET and POST now inherit HTTP(S)/public-destination validation, per-hop redirect validation, the three-redirect ceiling, 12-second connect and 15-second read timeouts, and the 2MB UTF-8 response cap.
+- POST redirects continue to be limited to 307/308 so request method and body are preserved. GET requests with a body and methods other than GET/POST are rejected explicitly rather than bypassing the shared policy.
+- Added pure JVM tests for method normalization and rejection of unsupported methods; no live network is required by these tests.
+- No provider endpoint, payload, API credential, catalogue mapping, playback stream selection, UI, persistence, profile, or signing behavior was intentionally changed. Full CI verification is required before considering this slice complete.
