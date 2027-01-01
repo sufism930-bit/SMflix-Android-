@@ -248,15 +248,16 @@ object RemoteHttpPolicy {
         val buffer = ByteArray(4096)
         var count = 0
         while (true) {
-            val remainingWithOverflowCheck = maxBytes.toLong() - count.toLong() + 1L
-            val requested = minOf(buffer.size.toLong(), remainingWithOverflowCheck).toInt()
-            if (requested <= 0) throw IllegalArgumentException(tooLargeMessage)
+            if (count == maxBytes) {
+                require(input.read() == -1) { tooLargeMessage }
+                break
+            }
+            val requested = minOf(buffer.size, maxBytes - count)
             val read = input.read(buffer, 0, requested)
             if (read < 0) break
             if (read == 0) continue
-            count += read
-            require(count <= maxBytes) { tooLargeMessage }
             output.write(buffer, 0, read)
+            count += read
         }
         return String(output.toByteArray(), Charsets.UTF_8)
     }
