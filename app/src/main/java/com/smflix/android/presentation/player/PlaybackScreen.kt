@@ -189,8 +189,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         if (group.type == C.TRACK_TYPE_AUDIO || group.type == C.TRACK_TYPE_TEXT) {
                             for (i in 0 until group.length) {
                                 val f = group.getTrackFormat(i)
-                                val lang = f.language?.takeIf { it.isNotBlank() }?.let { Locale.forLanguageTag(it).displayName }
-                                val label = f.label?.takeIf { it.isNotBlank() } ?: lang ?: (if (group.type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitle") + " " + (i + 1)
+                                val languageTag = f.language?.takeIf { it.isNotBlank() && !it.equals("und", true) }
+                                val lang = languageTag?.let { Locale.forLanguageTag(it).displayLanguage }
+                                    ?.takeIf { it.isNotBlank() && !it.equals("und", true) }
+                                val sourceLabel = f.label?.takeIf { it.isNotBlank() }
+                                val label = listOfNotNull(sourceLabel, lang?.takeIf { !it.equals(sourceLabel, true) })
+                                    .distinct().joinToString(" • ")
+                                    .ifBlank { (if (group.type == C.TRACK_TYPE_AUDIO) "Audio" else "Subtitle") + " " + (i + 1) }
                                 add(PlayerTrackChoice(group.mediaTrackGroup, i, group.type, label, group.isTrackSelected(i)))
                             }
                         }
@@ -396,25 +401,60 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         PlaybackPreferencesStore.writeQuality(appPrefs, quality)
     }
 
-    LaunchedEffect(tracks) {
+    // Track selection flags change after a user choice. Key this effect only to the
+    // available-track inventory so preference defaults never overwrite manual choices.
+    val trackInventoryKey = tracks.map { listOf(it.type, System.identityHashCode(it.group), it.index, it.label) }
+    LaunchedEffect(film, trackInventoryKey) {
         if (tracks.isNotEmpty()) {
             val preferredAudio = PlaybackPreferencesStore.readAudioLanguage(appPrefs)
             val preferOriginal = PlaybackPreferencesStore.readPreferOriginalAudio(appPrefs)
-            if (!preferOriginal && preferredAudio != "Ask every time") {
-                val audioTracks = tracks.filter { it.type == C.TRACK_TYPE_AUDIO }
-                val preferred = if (preferredAudio == "Original") audioTracks.firstOrNull() else audioTracks.firstOrNull { it.label.contains(preferredAudio, true) }
-                if (preferred != null && !preferred.selected) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setOverrideForType(TrackSelectionOverride(preferred.group, listOf(preferred.index))).build()
-            }
-            val preferredSubtitle = PlaybackPreferencesStore.readSubtitleLanguage(appPrefs)
-            if (preferredSubtitle == "Off") {
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            val audioTracks = tracks.filter { it.type == C.TRACK_TYPE_AUDIO }
+            val audioBuilder = player.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            if (preferOriginal || preferredAudio == "Original" || preferredAudio == "Ask every time") {
+                // Let Media3/provider stream defaults decide the original audio track.
+                player.trackSelectionParameters = audioBuilder.build()
             } else {
-                val textTracks = tracks.filter { it.type == C.TRACK_TYPE_TEXT }
-                val preferred = if (preferredSubtitle == "Auto") textTracks.firstOrNull() else textTracks.firstOrNull { it.label.contains(preferredSubtitle, true) }
-                if (preferred != null && !preferred.selected) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                val preferred = audioTracks.firstOrNull {
+                    PlayerTrackPolicy.matchesPreferredLanguage(
+                        languageTag = it.group.getFormat(it.index).language,
+                        label = it.label,
+                        preferredLanguage = preferredAudio
+                    )
+                }
+                player.trackSelectionParameters = if (preferred != null) {
+                    audioBuilder.setOverrideForType(TrackSelectionOverride(preferred.group, listOf(preferred.index))).build()
+                } else audioBuilder.build()
+            }
+
+            val preferredSubtitle = PlaybackPreferencesStore.readSubtitleLanguage(appPrefs)
+            val subtitleBuilder = player.trackSelectionParameters.buildUpon()
+            when (preferredSubtitle) {
+                "Off" -> player.trackSelectionParameters = subtitleBuilder
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .build()
+                "Auto" -> player.trackSelectionParameters = subtitleBuilder
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .setOverrideForType(TrackSelectionOverride(preferred.group, listOf(preferred.index))).build()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .build()
+                else -> {
+                    val preferred = tracks.filter { it.type == C.TRACK_TYPE_TEXT }.firstOrNull {
+                        PlayerTrackPolicy.matchesPreferredLanguage(
+                            languageTag = it.group.getFormat(it.index).language,
+                            label = it.label,
+                            preferredLanguage = preferredSubtitle
+                        )
+                    }
+                    player.trackSelectionParameters = if (preferred != null) {
+                        subtitleBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .setOverrideForType(TrackSelectionOverride(preferred.group, listOf(preferred.index)))
+                            .build()
+                    } else subtitleBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .build()
+                }
             }
         }
     }
