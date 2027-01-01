@@ -119,4 +119,26 @@ https://8.8.8.8/contract.m3u8
         assertEquals("SUCCESS", diagnostic.level)
     }
 
+
+    @Test
+    fun normalizedStreamsUseNeutralSubtitleContractsWithoutExtensionModels() {
+        val subtitle = com.smflix.android.domain.addons.AddonSubtitle(
+            id = "en",
+            url = "https://8.8.8.8/subtitles/en.vtt",
+            language = "en",
+            label = "English"
+        )
+        val stream = UniversalProviderEngine.NormalizedStream(
+            name = "Neutral",
+            title = "Film",
+            url = "https://8.8.8.8/film.m3u8",
+            type = "HLS",
+            subtitles = listOf(subtitle)
+        )
+        val contract = com.smflix.android.data.addons.AddonRuntimeMappers.run { stream.toContract() }
+        assertEquals(subtitle, contract.subtitles.single())
+        val legacy = com.smflix.android.data.addons.AddonRuntimeMappers.run { contract.toUniversalModel() }
+        assertEquals(subtitle, legacy.subtitles.single())
+    }
+
 }
