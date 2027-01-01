@@ -173,40 +173,7 @@ fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeM
             }
         }
         if (query.isNotBlank()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    Text("TYPE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
-                        modifier = Modifier.padding(start = 20.dp, bottom = 8.dp))
-                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("All", "Movies", "Series", "Anime"), key = { it }) { type ->
-                            Box(Modifier.clip(CircleShape).background(if (searchType == type) Rose else Panel)
-                                .clickable { searchType = type }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                                Text(type, color = if (searchType == type) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    Text("YEAR", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
-                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp))
-                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("All years") + (2026 downTo 1980).map { it.toString() }, key = { it }) { year ->
-                            Box(Modifier.clip(CircleShape).background(if (searchYear == year) Rose else Panel)
-                                .clickable { searchYear = year }.padding(horizontal = 13.dp, vertical = 8.dp)) {
-                                Text(year, color = if (searchYear == year) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    Text("LANGUAGE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
-                        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp))
-                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("All languages", "English", "Japanese", "Korean", "Other"), key = { it }) { language ->
-                            Box(Modifier.clip(CircleShape).background(if (searchLanguage == language) Rose else Panel)
-                                .clickable { searchLanguage = language }.padding(horizontal = 13.dp, vertical = 8.dp)) {
-                                Text(language, color = if (searchLanguage == language) Ink else fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-            }
+            item { HomeSearchFilters(searchType, { searchType = it }, searchYear, { searchYear = it }, searchLanguage, { searchLanguage = it }, fg) }
         }
         item {
             LazyRow(
