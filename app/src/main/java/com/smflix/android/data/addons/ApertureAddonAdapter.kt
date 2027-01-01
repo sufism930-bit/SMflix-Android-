@@ -1,6 +1,6 @@
 package com.smflix.android.data.addons
 
-import com.smflix.android.ExtensionEngine
+import com.smflix.android.domain.addons.AddonCategory
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,7 +14,7 @@ internal object ApertureAddonAdapter {
         val name: String,
         val version: String,
         val providerUrl: String,
-        val categories: Set<ExtensionEngine.Category>,
+        val categories: Set<AddonCategory>,
         val mediaTypes: Set<String>,
         val languages: Set<String>,
         val capabilities: Set<String>
@@ -37,13 +37,13 @@ internal object ApertureAddonAdapter {
         val categories = buildSet {
             rawCapabilities.forEach { capability ->
                 when (capability.lowercase()) {
-                    "catalog", "catalogs" -> add(ExtensionEngine.Category.CATALOGS)
-                    "meta", "metadata" -> add(ExtensionEngine.Category.METADATA)
-                    "stream", "streams" -> add(ExtensionEngine.Category.STREAMS)
-                    "subtitle", "subtitles" -> add(ExtensionEngine.Category.SUBTITLES)
+                    "catalog", "catalogs" -> add(AddonCategory.CATALOGS)
+                    "meta", "metadata" -> add(AddonCategory.METADATA)
+                    "stream", "streams" -> add(AddonCategory.STREAMS)
+                    "subtitle", "subtitles" -> add(AddonCategory.SUBTITLES)
                 }
             }
-            if (isEmpty()) add(ExtensionEngine.Category.OTHER)
+            if (isEmpty()) add(AddonCategory.OTHER)
         }
         return Descriptor(
             id = entry.optString("id").ifBlank { manifest.optString("id") }.ifBlank { "aperture_addon" },
