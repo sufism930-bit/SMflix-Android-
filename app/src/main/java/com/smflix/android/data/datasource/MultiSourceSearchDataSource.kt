@@ -90,7 +90,7 @@ object MultiSourceSearchDataSource {
                         val safeQuery = query.replace("\\", "\\\\").replace("\"", "\\\"")
                         val gql = "query { Page(page:1, perPage:20) { media(search:\"$safeQuery\", type:ANIME) { id countryOfOrigin title { romaji english } startDate { year } description(asHtml:false) genres coverImage { extraLarge large } } } }"
                         val payload = JSONObject().put("query", gql).toString()
-                        val root = JSONObject(HttpJsonClient.request("https://graphql.anilist.co", "POST", body = payload))
+                        val root = JSONObject(HttpJsonClient.publicPost("https://graphql.anilist.co", body = payload))
                         val arr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: org.json.JSONArray()
                         for (i in 0 until arr.length()) {
                             val item = arr.optJSONObject(i) ?: continue
