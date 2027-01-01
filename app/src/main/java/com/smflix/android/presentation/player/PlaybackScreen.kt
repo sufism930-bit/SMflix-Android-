@@ -126,6 +126,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     }
     // Read the latest title from disposal; the player instance survives film changes.
     val latestFilmId = rememberUpdatedState(film.externalId)
+    val latestResumeEnabled = rememberUpdatedState(resumeEnabled)
     var stream by remember(film) { mutableStateOf<ExtensionEngine.StreamSource?>(null) }
     var loading by remember(film) { mutableStateOf(true) }
     var error by remember(film) { mutableStateOf<String?>(null) }
@@ -205,7 +206,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
             val finalPosition = player.currentPosition.coerceAtLeast(0L)
             if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
                 PlaybackProgressStore.clear(appPrefs, latestFilmId.value)
-            } else if (resumeEnabled && finalPosition > 0L) {
+            } else if (latestResumeEnabled.value && finalPosition > 0L) {
                 // Persist before release; the periodic saver may not get another 400 ms tick.
                 PlaybackProgressStore.save(appPrefs, latestFilmId.value, finalPosition)
             }
