@@ -51,6 +51,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import com.smflix.android.data.datasource.PolicyHttpDataSource
+import com.smflix.android.core.network.RemoteHttpPolicy
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -244,8 +245,13 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     throw IllegalStateException("$playbackDiagnostic • server returned a web page instead of a media stream")
                 }
                 val finalPlayableUrl = validatePlayableStreamUrl(inspection.finalUrl, "$streamCaller / StreamInspector.finalUrl")
+                val playbackHeaders = RemoteHttpPolicy.headersAfterMediaRedirect(
+                    selected.headers,
+                    java.net.URL(playableUrl),
+                    java.net.URL(finalPlayableUrl)
+                )
                 val httpFactory = PolicyHttpDataSource.Factory(
-                    defaultRequestProperties = selected.headers,
+                    defaultRequestProperties = playbackHeaders,
                     credentialOrigin = finalPlayableUrl
                 )
                 // Use the inspected redirect target and match Media3 MIME type to detected format.
