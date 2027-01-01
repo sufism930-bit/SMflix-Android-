@@ -1,8 +1,7 @@
 package com.smflix.android.core.network
 
-import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
@@ -243,17 +242,22 @@ object RemoteHttpPolicy {
         input: InputStream,
         maxBytes: Int,
         tooLargeMessage: String
-    ): String = BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
-        val output = StringBuilder()
-        val buffer = CharArray(4096)
+    ): String {
+        require(maxBytes >= 0) { "Response byte limit cannot be negative" }
+        val output = ByteArrayOutputStream(minOf(maxBytes, 8192))
+        val buffer = ByteArray(4096)
         var count = 0
         while (true) {
-            val read = reader.read(buffer)
+            val remainingWithOverflowCheck = maxBytes.toLong() - count.toLong() + 1L
+            val requested = minOf(buffer.size.toLong(), remainingWithOverflowCheck).toInt()
+            if (requested <= 0) throw IllegalArgumentException(tooLargeMessage)
+            val read = input.read(buffer, 0, requested)
             if (read < 0) break
+            if (read == 0) continue
             count += read
             require(count <= maxBytes) { tooLargeMessage }
-            output.append(buffer, 0, read)
+            output.write(buffer, 0, read)
         }
-        output.toString()
+        return String(output.toByteArray(), Charsets.UTF_8)
     }
 }
