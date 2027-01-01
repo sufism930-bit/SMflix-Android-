@@ -4,6 +4,9 @@ import com.smflix.android.Ink
 import com.smflix.android.Muted
 import com.smflix.android.Panel
 import com.smflix.android.Rose
+import com.smflix.android.ContentRatingPin
+import com.smflix.android.ExtensionEngine
+import com.smflix.android.ApiManagerSection
 
 import com.smflix.android.data.datasource.AddonSourceDataSource
 
