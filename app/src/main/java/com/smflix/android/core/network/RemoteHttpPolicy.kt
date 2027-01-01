@@ -158,6 +158,7 @@ object RemoteHttpPolicy {
         validationMessages: ValidationMessages = ValidationMessages()
     ): TextResponse {
         var current = address
+        var requestHeaders = options.headers
         val client = newClient(options)
         for (hop in 0..options.maxRedirects) {
             validatePublicHttpUrl(current, validationMessages)
