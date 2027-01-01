@@ -247,3 +247,12 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kitsu metadata requests now receive shared HTTP(S)/credential/private-address validation, manual redirect validation, a 3-redirect ceiling, and a 2MB response cap.
 - Left the general-purpose `HttpJsonClient` GET/POST implementation unchanged for other catalogue integrations; those call paths require separate request-semantics review before migration.
 - No UI, search filters, catalogue mapping, playback, preferences, signing, or add-on executable policy changes are intended. Full JVM and Debug APK CI validation is required.
+
+### Phase AU seventh slice — Catalogue GET requests through shared HTTP policy
+- Added HttpJsonClient.publicGet as the GET-only entry point for fixed public catalogue and metadata APIs.
+- Migrated GET calls in HomeCatalogueDataSource, MultiSourceSearchDataSource, ExploreCollectionDataSource, FilmDetailDataSource, FilmPosterDataSource, and ProviderConnectionDataSource to the shared RemoteHttpPolicy.
+- Preserved the JSON Accept header, 12-second connect timeout, 15-second read timeout, provider-specific headers, bearer-to-query-key fallback, request URLs, response parsing, provider ordering, and existing result limits.
+- Catalogue GET requests now validate HTTP(S) destinations and every redirect, reject embedded credentials and private/local destinations, cap redirects at three, and bound response reading to the configured 2MB limit.
+- Kept AniList GraphQL POST calls on the existing generic HttpJsonClient.request path because the shared policy currently exposes a GET contract only; no method semantics were silently changed.
+- Kept PlaybackStreamDataSource external-ID lookup on its existing path in this slice so playback resolution remains isolated from catalogue-network changes. ExtensionRestRuntime continues using its already validated add-on request boundary.
+- No search ranking, provider enablement, API credential storage, catalogue mapping, UI, playback stream selection, persistence, or signing behavior was intentionally changed. Full JVM and Debug APK CI validation is required.
