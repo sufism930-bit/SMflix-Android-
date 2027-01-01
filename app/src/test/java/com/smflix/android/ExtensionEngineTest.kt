@@ -1,5 +1,6 @@
 package com.smflix.android
 
+import com.smflix.android.data.addons.ApertureAddonAdapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
