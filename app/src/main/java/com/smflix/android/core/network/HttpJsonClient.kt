@@ -6,7 +6,7 @@ import java.net.URL
 
 /**
  * Small JSON-over-HTTP client used by catalogue providers.
- * Request semantics match the previous implementation exactly.
+ * General catalogue JSON client. Kitsu requests use the shared validated HTTP policy below.
  */
 object HttpJsonClient {
     fun request(
@@ -50,7 +50,21 @@ object KitsuApiClient {
         // Kitsu's current client uses kitsu.app; retain kitsu.io as a compatible fallback.
         for (base in listOf("https://kitsu.app/api/edge", "https://kitsu.io/api/edge")) {
             try {
-                val response = HttpJsonClient.request("$base/$path", headers = headers)
+                val result = RemoteHttpPolicy.getText(
+                    address = "$base/$path",
+                    options = RemoteHttpPolicy.RequestOptions(
+                        connectTimeoutMs = 12_000,
+                        readTimeoutMs = 15_000,
+                        maxBytes = 2 * 1024 * 1024,
+                        maxRedirects = 3,
+                        headers = headers,
+                        readErrorBody = false
+                    )
+                )
+                if (result.statusCode !in 200..299) {
+                    throw IllegalStateException("HTTP ${result.statusCode}")
+                }
+                val response = result.body
                 val document = JSONObject(response)
                 if (!document.has("data")) throw IllegalStateException("Unexpected JSON:API response")
                 return response
