@@ -168,3 +168,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Keep remote JavaScript, ZIP, and CS3 packages quarantined; this assessment does not authorize execution or weaken URL validation, redirect checks, private-network blocking, response-size limits, or credential redaction.
 - Safe extraction order: (1) introduce neutral add-on contracts for provider categories, normalized media/stream values, and health diagnostics; (2) migrate both engines to those contracts without changing their public behavior; (3) isolate shared remote-URL/HTTP policy; (4) move runtime implementation behind the contracts; (5) update the Compose hub to consume manager-facing state/actions. Each step requires focused JVM regression coverage and a passing CI build before continuing.
 - No UI, preference key, provider installation format, profile scoping, persistence, playback, or signing behavior was changed in this assessment.
+
+
+### Neutral add-on stream and diagnostics contracts
+- Added engine-neutral subtitle and normalized stream descriptors, plus provider health and sanitized diagnostic contracts in `domain/addons/AddonContracts.kt`.
+- Added data-layer compatibility mappers for both existing stream models and the universal provider health/diagnostic models. Existing public engine model signatures remain unchanged while consumers can migrate incrementally.
+- Added JVM coverage for round-trip stream mapping, headers/subtitle preservation, health counters/status mapping, and construction of the neutral stream contract.
+- This slice does not change provider networking, URL validation, playback selection, local diagnostics storage, UI, preferences, or signing. Executable add-on packages remain quarantined.
