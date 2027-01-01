@@ -161,7 +161,7 @@ object RemoteHttpPolicy {
 
     /** POST may only follow redirects that explicitly preserve method and body. */
     internal fun shouldFollowPostRedirect(statusCode: Int): Boolean =
-        statusCode == HttpURLConnection.HTTP_TEMP_REDIRECT || statusCode == 308
+        statusCode == 307 || statusCode == 308
 
     data class ProbeResponse(
         val statusCode: Int,
