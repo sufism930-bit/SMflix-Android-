@@ -145,6 +145,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var buffered by remember { mutableLongStateOf(0L) }
+    var isSeeking by remember { mutableStateOf(false) }
+    var hasReachedReady by remember(film) { mutableStateOf(false) }
+    var startupRetryCount by remember(film) { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var tracks by remember { mutableStateOf<List<PlayerTrackChoice>>(emptyList()) }
     var gestureEnabled by remember { mutableStateOf(PlaybackPreferencesStore.readGestures(prefs)) }
@@ -166,6 +169,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 when (state) {
                     androidx.media3.common.Player.STATE_BUFFERING -> loading = true
                     androidx.media3.common.Player.STATE_READY -> {
+                        hasReachedReady = true
                         loading = false
                         error = null
                         duration = player.duration.coerceAtLeast(0L)
@@ -201,6 +205,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
 
     LaunchedEffect(film) {
         loading = true
+        hasReachedReady = false
+        startupRetryCount = 0
         error = null
         playbackDiagnostic = null
         detectedFormatLabel = null
@@ -298,10 +304,10 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(film, stream) {
-        if (stream != null && loading && error == null) {
+    LaunchedEffect(film, stream, hasReachedReady, startupRetryCount) {
+        if (stream != null && !hasReachedReady && loading && error == null) {
             delay(35_000L)
-            if (loading && player.playbackState != androidx.media3.common.Player.STATE_READY) {
+            if (!hasReachedReady && loading && player.playbackState != androidx.media3.common.Player.STATE_READY) {
                 player.stop()
                 loading = false
                 error = "Stream timed out before video became ready. Try another enabled source or check its URL, access headers and network."
@@ -311,7 +317,7 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
 
     LaunchedEffect(player) {
         while (true) {
-            position = player.currentPosition.coerceAtLeast(0L)
+            if (!isSeeking) position = player.currentPosition.coerceAtLeast(0L)
             duration = player.duration.takeIf { it > 0 } ?: 0L
             buffered = player.bufferedPosition.coerceAtLeast(0L)
             if (resumeEnabled && position > 0L && player.playbackState != androidx.media3.common.Player.STATE_ENDED) {
@@ -464,6 +470,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                         OutlinedButton(onClick = {
                             error = null
                             loading = true
+                            hasReachedReady = false
+                            startupRetryCount += 1
                             player.prepare()
                             player.playWhenReady = true
                         }) { Text("Retry stream") }
@@ -506,8 +514,11 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     Text(formatPlayerTime(position), color = PlayerMuted, fontSize = 10.sp)
                     Slider(
                         value = position.coerceAtMost(duration.coerceAtLeast(1L)).toFloat(),
-                        onValueChange = { position = it.toLong() },
-                        onValueChangeFinished = { player.seekTo(position) },
+                        onValueChange = { isSeeking = true; position = it.toLong() },
+                        onValueChangeFinished = {
+                            player.seekTo(position.coerceAtLeast(0L))
+                            isSeeking = false
+                        },
                         valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                         colors = SliderDefaults.colors(thumbColor = PlayerRose, activeTrackColor = PlayerRose)
