@@ -2,6 +2,10 @@ package com.smflix.android
 
 import com.smflix.android.data.addons.ApertureAddonAdapter
 import com.smflix.android.domain.addons.AddonCategory
+import com.smflix.android.domain.addons.AddonStream
+import com.smflix.android.domain.addons.AddonSubtitle
+import com.smflix.android.data.addons.AddonRuntimeMappers
+import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -340,11 +344,16 @@ object ExtensionEngine {
         val data=requestJson(p,route(p,"meta",type,id,emptyMap()))
         return (data.optJSONObject("meta")?:data.optJSONArray("metas")?.optJSONObject(0))?.let(::normalizeCatalog)
     }
-    fun streams(providerId:String,type:String,id:String):List<StreamSource>{
+    /** Neutral domain-facing stream API; the legacy method below remains source-compatible. */
+    fun streamsContracts(providerId:String,type:String,id:String):List<AddonStream>{
         val p=activeManifest(providerId,Category.STREAMS)
         val arr=requestJson(p,route(p,"stream",type,id,emptyMap())).optJSONArray("streams")?:JSONArray()
-        return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->normalizeStream(obj,p.name)}}
+        return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->normalizeStreamContract(obj,p.name)}}
     }
+
+    /** Compatibility API for existing playback and presentation callers. */
+    fun streams(providerId:String,type:String,id:String):List<StreamSource> =
+        streamsContracts(providerId,type,id).map { AddonRuntimeMappers.run { it.toExtensionModel() } }
     fun subtitles(providerId:String,type:String,id:String):List<Subtitle>{
         val p=activeManifest(providerId,Category.SUBTITLES)
         val arr=requestJson(p,route(p,"subtitles",type,id,emptyMap())).optJSONArray("subtitles")?:JSONArray()
@@ -488,10 +497,10 @@ object ExtensionEngine {
         o.optString("type").ifBlank{o.optString("media_type")}.ifBlank{null},o.optString("year").take(4).toIntOrNull(),
         if(o.has("imdbRating"))o.optString("imdbRating").toDoubleOrNull() else o.optDouble("rating").takeIf{it>0},
         when(val g=o.opt("genre")){is JSONArray->(0 until g.length()).map{g.optString(it)};is String->g.split(",").map{it.trim()}.filter{it.isNotEmpty()};else->emptyList()})
-    private fun normalizeStream(o:JSONObject,provider:String):StreamSource?{
+    private fun normalizeStreamContract(o:JSONObject,provider:String):AddonStream?{
         val url=o.optString("url").ifBlank{o.optString("externalUrl")};if(url.isBlank()||runCatching{validateRemoteUrl(url)}.isFailure)return null
         val subs=o.optJSONArray("subtitles")?:JSONArray()
-        val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->s.optString("url").takeIf{it.isNotBlank()}?.takeIf{runCatching{validateRemoteUrl(it)}.isSuccess}?.let{Subtitle(s.optString("id").ifBlank{null},it,s.optString("lang").ifBlank{null},s.optString("label").ifBlank{null})}}}
+        val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->s.optString("url").takeIf{it.isNotBlank()}?.takeIf{runCatching{validateRemoteUrl(it)}.isSuccess}?.let{AddonSubtitle(s.optString("id").ifBlank{null},it,s.optString("lang").ifBlank{null},s.optString("label").ifBlank{null})}}}
         val headers= mutableMapOf<String,String>()
         o.optJSONObject("headers")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
         o.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
@@ -501,7 +510,7 @@ object ExtensionEngine {
             streamPath.endsWith(".m3u8") -> "HLS"
             else -> "MP4"
         }
-        return StreamSource(o.optString("name").ifBlank{provider},o.optString("title").ifBlank{provider},url,
+        return AddonStream(o.optString("name").ifBlank{provider},o.optString("title").ifBlank{provider},url,
             o.optString("quality").ifBlank{null},streamType,headers,subtitles)
     }
     private fun setHealth(id:String,health:Health,latency:Long?)=synchronized(lock){
