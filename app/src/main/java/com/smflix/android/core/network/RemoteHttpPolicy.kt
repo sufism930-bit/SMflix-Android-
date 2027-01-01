@@ -115,7 +115,7 @@ object RemoteHttpPolicy {
         validationMessages: ValidationMessages = ValidationMessages()
     ): TextResponse {
         var current = address
-        val payload = body.toByteArray(Charsets.UTF_8)
+        val payload = encodePostBody(body)
         for (hop in 0..options.maxRedirects) {
             validatePublicHttpUrl(current, validationMessages)
             val connection = URL(current).openConnection() as HttpURLConnection
@@ -133,7 +133,7 @@ object RemoteHttpPolicy {
                 connection.outputStream.use { it.write(payload) }
                 val status = connection.responseCode
                 if (status in 300..399) {
-                    require(status == 307 || status == 308) {
+                    require(shouldFollowPostRedirect(status)) {
                         "POST redirect must preserve the request method"
                     }
                     require(hop < options.maxRedirects) { options.redirectLimitMessage }
@@ -155,6 +155,13 @@ object RemoteHttpPolicy {
         }
         throw IllegalStateException(options.redirectLimitMessage)
     }
+
+    /** UTF-8 encoding shared by POST execution and focused JVM regression tests. */
+    internal fun encodePostBody(body: String): ByteArray = body.toByteArray(Charsets.UTF_8)
+
+    /** POST may only follow redirects that explicitly preserve method and body. */
+    internal fun shouldFollowPostRedirect(statusCode: Int): Boolean =
+        statusCode == HttpURLConnection.HTTP_TEMP_REDIRECT || statusCode == 308
 
     data class ProbeResponse(
         val statusCode: Int,
