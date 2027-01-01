@@ -1,6 +1,7 @@
 package com.smflix.android
 
 import com.smflix.android.data.addons.ApertureAddonAdapter
+import com.smflix.android.domain.addons.AddonCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -111,10 +112,10 @@ class ExtensionEngineTest {
         assertEquals(setOf("en"), descriptor?.languages)
         assertEquals(
             setOf(
-                ExtensionEngine.Category.CATALOGS,
-                ExtensionEngine.Category.METADATA,
-                ExtensionEngine.Category.STREAMS,
-                ExtensionEngine.Category.SUBTITLES
+                AddonCategory.CATALOGS,
+                AddonCategory.METADATA,
+                AddonCategory.STREAMS,
+                AddonCategory.SUBTITLES
             ),
             descriptor?.categories
         )
