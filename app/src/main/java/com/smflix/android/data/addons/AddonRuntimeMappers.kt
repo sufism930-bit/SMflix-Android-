@@ -13,6 +13,26 @@ import com.smflix.android.domain.addons.AddonSubtitle
  * consumers can migrate incrementally to the neutral domain contracts.
  */
 internal object AddonRuntimeMappers {
+    fun ExtensionEngine.Provider.toContract(
+        checkedAt: Long,
+        successCount: Int,
+        totalChecks: Int,
+        consecutiveFailures: Int
+    ) = AddonProviderHealth(
+        status = when (health) {
+            ExtensionEngine.Health.UNKNOWN -> AddonHealthStatus.UNKNOWN
+            ExtensionEngine.Health.ONLINE -> AddonHealthStatus.ONLINE
+            ExtensionEngine.Health.OFFLINE -> AddonHealthStatus.OFFLINE
+            ExtensionEngine.Health.PAUSED -> AddonHealthStatus.PAUSED
+            ExtensionEngine.Health.QUARANTINED -> AddonHealthStatus.QUARANTINED
+        },
+        latencyMs = latencyMs,
+        checkedAt = checkedAt,
+        successCount = successCount,
+        totalChecks = totalChecks,
+        consecutiveFailures = consecutiveFailures
+    )
+
     fun ExtensionEngine.Subtitle.toContract() = AddonSubtitle(
         id = id,
         url = url,
