@@ -100,3 +100,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing `HeroBanner` composable into `presentation/home/HeroBanner.kt` and exposed it only within the app module for the existing `HomeScreen` call site.
 - Preserved the same banner height, spacing, gradients, artwork rendering, typography, controls, pagination, and callbacks; no UI redesign or state-ownership change.
 - Kept the existing `HomeScreen` call signature and hero index state in `MainActivity`.
+
+
+### Home Explore collections extraction
+- Moved the existing Explore poster strips, universe tiles, and animated cinematic universe backdrops into `presentation/home/ExploreCollections.kt`.
+- Moved the existing universe-name list with those presentation components and kept the HomeScreen call sites and callbacks unchanged.
+- Preserved the existing artwork, animation timings, labels, dimensions, colors, and collection navigation behavior; this is a file-boundary refactor only.
