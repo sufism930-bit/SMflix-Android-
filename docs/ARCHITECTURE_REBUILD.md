@@ -76,3 +76,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept the existing Compose layout, copy, colors, spacing, interactions, and callbacks unchanged.
 - `MainActivity` continues to call the same screen API; `SectionHeader` was made package-visible for reuse.
 - No persistence, navigation, UI repository, or signing changes.
+
+
+### Bottom navigation presentation extraction
+- Moved the existing three-item bottom navigation composable into `presentation/navigation/BottomNavigation.kt`.
+- Preserved the Home / Watchlist / Settings labels, icons, selected-state styling, sizing, padding, animation, and selection callback.
+- Kept the same package and call signature; no navigation destinations or state ownership changed.
