@@ -9,6 +9,34 @@ import java.net.URL
  * General catalogue JSON client. Kitsu requests use the shared validated HTTP policy below.
  */
 object HttpJsonClient {
+    /**
+     * GET-only path for fixed public catalogue APIs. Redirects, destinations and
+     * response size are governed by the shared outbound HTTP policy.
+     */
+    fun publicGet(
+        url: String,
+        headers: Map<String, String> = emptyMap()
+    ): String {
+        val requestHeaders = linkedMapOf("Accept" to "application/json").apply {
+            putAll(headers)
+        }
+        val response = RemoteHttpPolicy.getText(
+            address = url,
+            options = RemoteHttpPolicy.RequestOptions(
+                connectTimeoutMs = 12_000,
+                readTimeoutMs = 15_000,
+                maxBytes = 2 * 1024 * 1024,
+                maxRedirects = 3,
+                headers = requestHeaders,
+                readErrorBody = false
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw IllegalStateException("HTTP ${response.statusCode}")
+        }
+        return response.body
+    }
+
     fun request(
         url: String,
         method: String = "GET",
