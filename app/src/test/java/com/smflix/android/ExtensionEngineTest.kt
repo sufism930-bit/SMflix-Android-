@@ -135,4 +135,22 @@ class ExtensionEngineTest {
         assertNull(ApertureAddonAdapter.parse(entry, manifest))
     }
 
+    @Test
+    fun extensionDiagnosticsExposeNeutralSanitizedRecords() {
+        val source = "diagnostic-contract-test"
+        val secret = "super-secret-token"
+        ExtensionEngine.recordFailure(
+            source,
+            IllegalStateException("Authorization: Bearer $secret; api_key=$secret")
+        )
+
+        val diagnostic = ExtensionEngine.providerDiagnosticsContracts()
+            .last { it.provider == source }
+
+        assertEquals(source, diagnostic.provider)
+        assertEquals("ERROR", diagnostic.level)
+        assertTrue(diagnostic.timestamp > 0L)
+        assertTrue(diagnostic.reason.contains("[REDACTED]"))
+        assertFalse(diagnostic.reason.contains(secret))
+    }
 }
