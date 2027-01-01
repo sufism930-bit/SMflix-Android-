@@ -50,7 +50,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import com.smflix.android.data.datasource.PolicyHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -243,11 +243,12 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                     inspection.contentType.equals("application/xhtml+xml", true)) {
                     throw IllegalStateException("$playbackDiagnostic • server returned a web page instead of a media stream")
                 }
-                val httpFactory = DefaultHttpDataSource.Factory()
-                    .setAllowCrossProtocolRedirects(true)
-                    .setDefaultRequestProperties(selected.headers)
-                // Use the inspected redirect target and match Media3 MIME type to detected format.
                 val finalPlayableUrl = validatePlayableStreamUrl(inspection.finalUrl, "$streamCaller / StreamInspector.finalUrl")
+                val httpFactory = PolicyHttpDataSource.Factory(
+                    defaultRequestProperties = selected.headers,
+                    credentialOrigin = finalPlayableUrl
+                )
+                // Use the inspected redirect target and match Media3 MIME type to detected format.
                 val itemBuilder = MediaItem.Builder().setUri(Uri.parse(finalPlayableUrl))
                 when (inspection.format) {
                     StreamInspector.Format.HLS -> itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
