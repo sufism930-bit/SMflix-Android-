@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.domain.usecase.ContentRatingPolicy
+
 import com.smflix.android.presentation.search.ApiSearchPanel
 import com.smflix.android.presentation.settings.SettingsHubScreen
 
@@ -224,12 +226,8 @@ private fun SMflixApp(appVersion: String) {
     }
 }
 
-private fun ratingAllowed(rating: String, maximum: String): Boolean {
-    val levels = listOf("G", "PG", "PG-13", "16+", "18+")
-    val ratingIndex = levels.indexOf(rating)
-    val maximumIndex = levels.indexOf(maximum)
-    return ratingIndex >= 0 && maximumIndex >= 0 && ratingIndex <= maximumIndex
-}
+private fun ratingAllowed(rating: String, maximum: String): Boolean =
+    ContentRatingPolicy.isAllowed(rating, maximum)
 
 @Composable
 private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Unit, homeMode: String, setHomeMode: (String) -> Unit, query: String, setQuery: (String) -> Unit,
