@@ -188,3 +188,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing Stremio stream normalization output to the neutral contract while preserving URL validation, subtitle URL filtering, stream-type detection, and header precedence.
 - Retained `ExtensionEngine.streams(...)` as a compatibility wrapper that maps neutral values back to the existing `StreamSource` model for playback and current callers.
 - This incremental boundary does not alter provider installation, network policy, fallback/health recording, playback selection, UI, persistence, or signing. Executable add-on packages remain quarantined.
+
+
+### Extension engine provider health contract integration
+- Added neutral provider-health snapshot APIs to the existing ExtensionEngine while retaining its legacy provider/state models and all current callers.
+- The snapshots expose status, latency, last-check timestamp, successful/total checks, and consecutive failures without exposing API credentials, raw manifests, or provider configuration.
+- Runtime health updates now maintain in-memory success/failure counters and timestamps alongside the existing consecutive-failure auto-pause behavior.
+- Added mapper regression coverage for status and all health counters. Provider installation, URL validation, quarantine policy, persistence, UI, and signing behavior are unchanged.
