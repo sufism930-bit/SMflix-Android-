@@ -264,3 +264,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Migrated the AniList GraphQL artwork lookup to publicPost without changing its endpoint or GraphQL payload.
 - Added focused JVM tests for exact UTF-8 POST body encoding and method-preserving redirect classification. Existing bounded-reader tests continue to cover response-size enforcement.
 - This is not a change to playback stream resolution or the generic compatibility request API. Full JVM and Debug APK CI validation is required before marking this slice complete.
+
+### Phase AU ninth slice — TMDB external-ID lookup through shared HTTP policy
+- Migrated the TMDB external-ID lookup in PlaybackStreamDataSource from the generic compatibility request method to HttpJsonClient.publicGet.
+- Preserved the TMDB movie/TV endpoint selection, numeric-ID guard, credential lookup order, Bearer authorization attempt, URL-encoded api_key fallback, IMDb-ID extraction, and fallback to the original TMDB ID on errors.
+- TMDB external-ID metadata requests now use the same bounded public GET policy as catalogue lookups: HTTP(S)-only destinations, credential/private-network rejection, validation of every redirect, a three-redirect ceiling, 12-second connect and 15-second read timeouts, and a 2MB response cap.
+- No stream-provider ordering, playback URL resolution, direct-playlist handling, player UI, preferences, or signing behavior was intentionally changed. Full JVM and Debug APK CI validation is required before considering this slice complete.
