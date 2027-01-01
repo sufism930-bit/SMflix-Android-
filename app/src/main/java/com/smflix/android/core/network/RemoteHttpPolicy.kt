@@ -102,6 +102,69 @@ object RemoteHttpPolicy {
         throw IllegalStateException(options.redirectLimitMessage)
     }
 
+
+    data class ProbeResponse(
+        val statusCode: Int,
+        val contentType: String,
+        val finalUrl: String,
+        val bodyPrefix: ByteArray
+    )
+
+    /**
+     * Performs a bounded GET probe for media inspection. Redirects are validated
+     * individually and only a small response prefix is read.
+     */
+    fun getBytePrefix(
+        address: String,
+        headers: Map<String, String>,
+        rangeHeader: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        maxBytes: Int = 1024,
+        maxRedirects: Int = 5
+    ): ProbeResponse {
+        require(maxBytes > 0) { "Probe byte limit must be positive" }
+        require(maxRedirects >= 0) { "Redirect limit cannot be negative" }
+        var current = address
+        for (hop in 0..maxRedirects) {
+            validatePublicHttpUrl(current)
+            val connection = URL(current).openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = connectTimeoutMs
+                connection.readTimeout = readTimeoutMs
+                connection.requestMethod = "GET"
+                connection.setRequestProperty("Range", rangeHeader)
+                connection.setRequestProperty("Accept", "*/*")
+                headers.forEach { (name, value) ->
+                    if (name.isNotBlank() && value.isNotBlank()) connection.setRequestProperty(name, value)
+                }
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    require(hop < maxRedirects) { "Too many stream redirects" }
+                    val location = connection.getHeaderField("Location")
+                        ?: throw IllegalStateException("HTTP $status redirect did not include a Location header")
+                    current = URL(URL(current), location).toString()
+                    continue
+                }
+                val contentType = connection.contentType.orEmpty().substringBefore(';').trim()
+                val stream = if (status >= 400) connection.errorStream else connection.inputStream
+                val prefix = stream?.use { readBytePrefix(it, maxBytes) } ?: byteArrayOf()
+                return ProbeResponse(status, contentType, current, prefix)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IllegalStateException("Too many stream redirects")
+    }
+
+    internal fun readBytePrefix(input: InputStream, maxBytes: Int): ByteArray {
+        require(maxBytes > 0) { "Probe byte limit must be positive" }
+        val buffer = ByteArray(maxBytes)
+        val count = input.read(buffer)
+        return if (count <= 0) byteArrayOf() else buffer.copyOf(count)
+    }
+
     internal fun readLimited(
         input: InputStream,
         maxBytes: Int,
