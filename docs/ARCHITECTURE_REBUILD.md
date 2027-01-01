@@ -129,3 +129,10 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing Cinema/Anime category chips and Discover/Explore segmented control into `presentation/home/HomeNavigationControls.kt`.
 - Kept selected category and home mode state in `HomeScreen`; the extracted composables receive values and callbacks only.
 - Preserved the existing labels, order, dimensions, spacing, selected colors, click behavior, and callbacks; no catalogue, persistence, navigation, or visual redesign changes.
+
+
+### Collection screen presentation extraction
+- Moved the existing collection-loading screen from `MainActivity.kt` into `presentation/collection/CollectionScreen.kt`.
+- Kept collection name/category inputs, loading state, data-source call, empty state, poster rows, back callback, and film-open callback unchanged.
+- `MainActivity` retains ownership of the selected collection and navigation callbacks; the screen remains a stateless destination with local loading/results state.
+- Preserved the existing Compose layout, copy, colors, spacing, row keys, and interactions. No data-source, persistence, navigation policy, visual design, or signing changes.
