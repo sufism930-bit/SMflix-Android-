@@ -169,8 +169,8 @@ object FilmPosterDataSource {
                             "query",
                             "query { Media(search:\"$safeTitle\", type:ANIME) { title { romaji english } coverImage { extraLarge large } } }"
                         ).toString()
-                        val results = JSONObject(HttpJsonClient.request(
-                            "https://graphql.anilist.co", method = "POST", body = payload
+                        val results = JSONObject(HttpJsonClient.publicPost(
+                            "https://graphql.anilist.co", body = payload
                         )).optJSONObject("data")?.optJSONObject("Media")
                         val names = results?.optJSONObject("title")
                         val match = listOf(names?.optString("english"), names?.optString("romaji"))
