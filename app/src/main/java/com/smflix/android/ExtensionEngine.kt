@@ -3,6 +3,8 @@ package com.smflix.android
 import com.smflix.android.data.addons.ApertureAddonAdapter
 import com.smflix.android.domain.addons.AddonCategory
 import com.smflix.android.domain.addons.AddonStream
+import com.smflix.android.domain.addons.AddonHealthStatus
+import com.smflix.android.domain.addons.AddonProviderHealth
 import com.smflix.android.domain.addons.AddonSubtitle
 import com.smflix.android.data.addons.AddonRuntimeMappers
 import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
@@ -51,9 +53,43 @@ object ExtensionEngine {
         ApiSlot("trakt","Trakt"),ApiSlot("anilist","AniList"),ApiSlot("simkl","SIMKL"))
     private val logs=CopyOnWriteArrayList<Log>()
     private val consecutiveFailures=mutableMapOf<String,Int>()
+    private val successfulChecks=mutableMapOf<String,Int>()
+    private val failedChecks=mutableMapOf<String,Int>()
+    private val lastCheckedAt=mutableMapOf<String,Long>()
     @Volatile private var safeMode=false
 
     fun state()=synchronized(lock){ State(providers.sortedBy{it.priority},apis.toList(),safeMode,logs.toList(),repositories.toList()) }
+
+    /** Neutral domain snapshot for one installed provider; credentials and raw manifests are excluded. */
+    fun providerHealthContract(id:String):AddonProviderHealth?=synchronized(lock){
+        val provider=providers.firstOrNull{it.id==id}?:return@synchronized null
+        val successes=successfulChecks[id]?:0
+        val failures=failedChecks[id]?:0
+        AddonRuntimeMappers.run {
+            provider.toContract(
+                checkedAt=lastCheckedAt[id]?:0L,
+                successCount=successes,
+                totalChecks=successes+failures,
+                consecutiveFailures=consecutiveFailures[id]?:0
+            )
+        }
+    }
+
+    /** Neutral snapshots for all installed providers, retaining current provider ordering. */
+    fun providerHealthContracts():Map<String,AddonProviderHealth> = synchronized(lock){
+        providers.sortedBy{it.priority}.associate { provider ->
+            val successes=successfulChecks[provider.id]?:0
+            val failures=failedChecks[provider.id]?:0
+            provider.id to AddonRuntimeMappers.run {
+                provider.toContract(
+                    checkedAt=lastCheckedAt[provider.id]?:0L,
+                    successCount=successes,
+                    totalChecks=successes+failures,
+                    consecutiveFailures=consecutiveFailures[provider.id]?:0
+                )
+            }
+        }
+    }
     fun setSafeMode(value:Boolean){ safeMode=value; log("INFO","core",if(value)"Safe Mode: external providers paused" else "Safe Mode disabled") }
     fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
     fun setApiEnabled(id:String,value:Boolean)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(enabled=value) }
@@ -518,6 +554,12 @@ object ExtensionEngine {
         if(i>=0){
             val failures=if(health==Health.OFFLINE) (consecutiveFailures[id]?:0)+1 else 0
             consecutiveFailures[id]=failures
+            lastCheckedAt[id]=System.currentTimeMillis()
+            when(health){
+                Health.ONLINE -> successfulChecks[id]=(successfulChecks[id]?:0)+1
+                Health.OFFLINE -> failedChecks[id]=(failedChecks[id]?:0)+1
+                else -> Unit
+            }
             providers[i]=providers[i].copy(
                 enabled=if(failures>=5)false else providers[i].enabled,
                 health=if(failures>=5)Health.PAUSED else health,
