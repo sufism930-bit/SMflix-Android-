@@ -28,6 +28,34 @@ class RemoteHttpPolicyTest {
     }
 
     @Test
+    fun rejectsIpv6UniqueLocalAddresses() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteHttpPolicy.validatePublicHttpUrl("http://[fc00::1]/provider.json")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteHttpPolicy.validatePublicHttpUrl("http://[fd12:3456::1]/provider.json")
+        }
+    }
+
+    @Test
+    fun rejectsIpv4SharedAddressSpace() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteHttpPolicy.validatePublicHttpUrl("http://100.64.0.1/provider.json")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteHttpPolicy.validatePublicHttpUrl("http://100.127.255.254/provider.json")
+        }
+    }
+
+    @Test
+    fun allowsPublicIpv4Address() {
+        assertEquals(
+            false,
+            RemoteHttpPolicy.isDisallowedAddress(java.net.InetAddress.getByName("8.8.8.8"))
+        )
+    }
+
+    @Test
     fun boundedReaderAcceptsPayloadAtLimitAndPreservesUtf8() {
         val value = RemoteHttpPolicy.readLimited(
             ByteArrayInputStream("café".toByteArray(Charsets.UTF_8)),
