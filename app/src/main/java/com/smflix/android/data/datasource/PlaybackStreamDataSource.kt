@@ -7,6 +7,8 @@ import com.smflix.android.ExtensionRestRuntime
 import com.smflix.android.UniversalProviderEngine
 import com.smflix.android.core.network.HttpJsonClient
 import com.smflix.android.core.storage.ApiCredentialVault
+import com.smflix.android.data.addons.AddonRuntimeMappers
+import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
 import org.json.JSONObject
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +73,7 @@ object PlaybackStreamDataSource {
                         UniversalProviderEngine.parsePlaylist(playlist.raw, directUrl).firstOrNull()?.let { entry ->
                             ExtensionEngine.StreamSource(
                                 entry.name, entry.title, entry.url, entry.quality,
-                                entry.type, entry.headers, entry.subtitles
+                                entry.type, entry.headers, AddonRuntimeMappers.run { entry.subtitles.map { it.toExtensionModel() } }
                             )
                         }
                     } else {
@@ -107,7 +109,7 @@ object PlaybackStreamDataSource {
                                 ?.let { value ->
                                     ExtensionEngine.StreamSource(
                                         value.name, value.title, value.url, value.quality,
-                                        value.type, value.headers, value.subtitles
+                                        value.type, value.headers, AddonRuntimeMappers.run { value.subtitles.map { it.toExtensionModel() } }
                                     )
                                 }
                         }.getOrNull()
