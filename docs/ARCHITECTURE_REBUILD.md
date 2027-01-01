@@ -215,3 +215,12 @@ The first code slice introduces only platform-independent domain contracts and a
 - Updated the declarative REST runtime to construct neutral subtitle descriptors and updated compatibility mappers to preserve subtitle metadata when crossing to legacy stream APIs.
 - Added JVM regression coverage for neutral subtitle mapping through the UniversalProviderEngine stream compatibility model.
 - Existing subtitle IDs, URLs, language/label values, stream headers, playback-facing normalized stream shape, provider health, URL validation, and quarantined executable-package policy remain unchanged. No UI, persistence, or signing configuration changed.
+
+### Neutral add-on runtime health coordination
+- Added engine-neutral provider check and pause-request events in `domain/addons/AddonRuntimeEvent.kt`.
+- Added a thread-safe in-process event bus with closeable subscriptions and listener-failure isolation.
+- Replaced direct `ExtensionEngine` → `UniversalProviderEngine` health calls and `UniversalProviderEngine` → `ExtensionEngine` pause calls with neutral events.
+- Added `AddonRuntimeCoordinator` as the application composition root and initialize it from `MainActivity.onCreate`; neither engine imports or calls the other.
+- Preserved provider result identifiers, latency/reason values, health counters, diagnostics, and the existing five-consecutive-failure pause threshold.
+- Added JVM regression tests for event dispatch/unsubscription, listener isolation, extension-to-universal health reporting, and universal pause requests.
+- No UI, provider formats, persistence, URL/network validation, executable-package quarantine, playback, or signing behavior changed.
