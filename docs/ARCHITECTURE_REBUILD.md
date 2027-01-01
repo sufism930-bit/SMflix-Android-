@@ -154,3 +154,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept stream validation in the original root package as `PlaybackStreamValidation.kt` so existing same-package callers and tests retain the same API.
 - Updated `MainActivity` to import the extracted player screen; playback state, stream resolution, Media3 lifecycle, preferences, gestures, track selection, subtitles, PiP, and player UI behavior remain unchanged.
 - No player redesign, stream-resolution policy, persistence-key, navigation, dependency, or signing changes are intended.
+
+
+### Aperture add-on adapter data-layer extraction
+- Moved the existing declarative Aperture metadata parser from the root application package into `data/addons/ApertureAddonAdapter.kt`.
+- Updated the extension engine to consume the adapter from its data-layer package; parser fields, capability mapping, and quarantine behavior are unchanged.
+- This is a package-boundary refactor only: no executable provider code is loaded, no add-on formats or permissions changed, and no UI or persistence behavior changed.
