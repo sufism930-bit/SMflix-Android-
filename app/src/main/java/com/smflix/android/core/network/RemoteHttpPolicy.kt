@@ -103,6 +103,59 @@ object RemoteHttpPolicy {
     }
 
 
+    /**
+     * Performs a bounded JSON POST. Only 307/308 redirects are followed so the
+     * method and request body are never silently rewritten as GET.
+     */
+    fun postText(
+        address: String,
+        body: String,
+        options: RequestOptions,
+        contentType: String = "application/json",
+        validationMessages: ValidationMessages = ValidationMessages()
+    ): TextResponse {
+        var current = address
+        val payload = body.toByteArray(Charsets.UTF_8)
+        for (hop in 0..options.maxRedirects) {
+            validatePublicHttpUrl(current, validationMessages)
+            val connection = URL(current).openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = "POST"
+                connection.connectTimeout = options.connectTimeoutMs
+                connection.readTimeout = options.readTimeoutMs
+                connection.doOutput = true
+                options.headers.forEach { (name, value) ->
+                    connection.setRequestProperty(name, value)
+                }
+                connection.setRequestProperty("Content-Type", contentType)
+                connection.setFixedLengthStreamingMode(payload.size)
+                connection.outputStream.use { it.write(payload) }
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    require(status == 307 || status == 308) {
+                        "POST redirect must preserve the request method"
+                    }
+                    require(hop < options.maxRedirects) { options.redirectLimitMessage }
+                    val location = connection.getHeaderField("Location")
+                        ?: throw IllegalStateException(options.missingLocationMessage)
+                    current = URL(URL(current), location).toString()
+                    continue
+                }
+                val stream = if (status in 200..299) connection.inputStream else null
+                val response = stream?.use {
+                    readLimited(it, options.maxBytes, options.responseTooLargeMessage)
+                } ?: if (status in 200..299) {
+                    throw IllegalStateException(options.emptyBodyMessage)
+                } else ""
+                return TextResponse(status, response)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IllegalStateException(options.redirectLimitMessage)
+    }
+
     data class ProbeResponse(
         val statusCode: Int,
         val contentType: String,
