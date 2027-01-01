@@ -82,3 +82,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing three-item bottom navigation composable into `presentation/navigation/BottomNavigation.kt`.
 - Preserved the Home / Watchlist / Settings labels, icons, selected-state styling, sizing, padding, animation, and selection callback.
 - Kept the same package and call signature; no navigation destinations or state ownership changed.
+
+
+### Shared film model and palette extraction
+- Moved the shared `Film` presentation model and existing `Ink`, `Panel`, `Muted`, `Rose`, and `Burgundy` palette tokens into `presentation/model/FilmModels.kt`.
+- Kept the existing `com.smflix.android` package and property names/types so current Compose call sites remain source-compatible.
+- Kept sample catalogue entries and universe labels in `MainActivity.kt`; no catalogue content, screen layout, colors, persistence, navigation, or signing behavior changed.
