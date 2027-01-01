@@ -58,8 +58,8 @@ object HomeCatalogueDataSource {
                 val jobs = endpoints.map { (kind, endpoint) ->
                     async(Dispatchers.IO) {
                         try {
-                            val raw = try { HttpJsonClient.request(endpoint, headers = auth) }
-                                catch (_: Exception) { HttpJsonClient.request("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
+                            val raw = try { HttpJsonClient.publicGet(endpoint, headers = auth) }
+                                catch (_: Exception) { HttpJsonClient.publicGet("$endpoint?api_key=" + URLEncoder.encode(token, "UTF-8")) }
                             val items = JSONObject(raw).optJSONArray("results") ?: org.json.JSONArray()
                             buildList {
                                 for (i in 0 until minOf(items.length(), 24)) {
