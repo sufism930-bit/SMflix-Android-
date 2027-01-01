@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.smflix.android.core.network.RemoteHttpPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -255,6 +256,7 @@ object ExtensionRestRuntime {
                 headers = headers,
                 readErrorBody = false,
                 sameHostRedirectsOnly = true,
+                responseTooLargeMessage = "Response exceeds 2MB",
                 crossHostRedirectMessage = "Cross-host redirects are blocked for credential safety"
             ),
             validationMessages = RemoteHttpPolicy.ValidationMessages(
