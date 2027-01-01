@@ -42,7 +42,7 @@ class AddonRuntimeMapperTest {
             quality = "720p",
             type = "MP4",
             headers = mapOf("User-Agent" to "SMflix"),
-            subtitles = listOf(AddonSubtitle(url = "https://media.example/sub.vtt", lang = "fr"))
+            subtitles = listOf(AddonSubtitle(url = "https://media.example/sub.vtt", language = "fr"))
         )
 
         val contract = AddonRuntimeMappers.run { original.toContract() }
