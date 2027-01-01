@@ -136,3 +136,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Kept collection name/category inputs, loading state, data-source call, empty state, poster rows, back callback, and film-open callback unchanged.
 - `MainActivity` retains ownership of the selected collection and navigation callbacks; the screen remains a stateless destination with local loading/results state.
 - Preserved the existing Compose layout, copy, colors, spacing, row keys, and interactions. No data-source, persistence, navigation policy, visual design, or signing changes.
+
+
+### Film artwork presentation extraction
+- Moved the existing shared `FilmArtwork` composable into `FilmArtwork.kt` in the existing root package so all current call sites remain source-compatible without new imports.
+- Preserved poster URL normalization, fallback resolution, Coil request/cache behavior, crossfade, crop scaling, tint background, placeholder, dimensions, and parameters.
+- Kept poster resolution in the existing application layer and did not change catalogue, navigation, persistence, UI styling, or signing configuration.
