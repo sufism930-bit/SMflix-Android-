@@ -171,4 +171,66 @@ class RemoteHttpPolicyTest {
         )
     }
 
+
+    @Test
+    fun mediaProbeCrossOriginRedirectDropsCredentialsAndUnknownCustomHeaders() {
+        val headers = mapOf(
+            "Authorization" to "Bearer secret",
+            "Cookie" to "session=secret",
+            "X-Api-Key" to "secret-key",
+            "X-Provider-Token" to "secret-token",
+            "User-Agent" to "SMflix",
+            "Referer" to "https://provider.example/",
+            "Accept-Language" to "en"
+        )
+        val result = RemoteHttpPolicy.headersAfterProbeRedirect(
+            headers,
+            java.net.URL("https://provider.example/stream"),
+            java.net.URL("https://cdn.example/stream")
+        )
+        assertEquals(
+            mapOf(
+                "User-Agent" to "SMflix",
+                "Referer" to "https://provider.example/",
+                "Accept-Language" to "en"
+            ),
+            result
+        )
+    }
+
+    @Test
+    fun mediaProbeSameOriginRedirectPreservesAllHeaders() {
+        val headers = mapOf(
+            "Authorization" to "Bearer secret",
+            "Cookie" to "session=secret",
+            "X-Provider-Token" to "secret-token"
+        )
+        val result = RemoteHttpPolicy.headersAfterProbeRedirect(
+            headers,
+            java.net.URL("https://provider.example/stream"),
+            java.net.URL("https://provider.example/redirected")
+        )
+        assertEquals(headers, result)
+    }
+
+    @Test
+    fun mediaProbeDoesNotRestoreCredentialsAfterCrossOriginRedirectChain() {
+        val original = mapOf(
+            "Authorization" to "Bearer secret",
+            "Cookie" to "session=secret",
+            "User-Agent" to "SMflix"
+        )
+        val firstHop = RemoteHttpPolicy.headersAfterProbeRedirect(
+            original,
+            java.net.URL("https://provider.example/stream"),
+            java.net.URL("https://cdn.example/stream")
+        )
+        val secondHop = RemoteHttpPolicy.headersAfterProbeRedirect(
+            firstHop,
+            java.net.URL("https://cdn.example/stream"),
+            java.net.URL("https://edge.example/stream")
+        )
+        assertEquals(mapOf("User-Agent" to "SMflix"), secondHop)
+    }
+
 }
