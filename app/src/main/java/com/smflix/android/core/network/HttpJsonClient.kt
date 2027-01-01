@@ -1,8 +1,7 @@
 package com.smflix.android.core.network
 
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.Locale
 
 /**
  * Small JSON-over-HTTP client used by catalogue providers.
@@ -64,32 +63,30 @@ object HttpJsonClient {
         return response.body
     }
 
+    /**
+     * Compatibility entry point. All supported requests now pass through the
+     * validated, redirect-aware and response-bounded shared HTTP policy.
+     */
     fun request(
         url: String,
         method: String = "GET",
         headers: Map<String, String> = emptyMap(),
         body: String? = null
-    ): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 12000
-            connection.readTimeout = 15000
-            connection.setRequestProperty("Accept", "application/json")
-            headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            return response
-        } finally {
-            connection.disconnect()
+    ): String = when (normalizeSupportedMethod(method)) {
+        "GET" -> {
+            require(body == null) { "GET requests cannot include a request body" }
+            publicGet(url, headers)
         }
+        "POST" -> publicPost(url, body.orEmpty(), headers)
+        else -> error("Unsupported HTTP method")
+    }
+
+    internal fun normalizeSupportedMethod(method: String): String {
+        val normalized = method.trim().uppercase(Locale.ROOT)
+        require(normalized == "GET" || normalized == "POST") {
+            "Only GET and POST requests are supported by the shared HTTP client"
+        }
+        return normalized
     }
 }
 
