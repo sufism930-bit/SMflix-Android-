@@ -37,6 +37,33 @@ object HttpJsonClient {
         return response.body
     }
 
+    /** JSON POST path governed by the shared outbound HTTP policy. */
+    fun publicPost(
+        url: String,
+        body: String,
+        headers: Map<String, String> = emptyMap()
+    ): String {
+        val requestHeaders = linkedMapOf("Accept" to "application/json").apply {
+            putAll(headers)
+        }
+        val response = RemoteHttpPolicy.postText(
+            address = url,
+            body = body,
+            options = RemoteHttpPolicy.RequestOptions(
+                connectTimeoutMs = 12_000,
+                readTimeoutMs = 15_000,
+                maxBytes = 2 * 1024 * 1024,
+                maxRedirects = 3,
+                headers = requestHeaders,
+                readErrorBody = false
+            )
+        )
+        if (response.statusCode !in 200..299) {
+            throw IllegalStateException("HTTP ${response.statusCode}")
+        }
+        return response.body
+    }
+
     fun request(
         url: String,
         method: String = "GET",
