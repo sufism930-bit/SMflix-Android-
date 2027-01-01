@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.core.network.RemoteHttpPolicy
+
 import com.smflix.android.data.addons.ApertureAddonAdapter
 import com.smflix.android.domain.addons.AddonCategory
 import com.smflix.android.domain.addons.AddonStream
@@ -14,12 +16,8 @@ import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -483,47 +481,46 @@ object ExtensionEngine {
         return try{fetchJson(url).also{setHealth(p.id,Health.ONLINE,(System.nanoTime()-start)/1_000_000)}}
         catch(e:Exception){setHealth(p.id,Health.OFFLINE,null);log("ERROR",p.id,e.message?:"Request failed");throw e}
     }
-    private fun validateRemoteUrl(address:String):URL{
-        val parsed=URL(address)
-        require(parsed.protocol.equals("https",true)||parsed.protocol.equals("http",true)){"Only HTTP(S) extension URLs are accepted"}
-        require(parsed.userInfo==null){"URLs containing embedded credentials are not accepted"}
-        require(parsed.host.isNotBlank()){"URL host is missing"}
-        val host=parsed.host.lowercase()
-        require(host !in setOf("localhost","localhost.localdomain")){"Local hosts are not allowed"}
-        val resolved=InetAddress.getAllByName(parsed.host)
-        require(resolved.isNotEmpty() && resolved.all { ip ->
-            !ip.isAnyLocalAddress && !ip.isLoopbackAddress && !ip.isLinkLocalAddress &&
-                !ip.isSiteLocalAddress && !ip.isMulticastAddress
-        }){"Private or local network addresses are not allowed"}
-        return parsed
-    }
+    private fun validateRemoteUrl(address:String):URL =
+        RemoteHttpPolicy.validatePublicHttpUrl(
+            address,
+            RemoteHttpPolicy.ValidationMessages(
+                scheme = "Only HTTP(S) extension URLs are accepted",
+                credentials = "URLs containing embedded credentials are not accepted",
+                missingHost = "URL host is missing",
+                localHost = "Local hosts are not allowed",
+                privateAddress = "Private or local network addresses are not allowed"
+            )
+        )
 
-    private fun fetchJson(address:String):JSONObject{
-        var current=address
-        repeat(4){hop->
-            validateRemoteUrl(current)
-            val c=URL(current).openConnection() as HttpURLConnection
-            try{
-                c.instanceFollowRedirects=false
-                c.requestMethod="GET";c.connectTimeout=REQUEST_TIMEOUT_MS;c.readTimeout=REQUEST_TIMEOUT_MS
-                c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","SMflix-ProviderEngine/1.0")
-                val code=c.responseCode
-                if(code in 300..399){
-                    require(hop<3){"Too many provider redirects"}
-                    val location=c.getHeaderField("Location")?:throw IllegalStateException("Redirect missing Location")
-                    current=URL(URL(current),location).toString()
-                    validateRemoteUrl(current)
-                    return@repeat
-                }
-                val stream=if(code in 200..299)c.inputStream else c.errorStream
-                    ?:throw IllegalStateException("Empty HTTP response")
-                val text=BufferedReader(InputStreamReader(stream,Charsets.UTF_8)).use{r->val out=StringBuilder();val buf=CharArray(4096);var count=0
-                    while(true){val n=r.read(buf);if(n<0)break;count+=n;require(count<=MAX_BYTES){"Provider response exceeds 2MB"};out.append(buf,0,n)};out.toString()}
-                if(code !in 200..299)throw IllegalStateException("HTTP "+code)
-                return if(text.trimStart().startsWith("[")) JSONObject().put("plugins",JSONArray(text)) else JSONObject(text)
-            }finally{c.disconnect()}
-        }
-        throw IllegalStateException("Provider redirect did not resolve")
+    private fun fetchJson(address:String):JSONObject {
+        val response = RemoteHttpPolicy.getText(
+            address,
+            RemoteHttpPolicy.RequestOptions(
+                connectTimeoutMs = REQUEST_TIMEOUT_MS,
+                readTimeoutMs = REQUEST_TIMEOUT_MS,
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "User-Agent" to "SMflix-ProviderEngine/1.0"
+                ),
+                readErrorBody = true,
+                emptyBodyMessage = "Empty HTTP response",
+                redirectLimitMessage = "Too many provider redirects",
+                missingLocationMessage = "Redirect missing Location",
+                responseTooLargeMessage = "Provider response exceeds 2MB"
+            ),
+            RemoteHttpPolicy.ValidationMessages(
+                scheme = "Only HTTP(S) extension URLs are accepted",
+                credentials = "URLs containing embedded credentials are not accepted",
+                missingHost = "URL host is missing",
+                localHost = "Local hosts are not allowed",
+                privateAddress = "Private or local network addresses are not allowed"
+            )
+        )
+        if (response.statusCode !in 200..299) throw IllegalStateException("HTTP ${response.statusCode}")
+        val text = response.body
+        return if (text.trimStart().startsWith("[")) JSONObject().put("plugins", JSONArray(text))
+        else JSONObject(text)
     }
     private fun normalizeCatalog(o:JSONObject)=CatalogItem(o.optString("id").ifBlank{o.optString("imdb_id")},
         o.optString("name").ifBlank{o.optString("title")},o.optString("poster").ifBlank{o.optString("poster_path")}.ifBlank{null},
