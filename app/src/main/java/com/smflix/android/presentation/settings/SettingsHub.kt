@@ -7,6 +7,7 @@ import com.smflix.android.Rose
 import com.smflix.android.ContentRatingPin
 import com.smflix.android.ExtensionEngine
 import com.smflix.android.ApiManagerSection
+import com.smflix.android.UniversalExtensionHub
 
 import com.smflix.android.data.datasource.AddonSourceDataSource
 
