@@ -204,10 +204,9 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(film) {
+    LaunchedEffect(film, startupRetryCount) {
         loading = true
         hasReachedReady = false
-        startupRetryCount = 0
         error = null
         playbackDiagnostic = null
         detectedFormatLabel = null
@@ -479,8 +478,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                             loading = true
                             hasReachedReady = false
                             startupRetryCount += 1
-                            player.prepare()
-                            player.playWhenReady = true
+                            // Re-run stream resolution and secure inspection as well as player preparation.
+                            // Calling prepare() alone cannot recover failures that happened before a MediaSource existed.
                         }) { Text("Retry stream") }
                     }
                 }
