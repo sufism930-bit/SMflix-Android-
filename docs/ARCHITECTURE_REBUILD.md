@@ -270,3 +270,11 @@ The first code slice introduces only platform-independent domain contracts and a
 - Preserved the TMDB movie/TV endpoint selection, numeric-ID guard, credential lookup order, Bearer authorization attempt, URL-encoded api_key fallback, IMDb-ID extraction, and fallback to the original TMDB ID on errors.
 - TMDB external-ID metadata requests now use the same bounded public GET policy as catalogue lookups: HTTP(S)-only destinations, credential/private-network rejection, validation of every redirect, a three-redirect ceiling, 12-second connect and 15-second read timeouts, and a 2MB response cap.
 - No stream-provider ordering, playback URL resolution, direct-playlist handling, player UI, preferences, or signing behavior was intentionally changed. Full JVM and Debug APK CI validation is required before considering this slice complete.
+
+
+### Phase AU tenth slice — Remaining AniList GraphQL POST migration
+- Migrated the remaining AniList GraphQL POST callers in HomeCatalogueDataSource, MultiSourceSearchDataSource, ExploreCollectionDataSource, and ProviderConnectionDataSource to HttpJsonClient.publicPost.
+- Preserved the AniList GraphQL endpoint, JSON payloads, provider checks, query construction, response parsing, catalogue mapping, result limits, and existing fallback behavior.
+- All fixed-public AniList POST requests now use the shared outbound policy: HTTP(S)/public-destination validation, validation of every followed redirect, 307/308-only method-preserving redirects, bounded UTF-8 response reads, 12-second connect and 15-second read timeouts, and a 2MB response cap.
+- Kept the generic HttpJsonClient.request compatibility method intact pending a separate audit of any remaining callers; this slice does not alter custom REST provider request semantics or playback stream resolution.
+- No UI, ranking, provider ordering, preferences, persistence, playback selection, or signing configuration changed. Full JVM and Debug APK CI validation is required before marking this slice complete.
