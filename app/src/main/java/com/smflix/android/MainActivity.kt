@@ -60,13 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-val Ink = Color(0xFF050507)
-val Panel = Color(0xFF151419)
-val Muted = Color(0xFF9B969F)
-val Rose = Color(0xFFF2A7B8)
-val Burgundy = Color(0xFF7C1D34)
-
-data class Film(val title: String, val type: String, val year: String, val tint: Color, val description: String, val contentRating: String = "NR", val language: String = "", val source: String = "", val externalId: String = "", val posterUrl: String = "")
 private val films = listOf(
     Film("The Last Horizon", "MOVIE • SCI-FI", "2026", Color(0xFF4B365F), "A journey beyond everything.", "PG-13"),
     Film("Crimson Protocol", "SERIES • THRILLER", "2025", Color(0xFF702D42), "Every secret has a cost.", "16+"),
