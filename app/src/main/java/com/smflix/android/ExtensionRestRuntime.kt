@@ -6,9 +6,6 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -248,49 +245,28 @@ object ExtensionRestRuntime {
     }
 
     private fun fetch(address: String, headers: Map<String, String>): String {
-        var current = address
-        repeat(4) { hop ->
-            val parsed = URL(current)
-            require(parsed.protocol == "https" || parsed.protocol == "http") { "Only HTTP(S) endpoints are allowed" }
-            require(parsed.userInfo == null && parsed.host.isNotBlank()) { "Invalid endpoint URL" }
-            val host = parsed.host.lowercase()
-            require(host !in setOf("localhost", "localhost.localdomain")) { "Local host blocked" }
-            val ips = InetAddress.getAllByName(parsed.host)
-            require(ips.isNotEmpty() && ips.all { !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress && !it.isSiteLocalAddress && !it.isMulticastAddress }) {
-                "Private network endpoint blocked"
-            }
-            val connection = parsed.openConnection() as HttpURLConnection
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = TIMEOUT
-                connection.readTimeout = TIMEOUT
-                headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
-                val code = connection.responseCode
-                if (code in 300..399) {
-                    require(hop < 3) { "Too many redirects" }
-                    val redirect = URL(parsed, connection.getHeaderField("Location") ?: error("Redirect has no Location"))
-                    require(redirect.host.equals(parsed.host,true)) { "Cross-host redirects are blocked for credential safety" }
-                    current = redirect.toString()
-                    return@repeat
-                }
-                require(code in 200..299) { "HTTP $code" }
-                val input = connection.inputStream
-                return input.bufferedReader().use { reader ->
-                    val out = StringBuilder()
-                    val buffer = CharArray(4096)
-                    var total = 0
-                    while (true) {
-                        val size = reader.read(buffer)
-                        if (size < 0) break
-                        total += size
-                        require(total <= MAX_BYTES) { "Response exceeds 2MB" }
-                        out.append(buffer, 0, size)
-                    }
-                    out.toString()
-                }
-            } finally { connection.disconnect() }
-        }
-        error("Endpoint redirect did not resolve")
+        val response = RemoteHttpPolicy.getText(
+            address = address,
+            options = RemoteHttpPolicy.RequestOptions(
+                connectTimeoutMs = TIMEOUT,
+                readTimeoutMs = TIMEOUT,
+                maxBytes = MAX_BYTES,
+                maxRedirects = 3,
+                headers = headers,
+                readErrorBody = false,
+                sameHostRedirectsOnly = true,
+                crossHostRedirectMessage = "Cross-host redirects are blocked for credential safety"
+            ),
+            validationMessages = RemoteHttpPolicy.ValidationMessages(
+                scheme = "Only HTTP(S) endpoints are allowed",
+                credentials = "Invalid endpoint URL",
+                missingHost = "Invalid endpoint URL",
+                localHost = "Local host blocked",
+                privateAddress = "Private network endpoint blocked"
+            )
+        )
+        require(response.statusCode in 200..299) { "HTTP ${response.statusCode}" }
+        return response.body
     }
 
     private fun rows(json: JSONObject, path: String): JSONArray = when (val value = valueAt(json, path)) {
