@@ -8,6 +8,7 @@ import com.smflix.android.core.network.RemoteHttpPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.net.URL
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
