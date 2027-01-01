@@ -18,6 +18,7 @@ import java.net.URL
  */
 class PolicyHttpDataSource(
     private val defaultRequestProperties: Map<String, String> = emptyMap(),
+    private val credentialOrigin: String? = null,
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 30_000
 ) : BaseDataSource(true) {
@@ -37,10 +38,13 @@ class PolicyHttpDataSource(
         }
         val address = dataSpec.uri.toString()
         val range = buildRangeHeader(dataSpec.position, dataSpec.length)
-        val headers = LinkedHashMap<String, String>().apply {
+        val combinedHeaders = LinkedHashMap<String, String>().apply {
             putAll(defaultRequestProperties)
             putAll(dataSpec.httpRequestHeaders)
         }
+        val headers = credentialOrigin?.let { origin ->
+            RemoteHttpPolicy.headersAfterMediaRedirect(combinedHeaders, URL(origin), URL(address))
+        } ?: combinedHeaders
         try {
             val openedResponse = RemoteHttpPolicy.openStream(
                 address = address,
@@ -153,11 +157,13 @@ class PolicyHttpDataSource(
 
     class Factory(
         private val defaultRequestProperties: Map<String, String> = emptyMap(),
+        private val credentialOrigin: String? = null,
         private val connectTimeoutMs: Int = 15_000,
         private val readTimeoutMs: Int = 30_000
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource = PolicyHttpDataSource(
             defaultRequestProperties,
+            credentialOrigin,
             connectTimeoutMs,
             readTimeoutMs
         )
