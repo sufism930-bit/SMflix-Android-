@@ -123,3 +123,9 @@ The first code slice introduces only platform-independent domain contracts and a
 - Moved the existing Home brand header, search input, and recent-searches row into `presentation/home/HomeSearchHeader.kt`.
 - Kept query state, search submission, recent-search selection, and clear-history ownership in `HomeScreen`; extracted composables receive values and callbacks only.
 - Preserved the existing text, icons, layout, spacing, styling, and interactions; no search logic, persistence, navigation, or visual redesign changes.
+
+
+### Home category and mode selector extraction
+- Moved the existing Cinema/Anime category chips and Discover/Explore segmented control into `presentation/home/HomeNavigationControls.kt`.
+- Kept selected category and home mode state in `HomeScreen`; the extracted composables receive values and callbacks only.
+- Preserved the existing labels, order, dimensions, spacing, selected colors, click behavior, and callbacks; no catalogue, persistence, navigation, or visual redesign changes.
