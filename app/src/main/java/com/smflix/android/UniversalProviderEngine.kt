@@ -28,7 +28,7 @@ object UniversalProviderEngine {
     data class NormalizedItem(val id:String,val title:String,val poster:String?=null,val type:String?=null,
         val year:Int?=null,val rating:Double?=null,val genre:List<String> = emptyList())
     data class NormalizedStream(val name:String,val title:String,val url:String,val quality:String?=null,
-        val type:String,val headers:Map<String,String> = emptyMap(),val subtitles:List<ExtensionEngine.Subtitle> = emptyList())
+        val type:String,val headers:Map<String,String> = emptyMap(),val subtitles:List<AddonSubtitle> = emptyList())
     data class Diagnostic(val at:Long,val provider:String,val level:String,val reason:String)
     data class Health(val status:Status,val latencyMs:Long?,val checkedAt:Long,val ok:Int,val total:Int,val failures:Int)
 
