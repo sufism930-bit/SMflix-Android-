@@ -3,6 +3,7 @@ package com.smflix.android
 import com.smflix.android.presentation.search.ApiSearchPanel
 import com.smflix.android.presentation.settings.SettingsHubScreen
 
+import com.smflix.android.core.common.TitleNormalizer
 import com.smflix.android.core.storage.AppSettingsStore
 import com.smflix.android.core.storage.ProfileLibraryStore
 import com.smflix.android.core.storage.RecentSearchStore
@@ -152,8 +153,8 @@ private fun SMflixApp(appVersion: String) {
     }
     val hideWatched = settingsPrefs.getBoolean(profileKey("hide_watched_content"), settingsPrefs.getBoolean("hide_watched_content", false))
     fun watchedEntry(film: Film): String? {
-        val key = normalizedTitleKey(film.title)
-        return watched.firstOrNull { normalizedTitleKey(it) == key }
+        val key = TitleNormalizer.normalizedKey(film.title)
+        return watched.firstOrNull { TitleNormalizer.normalizedKey(it) == key }
     }
     val markWatched: (Film) -> Unit = { film ->
         val existing = watchedEntry(film)
@@ -259,7 +260,7 @@ private fun HomeScreen(fg: Color, category: String, setCategory: (String) -> Uni
     val ratingMaximum = settings.getString("maximum_content_rating", "PG-13") ?: "PG-13"
     val recommendationsEnabled = settings.getBoolean("personal_recommendations", true)
     val useWatchlistSignals = settings.getBoolean("watchlist_recommendations", true)
-    val visibleFilms = catalogue.filter { (!hideWatched || watchedTitles.none { watchedTitle -> normalizedTitleKey(watchedTitle) == normalizedTitleKey(it.title) }) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
+    val visibleFilms = catalogue.filter { (!hideWatched || watchedTitles.none { watchedTitle -> TitleNormalizer.normalizedKey(watchedTitle) == TitleNormalizer.normalizedKey(it.title) }) && (!ratingEnabled || ratingAllowed(it.contentRating, ratingMaximum)) }
     val recommendations = if (recommendationsEnabled) RecommendationEngine.recommend(
         catalogue = visibleFilms,
         signalCatalogue = catalogue,
@@ -993,8 +994,6 @@ private fun SettingInfo(title: String, value: String, fg: Color) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Text(value, color = Muted, fontSize = 10.sp) }
 }
 
-private fun normalizedTitleKey(value: String): String =
-    value.lowercase().replace(Regex("[^a-z0-9]"), "")
 
 @Composable
 fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
