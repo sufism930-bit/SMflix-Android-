@@ -837,7 +837,6 @@ private fun EmptyState(title: String, subtitle: String, fg: Color) {
 }
 
 @Composable
-@Composable
 fun FilmArtwork(film: Film, modifier: Modifier = Modifier, radius: Int = 14) {
     val context = LocalContext.current
     val suppliedPoster = film.posterUrl.trim().replaceFirst(Regex("^http://"), "https://")
