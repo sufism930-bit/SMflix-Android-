@@ -1,5 +1,7 @@
 package com.smflix.android
 
+import com.smflix.android.presentation.home.SectionHeader
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
