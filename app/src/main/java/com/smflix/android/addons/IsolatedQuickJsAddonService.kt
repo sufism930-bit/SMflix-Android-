@@ -594,7 +594,23 @@ class IsolatedQuickJsAddonService : Service() {
                 }
               }
               if (typeof value === "undefined" && found) {
-                value = found.fn.apply(found.owner, args);
+                if ($methodLiteral === "getStreams") {
+                  // Nuvio provider contract: getStreams(tmdbId, mediaType, season, episode, userConfig).
+                  var providerMediaType = String(metadata.type || args[1] || "movie").toLowerCase();
+                  if (providerMediaType === "series" || providerMediaType === "show") providerMediaType = "tv";
+                  var providerSeason = metadata.season == null ? 1 : Number(metadata.season);
+                  var providerEpisode = metadata.episode == null ? 1 : Number(metadata.episode);
+                  if (!Number.isFinite(providerSeason) || providerSeason < 1) providerSeason = 1;
+                  if (!Number.isFinite(providerEpisode) || providerEpisode < 1) providerEpisode = 1;
+                  var providerConfig = metadata.userConfig && typeof metadata.userConfig === "object"
+                    ? metadata.userConfig
+                    : (metadata.config && typeof metadata.config === "object" ? metadata.config : {});
+                  value = found.fn.apply(found.owner, [
+                    args[0], providerMediaType, providerSeason, providerEpisode, providerConfig
+                  ]);
+                } else {
+                  value = found.fn.apply(found.owner, args);
+                }
               }
               if (typeof value === "undefined" && !found && $methodLiteral === "getStreams") {
                 var fallbackSearch = findFunction(["search"]);
