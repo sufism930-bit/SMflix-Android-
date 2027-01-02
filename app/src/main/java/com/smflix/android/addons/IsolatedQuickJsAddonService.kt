@@ -1061,7 +1061,11 @@ class IsolatedQuickJsAddonService : Service() {
                       },
                       text: function () { return __cheerio_text(docId, ids.join(",")); },
                       html: function () { return ids.length ? __cheerio_inner_html(docId, ids[0]) : ""; },
-                      attr: function (name) { return ids.length ? __cheerio_attr(docId, ids[0], name) : undefined; },
+                      attr: function (name) {
+                        if (!ids.length) return undefined;
+                        var value = __cheerio_attr(docId, ids[0], name);
+                        return value === "__UNDEFINED__" ? undefined : value;
+                      },
                       first: function () { return wrap(ids.length ? [ids[0]] : []); },
                       last: function () { return wrap(ids.length ? [ids[ids.length - 1]] : []); },
                       eq: function (index) { var i = Number(index); if (i < 0) i = ids.length + i; return wrap(i >= 0 && i < ids.length ? [ids[i]] : []); },
