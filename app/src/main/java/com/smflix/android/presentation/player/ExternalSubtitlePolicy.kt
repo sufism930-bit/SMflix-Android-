@@ -28,9 +28,9 @@ internal object ExternalSubtitlePolicy {
             .take(32)
             .filter { (name, value) ->
                 name.isNotBlank() && name.length <= 128 &&
-                    name.all { it.isLetterOrDigit() || "!#$%&'*+-.^_`|~".contains(it) } &&
+                    name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || "!#$%&'*+-.^_`|~".contains(it) } &&
                     name.lowercase(Locale.ROOT) !in forbidden &&
-                    value.length <= 4096 && '\\r' !in value && '\\n' !in value
+                    value.length <= 4096 && '\r' !in value && '\n' !in value
             }
             .associate { it.key to it.value }
     }
