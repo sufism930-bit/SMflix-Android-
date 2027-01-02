@@ -287,11 +287,10 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 )
                 val subtitleRequestHeaders = linkedMapOf<String, Map<String,String>>()
                 selected.subtitles.forEach { subtitle ->
-                    if (ExternalSubtitlePolicy.isSupportedRemoteUrl(subtitle.url) && subtitle.headers.isNotEmpty()) {
-                        val safeHeaders = ExternalSubtitlePolicy.sanitizeHeaders(subtitle.headers)
-                        if (safeHeaders.isNotEmpty() && !subtitleRequestHeaders.containsKey(subtitle.url)) {
-                            subtitleRequestHeaders[subtitle.url] = safeHeaders
-                        }
+                    if (ExternalSubtitlePolicy.isSupportedRemoteUrl(subtitle.url) && subtitle.headers.isNotEmpty() &&
+                        !subtitleRequestHeaders.containsKey(subtitle.url)) {
+                        // Even an empty sanitized map is intentional: do not fall back to stream credentials.
+                        subtitleRequestHeaders[subtitle.url] = ExternalSubtitlePolicy.sanitizeHeaders(subtitle.headers)
                     }
                 }
                 val httpFactory = PolicyHttpDataSource.Factory(
