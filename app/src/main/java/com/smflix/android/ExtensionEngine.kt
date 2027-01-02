@@ -32,7 +32,7 @@ object ExtensionEngine {
 
     data class CatalogItem(val id:String, val title:String, val poster:String?=null, val type:String?=null,
         val year:Int?=null, val rating:Double?=null, val genre:List<String> = emptyList())
-    data class Subtitle(val id:String?=null, val url:String, val lang:String?=null, val label:String?=null, val mimeType:String?=null)
+    data class Subtitle(val id:String?=null, val url:String, val lang:String?=null, val label:String?=null, val mimeType:String?=null, val headers:Map<String,String> = emptyMap())
     data class StreamSource(val name:String, val title:String, val url:String, val quality:String?=null,
         val type:String, val headers:Map<String,String> = emptyMap(), val subtitles:List<Subtitle> = emptyList())
     data class Provider(val id:String, val name:String, val version:String, val url:String, val format:Format,
@@ -387,7 +387,12 @@ object ExtensionEngine {
         val p=activeManifest(providerId,Category.SUBTITLES)
         val arr=requestJson(p,route(p,"subtitles",type,id,emptyMap())).optJSONArray("subtitles")?:JSONArray()
         return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)?.let{obj->
-            obj.optString("url").takeIf{it.isNotBlank()}?.let{Subtitle(obj.optString("id").ifBlank{null},it,obj.optString("lang").ifBlank{null},obj.optString("label").ifBlank{null})}
+            obj.optString("url").takeIf{it.isNotBlank()}?.let{url->
+                val headers = subtitleRequestHeaders(obj)
+                Subtitle(obj.optString("id").ifBlank{null},url,obj.optString("lang").ifBlank{null},
+                    obj.optString("label").ifBlank{null},
+                    obj.optString("mimeType").ifBlank{obj.optString("mime_type")}.ifBlank{null},headers)
+            }
         }}
     }
 
@@ -525,10 +530,31 @@ object ExtensionEngine {
         o.optString("type").ifBlank{o.optString("media_type")}.ifBlank{null},o.optString("year").take(4).toIntOrNull(),
         if(o.has("imdbRating"))o.optString("imdbRating").toDoubleOrNull() else o.optDouble("rating").takeIf{it>0},
         when(val g=o.opt("genre")){is JSONArray->(0 until g.length()).map{g.optString(it)};is String->g.split(",").map{it.trim()}.filter{it.isNotEmpty()};else->emptyList()})
+    private fun subtitleRequestHeaders(subtitle: JSONObject): Map<String,String> {
+        val headers = linkedMapOf<String,String>()
+        subtitle.optJSONObject("headers")?.let { source ->
+            source.keys().forEach { key -> headers[key] = source.optString(key) }
+        }
+        subtitle.optJSONObject("requestHeaders")?.let { source ->
+            source.keys().forEach { key -> headers[key] = source.optString(key) }
+        }
+        subtitle.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let { source ->
+            source.keys().forEach { key -> headers[key] = source.optString(key) }
+        }
+        return headers
+    }
+
     private fun normalizeStreamContract(o:JSONObject,provider:String):AddonStream?{
         val url=o.optString("url").ifBlank{o.optString("externalUrl")};if(url.isBlank()||runCatching{validateRemoteUrl(url)}.isFailure)return null
         val subs=o.optJSONArray("subtitles")?:JSONArray()
-        val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->s.optString("url").takeIf{it.isNotBlank()}?.takeIf{runCatching{validateRemoteUrl(it)}.isSuccess}?.let{AddonSubtitle(s.optString("id").ifBlank{null},it,s.optString("lang").ifBlank{null},s.optString("label").ifBlank{null})}}}
+        val subtitles=(0 until subs.length()).mapNotNull{subs.optJSONObject(it)?.let{s->
+            s.optString("url").takeIf{it.isNotBlank()}?.takeIf{runCatching{validateRemoteUrl(it)}.isSuccess}?.let{url->
+                AddonSubtitle(s.optString("id").ifBlank{null},url,s.optString("lang").ifBlank{null},
+                    s.optString("label").ifBlank{null},
+                    s.optString("mimeType").ifBlank{s.optString("mime_type")}.ifBlank{null},
+                    subtitleRequestHeaders(s))
+            }
+        }}
         val headers= mutableMapOf<String,String>()
         o.optJSONObject("headers")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
         o.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let{h->h.keys().forEach{headers[it]=h.optString(it)}}
