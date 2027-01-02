@@ -20,8 +20,9 @@ import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Unified data-only extension engine. Remote JS/ZIP/CS3 content is quarantined and NEVER
- * executed in the app process. A future reviewed capability sandbox may support execution.
+ * Unified extension engine. Remote JS runs only when an individual provider is explicitly
+ * enabled and Safe Mode is off; execution is delegated to the isolated QuickJS service.
+ * ZIP/CS3 packages remain quarantined and are never loaded as executable code.
  */
 object ExtensionEngine {
     const val REQUEST_TIMEOUT_MS = 6_000
