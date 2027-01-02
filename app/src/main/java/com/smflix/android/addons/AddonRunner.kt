@@ -166,7 +166,13 @@ class AddonRunner(context: Context) {
         )
         val response = when (method) {
             "GET" -> RemoteHttpPolicy.getText(url, options)
-            else -> RemoteHttpPolicy.postText(url, body, options)
+            else -> RemoteHttpPolicy.postText(
+                url,
+                body,
+                options,
+                contentType = headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
+                    ?: "application/json"
+            )
         }
         return BrokerResponse(response.statusCode, response.body, AddonHttpHeaders.encode(response.responseHeaders))
     }
@@ -225,8 +231,8 @@ class AddonRunner(context: Context) {
 
         private const val BIND_TIMEOUT_MS = 5_000L
         private const val EXECUTION_WAIT_MS = 17_000L
-        private const val CONNECT_TIMEOUT_MS = 4_000
-        private const val NETWORK_TIMEOUT_MS = 8_000
+        private const val CONNECT_TIMEOUT_MS = 1_500
+        private const val NETWORK_TIMEOUT_MS = 4_000
         private const val MAX_REDIRECTS = 3
         private const val MAX_HEADER_COUNT = 64
         private const val MAX_ARGUMENT_BYTES = 32 * 1024
