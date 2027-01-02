@@ -1,5 +1,6 @@
 package com.smflix.android.addons
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Canonical metadata rules for providers implementing Nuvio's getStreams contract. */
@@ -31,4 +32,26 @@ internal object NuvioProviderContract {
         .put("userConfig", JSONObject())
         .put("externalId", externalId)
         .put("tmdbId", externalId)
+
+    /** Builds the exact host-to-runtime argument envelope used by SMflix's Nuvio adapter. */
+    fun arguments(
+        title: String,
+        year: String,
+        smflixType: String,
+        externalId: String,
+        providerId: String,
+        providerVersion: String,
+        season: Int? = null,
+        episode: Int? = null,
+        userConfig: JSONObject = JSONObject()
+    ): JSONArray {
+        val metadata = metadata(title, year, smflixType, externalId, season, episode)
+            .put("providerId", providerId)
+            .put("providerVersion", providerVersion)
+            .put("userConfig", JSONObject(userConfig.toString()))
+        return JSONArray()
+            .put(externalId)
+            .put(smflixType.trim().lowercase())
+            .put(metadata)
+    }
 }
