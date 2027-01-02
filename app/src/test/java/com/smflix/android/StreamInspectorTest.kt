@@ -57,4 +57,35 @@ class StreamInspectorTest {
         assertEquals(StreamInspector.Format.HLS,
             StreamInspector.detectFormat("https://cdn.example/playlist", "application/octet-stream", hint = "HLS"))
     }
+    @Test fun rejectsHtmlPagesEvenWhenServerReturnsHttp200() {
+        assertEquals("Server returned an HTML page instead of media",
+            StreamInspector.responseRejectionReason(200, "text/html; charset=utf-8",
+                "https://cdn.example/watch", "<!doctype html><html><body>blocked</body></html>"))
+    }
+
+    @Test fun rejectsJsonAndPlainTextResponses() {
+        assertEquals("Server returned JSON instead of media",
+            StreamInspector.responseRejectionReason(200, "application/json",
+                "https://cdn.example/stream", """{"error":"not found"}"""))
+        assertEquals("Server returned plain text instead of media",
+            StreamInspector.responseRejectionReason(200, "text/plain",
+                "https://cdn.example/stream", "Access denied"))
+    }
+
+    @Test fun acceptsHlsDashAndBinaryMediaResponses() {
+        assertEquals(null, StreamInspector.responseRejectionReason(200, "application/vnd.apple.mpegurl",
+            "https://cdn.example/playlist", "#EXTM3U"))
+        assertEquals(null, StreamInspector.responseRejectionReason(200, "application/dash+xml",
+            "https://cdn.example/manifest", "<MPD></MPD>"))
+        assertEquals(null, StreamInspector.responseRejectionReason(206, "video/mp4",
+            "https://cdn.example/video", ""))
+        assertEquals(null, StreamInspector.responseRejectionReason(200, "application/octet-stream",
+            "https://cdn.example/movie.mp4", ""))
+    }
+
+    @Test fun rejectsNonSuccessfulHttpResponsesBeforeInspectingBody() {
+        assertEquals("HTTP 403", StreamInspector.responseRejectionReason(403, "video/mp4",
+            "https://cdn.example/movie.mp4", ""))
+    }
+
 }
