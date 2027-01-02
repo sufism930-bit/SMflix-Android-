@@ -165,16 +165,22 @@ class AddonRunner(context: Context) {
             responseTooLargeMessage = "Addon HTTP response exceeds the 2 MiB limit"
         )
         val response = when (method) {
-            "GET" -> RemoteHttpPolicy.getText(url, options)
-            else -> RemoteHttpPolicy.postText(
-                url,
-                body,
-                options,
-                contentType = headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
-                    ?: "application/json"
-            )
+            "GET" -> {
+                val binary = RemoteHttpPolicy.getBytes(url, options)
+                BrokerResponse(binary.statusCode, binary.body, AddonHttpHeaders.encode(binary.responseHeaders))
+            }
+            else -> {
+                val text = RemoteHttpPolicy.postText(
+                    url,
+                    body,
+                    options,
+                    contentType = headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
+                        ?: "application/json"
+                )
+                BrokerResponse(text.statusCode, text.body.toByteArray(Charsets.UTF_8), AddonHttpHeaders.encode(text.responseHeaders))
+            }
         }
-        return BrokerResponse(response.statusCode, response.body, AddonHttpHeaders.encode(response.responseHeaders))
+        return response
     }
 
     private fun parseHeaders(source: String): Map<String, String> {
@@ -199,8 +205,7 @@ class AddonRunner(context: Context) {
     private fun sendHttpResponse(messenger: Messenger?, requestId: Long, result: Result<BrokerResponse>) {
         if (messenger == null) return
         val response = result.getOrNull()
-        val body = response?.body.orEmpty()
-        val chunks = chunkUtf16Safe(body).ifEmpty { listOf("") }
+        val chunks = response?.body?.let(::chunkBytes).orEmpty().ifEmpty { listOf(byteArrayOf()) }
         chunks.forEachIndexed { index, chunk ->
             val message = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
                 data = Bundle().apply {
@@ -210,7 +215,7 @@ class AddonRunner(context: Context) {
                     if (result.isFailure) {
                         putString(AddonRunnerIpc.KEY_ERROR, result.exceptionOrNull()?.message ?: "Host HTTP request failed")
                     } else {
-                        putString(AddonRunnerIpc.KEY_BODY, chunk)
+                        putByteArray(AddonRunnerIpc.KEY_BODY_BYTES, chunk)
                     }
                     putBoolean(AddonRunnerIpc.KEY_FINAL, index == chunks.lastIndex)
                 }
@@ -221,6 +226,18 @@ class AddonRunner(context: Context) {
                 return
             }
         }
+    }
+
+    private fun chunkBytes(value: ByteArray): List<ByteArray> {
+        if (value.isEmpty()) return emptyList()
+        val chunks = ArrayList<ByteArray>((value.size + AddonRunnerIpc.HTTP_IPC_CHUNK_BYTES - 1) / AddonRunnerIpc.HTTP_IPC_CHUNK_BYTES)
+        var offset = 0
+        while (offset < value.size) {
+            val end = minOf(offset + AddonRunnerIpc.HTTP_IPC_CHUNK_BYTES, value.size)
+            chunks += value.copyOfRange(offset, end)
+            offset = end
+        }
+        return chunks
     }
 
     private fun chunkUtf16Safe(value: String): List<String> {
@@ -238,7 +255,7 @@ class AddonRunner(context: Context) {
         return chunks
     }
 
-    private data class BrokerResponse(val statusCode: Int, val body: String, val headersJson: String)
+    private data class BrokerResponse(val statusCode: Int, val body: ByteArray, val headersJson: String)
 
     companion object {
         private val REQUEST_IDS = java.util.concurrent.atomic.AtomicLong(1L)
