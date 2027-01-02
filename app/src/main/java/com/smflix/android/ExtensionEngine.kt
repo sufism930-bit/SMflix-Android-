@@ -199,6 +199,18 @@ object ExtensionEngine {
         log("INFO",id,"Manifest installed, version "+p.version); return p
     }
 
+    /** Returns the child script/manifest reference declared by a repository entry. */
+    internal fun repositoryEntryReference(entry:JSONObject):String =
+        entry.optString("url").ifBlank{entry.optString("manifestUrl")}
+            .ifBlank{entry.optString("providerUrl")}.ifBlank{entry.optString("scraperUrl")}
+            .ifBlank{entry.optString("script")}
+            .ifBlank{entry.optJSONObject("manifest")?.optString("url").orEmpty()}
+            .ifBlank{entry.optString("manifest")}
+            .ifBlank{entry.optString("file")}
+            .ifBlank{entry.optString("filename")}
+            .ifBlank{entry.optString("download")}
+            .ifBlank{entry.optString("link")}
+
     private fun installRepository(url:String,json:JSONObject):List<Provider>{
         val list = repositoryEntries(json)
         require(list.length()>0) {
@@ -225,13 +237,7 @@ object ExtensionEngine {
                     continue
                 }
             }
-            val child=entry.optString("url").ifBlank{entry.optString("manifestUrl")}
-                .ifBlank{entry.optString("providerUrl")}.ifBlank{entry.optString("scraperUrl")}
-                .ifBlank{entry.optString("script")}
-                .ifBlank{entry.optJSONObject("manifest")?.optString("url").orEmpty()}
-                .ifBlank{entry.optString("manifest")}
-                .ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
-                .ifBlank{entry.optString("link")}
+            val child=repositoryEntryReference(entry)
             if(child.isBlank()){
                 failed++
                 log("WARN",url,"Repository entry #${i+1} (${entry.optString("name").ifBlank{"unnamed"}}) has no provider URL")
