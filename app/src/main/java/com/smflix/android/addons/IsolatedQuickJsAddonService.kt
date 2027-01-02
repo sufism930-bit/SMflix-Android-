@@ -168,9 +168,11 @@ class IsolatedQuickJsAddonService : Service() {
                 engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
                     override fun httpRequest(url: String, requestMethod: String, body: String, headersJson: String): String {
                         val response = requestHttpFromHost(client, url, requestMethod, body, headersJson, method)
-                        return JSONObject().put("status", response.statusCode)
-                            .put("headers", org.json.JSONTokener(response.headersJson).nextValue())
-                            .put("bodyBase64", android.util.Base64.encodeToString(response.body, android.util.Base64.NO_WRAP)).toString()
+                        return AddonHttpResponseWire.encode(
+                            response.statusCode,
+                            response.headersJson,
+                            response.body
+                        )
                     }
                 })
                 engine.set("__parse_url", QuickJsUrlBridge::class.java, object : QuickJsUrlBridge {
