@@ -247,7 +247,7 @@ object ExtensionEngine {
                 val candidate:Provider = when {
                     lower.endsWith(".js")||lower.endsWith(".mjs") ->
                         Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
-                            Format.JS_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,
+                            Format.JS_QUARANTINED,repositoryEntryCategories(entry),enabled=false,health=Health.QUARANTINED,
                             repoEntry=entry,repositoryUrl=url)
                     lower.endsWith(".zip")||lower.endsWith(".cs3") ->
                         Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
@@ -410,6 +410,33 @@ object ExtensionEngine {
     /** Compatibility API for existing playback and presentation callers. */
     fun streams(providerId:String,type:String,id:String):List<StreamSource> =
         streamsContracts(providerId,type,id).map { AddonRuntimeMappers.run { it.toExtensionModel() } }
+
+    /**
+     * Normalizes a result returned by an explicitly enabled, isolated JavaScript provider.
+     * The provider must still be enabled and Safe Mode must remain off at consumption time.
+     */
+    fun externalStreams(providerId:String, rawJson:String):List<StreamSource>{
+        val provider=synchronized(lock){
+            providers.firstOrNull{
+                it.id==providerId && it.enabled && it.format==Format.JS_QUARANTINED &&
+                    Category.STREAMS in it.categories && !safeMode
+            }
+        }?:return emptyList()
+        val array=runCatching{
+            val trimmed=rawJson.trim()
+            if(trimmed.startsWith("[")) JSONArray(trimmed) else {
+                val root=JSONObject(trimmed)
+                root.optJSONArray("streams") ?: root.optJSONArray("sources") ?:
+                    root.optJSONArray("results") ?: root.optJSONArray("items") ?:
+                    root.optJSONObject("data")?.let{data->
+                        data.optJSONArray("streams") ?: data.optJSONArray("sources") ?: data.optJSONArray("results")
+                    } ?: JSONArray().also{if(root.has("url")||root.has("externalUrl"))it.put(root)}
+            }
+        }.getOrDefault(JSONArray())
+        return (0 until array.length()).mapNotNull{array.optJSONObject(it)}
+            .mapNotNull{normalizeStreamContract(it,provider.name)}
+            .map{AddonRuntimeMappers.run{it.toExtensionModel()}}
+    }
     fun subtitles(providerId:String,type:String,id:String):List<Subtitle>{
         val p=activeManifest(providerId,Category.SUBTITLES)
         val arr=requestJson(p,route(p,"subtitles",type,id,emptyMap())).optJSONArray("subtitles")?:JSONArray()
@@ -569,6 +596,26 @@ object ExtensionEngine {
             source.keys().forEach { key -> headers[key] = source.optString(key) }
         }
         return headers
+    }
+
+    private fun repositoryEntryCategories(entry:JSONObject):Set<Category>{
+        val section=entry.optString("_smflixRepositorySection").lowercase()
+        if(section=="providers"||section=="scrapers") return setOf(Category.STREAMS)
+        val values=mutableSetOf<Category>()
+        listOf("capabilities","categories","resources","supportedResources").forEach{key->
+            val array=entry.optJSONArray(key)?:return@forEach
+            for(i in 0 until array.length()){
+                val value=array.opt(i)
+                val name=if(value is JSONObject)value.optString("name") else value?.toString().orEmpty()
+                when(name.lowercase()){
+                    "stream","streams"->values.add(Category.STREAMS)
+                    "catalog","catalogs"->values.add(Category.CATALOGS)
+                    "meta","metadata"->values.add(Category.METADATA)
+                    "subtitle","subtitles"->values.add(Category.SUBTITLES)
+                }
+            }
+        }
+        return values.ifEmpty{setOf(Category.OTHER)}
     }
 
     private fun normalizeStreamContract(o:JSONObject,provider:String):AddonStream?{
