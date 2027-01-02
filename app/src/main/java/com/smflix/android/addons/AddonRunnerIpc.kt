@@ -10,6 +10,8 @@ internal object AddonRunnerIpc {
     const val MSG_HTTP_DIAGNOSTIC = 206
 
     const val KEY_REQUEST_ID = "smflix.addon.request_id"
+    const val KEY_PLUGIN_ENABLED = "smflix.addon.plugin_enabled"
+    const val KEY_SAFE_MODE = "smflix.addon.safe_mode"
     const val KEY_SCRIPT = "smflix.addon.script"
     const val KEY_METHOD = "smflix.addon.method"
     const val KEY_ARGUMENTS_JSON = "smflix.addon.arguments_json"
