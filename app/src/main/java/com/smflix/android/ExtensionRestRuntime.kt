@@ -171,7 +171,8 @@ object ExtensionRestRuntime {
                 if(subUrl.isBlank()||runCatching{UniversalProviderEngine.validateRemoteUrl(subUrl)}.isFailure) null
                 else com.smflix.android.domain.addons.AddonSubtitle(sub.optString("id").ifBlank{null},subUrl,
                     sub.optString("lang").ifBlank{null},sub.optString("label").ifBlank{null},
-                    sub.optString("mimeType").ifBlank{sub.optString("mime_type")}.ifBlank{null})
+                    sub.optString("mimeType").ifBlank{sub.optString("mime_type")}.ifBlank{null},
+                    subtitleRequestHeaders(sub))
             }
             UniversalProviderEngine.NormalizedStream(
                 textAt(obj, config.streamNameField).ifBlank { config.name },
@@ -206,6 +207,20 @@ object ExtensionRestRuntime {
             textAt(obj, c.yearField).take(4).toIntOrNull(),
             textAt(obj, c.ratingField).toDoubleOrNull(), genres
         )
+    }
+
+    private fun subtitleRequestHeaders(subtitle: JSONObject): Map<String,String> {
+        val headers = linkedMapOf<String,String>()
+        subtitle.optJSONObject("headers")?.let { source ->
+            source.keys().forEach { key -> headers[key] = source.optString(key) }
+        }
+        subtitle.optJSONObject("requestHeaders")?.let { source ->
+            source.keys().forEach { key -> headers[key] = source.optString(key) }
+        }
+        subtitle.optJSONObject("behaviorHints")?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let { source ->
+            source.keys().forEach { key -> headers[key] = source.optString(key) }
+        }
+        return headers
     }
 
     private fun request(context: Context, config: Config, path: String, query: Map<String, String>, profile: String): JSONObject {
