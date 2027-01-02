@@ -247,10 +247,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 val candidateInspection = withContext(Dispatchers.IO) {
                     StreamInspector.inspect(candidateUrl, candidate.headers, "${candidate.type} $candidateUrl")
                 }
-                val htmlResponse = candidateInspection.contentType.equals("text/html", true) ||
-                    candidateInspection.contentType.equals("application/xhtml+xml", true)
-                if (candidateInspection.httpStatus !in 200..299 || htmlResponse) {
-                    rejectedCandidates += "${candidate.name}: HTTP ${candidateInspection.httpStatus}, ${candidateInspection.contentType}"
+                if (!candidateInspection.isPlayableResponse) {
+                    rejectedCandidates += "${candidate.name}: HTTP ${candidateInspection.httpStatus}, ${candidateInspection.contentType} (${candidateInspection.rejectionReason ?: "not a media response"})"
                     continue
                 }
                 selected = candidate
