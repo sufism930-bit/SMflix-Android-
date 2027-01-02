@@ -616,7 +616,7 @@ object ExtensionEngine {
         return headers
     }
 
-    private fun repositoryEntryCategories(entry:JSONObject):Set<Category>{
+    internal fun repositoryEntryCategories(entry:JSONObject):Set<Category>{
         val section=entry.optString("_smflixRepositorySection").lowercase()
         if(section=="providers"||section=="scrapers") return setOf(Category.STREAMS)
         val values=mutableSetOf<Category>()
