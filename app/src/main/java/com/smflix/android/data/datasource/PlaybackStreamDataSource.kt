@@ -9,6 +9,7 @@ import com.smflix.android.core.network.HttpJsonClient
 import com.smflix.android.core.network.RemoteHttpPolicy
 import com.smflix.android.addons.AddonRunner
 import com.smflix.android.addons.AddonRunnerIpc
+import com.smflix.android.addons.NuvioProviderContract
 import com.smflix.android.core.storage.ApiCredentialVault
 import com.smflix.android.data.addons.AddonRuntimeMappers
 import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
@@ -146,13 +147,13 @@ object PlaybackStreamDataSource {
                         ) {
                             "Provider script URL returned a document instead of JavaScript"
                         }
-                        val providerType = if (type == "series") "tv" else "movie"
+                        val providerType = NuvioProviderContract.mediaType(type)
                         val metadata = JSONObject()
                             .put("title", film.title)
                             .put("year", film.year)
                             .put("type", providerType)
-                            .put("season", 1)
-                            .put("episode", 1)
+                            .put("season", NuvioProviderContract.season(null))
+                            .put("episode", NuvioProviderContract.episode(null))
                             .put("userConfig", JSONObject())
                             .put("externalId", nuvioLookupId)
                             .put("tmdbId", nuvioLookupId)
