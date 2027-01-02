@@ -434,14 +434,19 @@ object ExtensionEngine {
             if(trimmed.startsWith("[")) JSONArray(trimmed) else {
                 val root=JSONObject(trimmed)
                 root.optJSONArray("streams") ?: root.optJSONArray("sources") ?:
-                    root.optJSONArray("results") ?: root.optJSONArray("items") ?:
+                    root.optJSONArray("results") ?: root.optJSONArray("items") ?: root.optJSONArray("data") ?:
                     root.optJSONObject("data")?.let{data->
-                        data.optJSONArray("streams") ?: data.optJSONArray("sources") ?: data.optJSONArray("results")
+                        data.optJSONArray("streams") ?: data.optJSONArray("sources") ?: data.optJSONArray("results") ?: data.optJSONArray("items")
                     } ?: JSONArray().also{if(root.has("url")||root.has("externalUrl"))it.put(root)}
             }
         }.getOrDefault(JSONArray())
-        return (0 until array.length()).mapNotNull{array.optJSONObject(it)}
-            .mapNotNull{normalizeStreamContract(it,provider.name)}
+        return (0 until array.length()).mapNotNull{index->
+            when(val item=array.opt(index)){
+                is JSONObject -> item
+                is String -> JSONObject().put("url",item)
+                else -> null
+            }
+        }.mapNotNull{normalizeStreamContract(it,provider.name)}
             .map{AddonRuntimeMappers.run{it.toExtensionModel()}}
     }
     fun subtitles(providerId:String,type:String,id:String):List<Subtitle>{
