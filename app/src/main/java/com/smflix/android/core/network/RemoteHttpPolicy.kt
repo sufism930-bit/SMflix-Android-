@@ -242,6 +242,57 @@ object RemoteHttpPolicy {
         }
     }
 
+    data class ByteResponse(
+        val statusCode: Int,
+        val body: ByteArray,
+        val responseHeaders: Map<String, List<String>> = emptyMap()
+    )
+
+    /** Bounded binary GET; preserves response bytes without UTF-8 decoding. */
+    fun getBytes(
+        address: String,
+        options: RequestOptions,
+        validationMessages: ValidationMessages = ValidationMessages()
+    ): ByteResponse {
+        var current = address
+        var requestHeaders = options.headers
+        val client = newClient(options)
+        for (hop in 0..options.maxRedirects) {
+            validatePublicHttpUrl(current, validationMessages)
+            val response = client.newCall(requestBuilder(current, requestHeaders).get().build()).execute()
+            val status = response.code
+            if (shouldFollowGetRedirect(status)) {
+                val location = response.header("Location")
+                response.close()
+                require(hop < options.maxRedirects) { options.redirectLimitMessage }
+                val redirectLocation = location ?: throw IllegalStateException(options.missingLocationMessage)
+                val currentUrl = URL(current)
+                val redirect = URL(currentUrl, redirectLocation)
+                if (options.sameHostRedirectsOnly) {
+                    require(sameOriginRedirectAllowed(currentUrl, redirect)) { options.crossHostRedirectMessage }
+                }
+                requestHeaders = headersAfterGetRedirect(requestHeaders, currentUrl, redirect)
+                current = redirect.toString()
+                continue
+            }
+            try {
+                val responseBody = response.body
+                val bytes = if (responseBody != null && (status in 200..299 || options.readErrorBody)) {
+                    responseBody.byteStream().use {
+                        readLimitedBytes(it, options.maxBytes, options.responseTooLargeMessage)
+                    }
+                } else byteArrayOf()
+                if (status in 200..299 && responseBody == null) {
+                    throw IllegalStateException(options.emptyBodyMessage)
+                }
+                return ByteResponse(status, bytes, response.headers.toMultimap())
+            } finally {
+                response.close()
+            }
+        }
+        throw IllegalStateException(options.redirectLimitMessage)
+    }
+
     fun getText(
         address: String,
         options: RequestOptions,
@@ -462,6 +513,25 @@ object RemoteHttpPolicy {
         if (sameOriginRedirectAllowed(current, redirect)) return headers
         val safeCrossOriginHeaders = setOf("accept", "accept-language", "user-agent")
         return headers.filterKeys { name -> name.lowercase() in safeCrossOriginHeaders }
+    }
+
+    internal fun readLimitedBytes(input: InputStream, maxBytes: Int, tooLargeMessage: String): ByteArray {
+        require(maxBytes >= 0) { "Response byte limit cannot be negative" }
+        val output = ByteArrayOutputStream(minOf(maxBytes, 8192))
+        val buffer = ByteArray(8192)
+        var count = 0
+        while (true) {
+            if (count == maxBytes) {
+                require(input.read() == -1) { tooLargeMessage }
+                break
+            }
+            val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - count))
+            if (read < 0) break
+            if (read == 0) continue
+            output.write(buffer, 0, read)
+            count += read
+        }
+        return output.toByteArray()
     }
 
     internal fun readBytePrefix(input: InputStream, maxBytes: Int): ByteArray {
