@@ -49,4 +49,27 @@ class ExternalSubtitlePolicyTest {
         assertEquals(MimeTypes.TEXT_VTT, ExternalSubtitlePolicy.mimeTypeFor("https://cdn.example/subtitle?id=42"))
         assertEquals(MimeTypes.TEXT_VTT, ExternalSubtitlePolicy.mimeTypeFor("https://cdn.example/subtitle.bin", "application/octet-stream"))
     }
+
+    @Test
+    fun sanitizesSubtitleHeadersAndRejectsUnsafeFramingOrInjectedValues() {
+        val safe = ExternalSubtitlePolicy.sanitizeHeaders(
+            mapOf(
+                "Authorization" to "Bearer subtitle-token",
+                "Cookie" to "subtitle-session=abc",
+                "Referer" to "https://subtitle.example/",
+                "Host" to "attacker.example",
+                "Content-Length" to "100",
+                "Bad\\nHeader" to "value",
+                "X-Injected" to "value\\r\\nAuthorization: Bearer stolen"
+            )
+        )
+        assertEquals(
+            mapOf(
+                "Authorization" to "Bearer subtitle-token",
+                "Cookie" to "subtitle-session=abc",
+                "Referer" to "https://subtitle.example/"
+            ),
+            safe
+        )
+    }
 }
