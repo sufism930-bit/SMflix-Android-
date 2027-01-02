@@ -248,10 +248,14 @@ object ExtensionEngine {
                 seenIds.add(id)
                 val lower=resolved.substringBefore('?').lowercase()
                 val candidate:Provider = when {
-                    lower.endsWith(".js")||lower.endsWith(".mjs") ->
+                    lower.endsWith(".js")||lower.endsWith(".mjs") -> {
+                        val previous=synchronized(lock){providers.firstOrNull{it.id==id}}
                         Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
-                            Format.JS_QUARANTINED,repositoryEntryCategories(entry),enabled=false,health=Health.QUARANTINED,
+                            Format.JS_QUARANTINED,repositoryEntryCategories(entry),
+                            enabled=previous?.enabled?:false,
+                            health=if(previous?.enabled==true)Health.UNKNOWN else Health.QUARANTINED,
                             repoEntry=entry,repositoryUrl=url)
+                    }
                     lower.endsWith(".zip")||lower.endsWith(".cs3") ->
                         Provider(id,entry.optString("name",id),entry.optString("version","unknown"),resolved,
                             Format.PACKAGE_QUARANTINED,setOf(Category.OTHER),enabled=false,health=Health.QUARANTINED,
