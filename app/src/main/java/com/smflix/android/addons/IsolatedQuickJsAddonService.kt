@@ -1110,9 +1110,15 @@ class IsolatedQuickJsAddonService : Service() {
                   this.bodyUsed = false;
                   this.text = function () { this.bodyUsed = true; return Promise.resolve(bodyText); };
                   this.json = function () { this.bodyUsed = true; try { return Promise.resolve(JSON.parse(bodyText)); } catch (e) { return Promise.reject(e); } };
-                  this.arrayBuffer = function () { this.bodyUsed = true; return Promise.resolve(bodyText); };
-                  this.blob = function () { this.bodyUsed = true; return Promise.resolve({ size: bodyText.length, type: headers.get("content-type") || "", text: function () { return Promise.resolve(bodyText); } }); };
-                  this.bytes = function () { this.bodyUsed = true; return Promise.resolve(bodyText); };
+                  this.arrayBuffer = function () { this.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(bodyText).buffer); };
+                  this.blob = function () {
+                    this.bodyUsed = true;
+                    var bytes = new TextEncoder().encode(bodyText);
+                    return Promise.resolve({ size: bytes.length, type: headers.get("content-type") || "",
+                      text: function () { return Promise.resolve(bodyText); },
+                      arrayBuffer: function () { return Promise.resolve(bytes.buffer); } });
+                  };
+                  this.bytes = function () { this.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(bodyText)); };
                   this.clone = function () { return new globalThis.Response(bodyText, init); };
                 };
               }
@@ -1189,9 +1195,15 @@ class IsolatedQuickJsAddonService : Service() {
                         used = true; response.bodyUsed = true;
                         try { return Promise.resolve(JSON.parse(String(bodyText))); } catch (error) { return Promise.reject(error); }
                       },
-                      arrayBuffer: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
-                      blob: function () { used = true; response.bodyUsed = true; return Promise.resolve({ size: String(bodyText).length, type: headers.get("content-type") || "", text: function () { return Promise.resolve(String(bodyText)); } }); },
-                      bytes: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
+                      arrayBuffer: function () { used = true; response.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(String(bodyText)).buffer); },
+                      blob: function () {
+                        used = true; response.bodyUsed = true;
+                        var bytes = new TextEncoder().encode(String(bodyText));
+                        return Promise.resolve({ size: bytes.length, type: headers.get("content-type") || "",
+                          text: function () { return Promise.resolve(String(bodyText)); },
+                          arrayBuffer: function () { return Promise.resolve(bytes.buffer); } });
+                      },
+                      bytes: function () { used = true; response.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(String(bodyText))); },
                       formData: function () { used = true; response.bodyUsed = true; return Promise.reject(new Error("fetch Response.formData is not supported in this runtime")); },
                       clone: function () { return makeResponse(bodyText, status, headers, responseUrl); }
                     };
