@@ -332,7 +332,7 @@ object RemoteHttpPolicy {
             }
             try {
                 val responseBody = response.body
-                val responseText = if (status in 200..299 && responseBody != null) {
+                val responseText = if (responseBody != null && (status in 200..299 || options.readErrorBody)) {
                     responseBody.byteStream().use {
                         readLimited(it, options.maxBytes, options.responseTooLargeMessage)
                     }
