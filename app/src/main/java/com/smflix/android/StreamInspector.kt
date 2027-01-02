@@ -11,7 +11,9 @@ internal object StreamInspector {
         val format: Format,
         val httpStatus: Int,
         val contentType: String,
-        val finalUrl: String
+        val finalUrl: String,
+        val isPlayableResponse: Boolean,
+        val rejectionReason: String? = null
     ) {
         val formatLabel: String get() = when (format) {
             Format.HLS -> "HLS"
@@ -34,11 +36,14 @@ internal object StreamInspector {
         val prefix = response.bodyPrefix.toString(Charsets.UTF_8)
             .trimStart().take(256).lowercase(Locale.ROOT)
         val format = detectFormat(response.finalUrl, contentType, prefix, hint)
+        val rejection = responseRejectionReason(response.statusCode, contentType, response.finalUrl, prefix)
         return Result(
             format,
             response.statusCode,
             contentType.ifBlank { "unknown" },
-            response.finalUrl
+            response.finalUrl,
+            rejection == null,
+            rejection
         )
     }
 
@@ -61,6 +66,32 @@ internal object StreamInspector {
             hint.contains("DASH", true) -> Format.DASH
             else -> Format.PROGRESSIVE
         }
+    }
+
+    /** Rejects successful HTTP responses that contain a web page, JSON, or plain text instead of media. */
+    internal fun responseRejectionReason(statusCode: Int, contentType: String, url: String, bodyPrefix: String = ""): String? {
+        if (statusCode !in 200..299) return "HTTP $statusCode"
+        val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        val body = bodyPrefix.trimStart().lowercase(Locale.ROOT)
+        val format = detectFormat(url, mime, body)
+        val recognizedManifest = format == Format.HLS && (mime.contains("mpegurl") || body.startsWith("#extm3u") || url.substringBefore('?').endsWith(".m3u8", true)) ||
+            format == Format.DASH && (mime == "application/dash+xml" || body.contains("<mpd") || url.substringBefore('?').endsWith(".mpd", true))
+        if (mime in setOf("text/html", "application/xhtml+xml") || body.startsWith("<!doctype html") || body.startsWith("<html")) {
+            return "Server returned an HTML page instead of media"
+        }
+        if (mime.contains("json") || body.startsWith("{") || body.startsWith("[")) {
+            if (!recognizedManifest) return "Server returned JSON instead of media"
+        }
+        if (mime.startsWith("text/") && !recognizedManifest) {
+            return "Server returned plain text instead of media"
+        }
+        if (mime.isBlank() || mime == "unknown") {
+            val knownMediaUrl = listOf(".m3u8", ".mpd", ".mp4", ".m4v", ".mkv", ".ts", ".webm").any {
+                url.substringBefore('?').endsWith(it, true)
+            }
+            if (!knownMediaUrl && body.startsWith("<")) return "Server returned a document instead of media"
+        }
+        return null
     }
 
     fun diagnostic(streamName: String, result: Result): String =
