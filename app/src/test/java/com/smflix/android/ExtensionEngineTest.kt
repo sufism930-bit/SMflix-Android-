@@ -141,6 +141,22 @@ class ExtensionEngineTest {
     }
 
     @Test
+    fun repositoryEntryReferenceSupportsRelativeFilenameFields() {
+        val entry = JSONObject(
+            """{"id":"provider.example","filename":"providers/example.js","supportedTypes":["movie","tv"]}"""
+        )
+        assertEquals("providers/example.js", ExtensionEngine.repositoryEntryReference(entry))
+    }
+
+    @Test
+    fun repositoryEntryReferencePrefersExplicitUrlOverFilename() {
+        val entry = JSONObject(
+            """{"url":"https://cdn.example.org/provider.js","filename":"providers/fallback.js"}"""
+        )
+        assertEquals("https://cdn.example.org/provider.js", ExtensionEngine.repositoryEntryReference(entry))
+    }
+
+    @Test
     fun repositoryEntriesAcceptsTopLevelStringEntries() {
         val entries = ExtensionEngine.repositoryEntries(
             JSONObject("""{"scrapers":["https://cdn.example.org/scraper.js"]}""")
