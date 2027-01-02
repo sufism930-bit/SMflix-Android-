@@ -113,6 +113,18 @@ class RemoteHttpPolicyTest {
         }
     }
 
+    @Test fun boundedByteReaderPreservesArbitraryBinaryPayloadExactly() {
+        val payload = byteArrayOf(0, 0xff.toByte(), 0xc3.toByte(), 0x28, 0x80.toByte(), 0x7f)
+        val actual = RemoteHttpPolicy.readLimitedBytes(ByteArrayInputStream(payload), payload.size, "too large")
+        assertEquals(payload.toList(), actual.toList())
+    }
+
+    @Test fun boundedByteReaderRejectsPayloadOverLimit() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteHttpPolicy.readLimitedBytes(ByteArrayInputStream(byteArrayOf(1, 2, 3)), 2, "binary cap exceeded")
+        }
+    }
+
     @Test fun bytePrefixReaderReturnsOnlyRequestedPrefix() {
         val value = RemoteHttpPolicy.readBytePrefix(ByteArrayInputStream("0123456789".toByteArray()), 4)
         assertEquals("0123", value.toString(Charsets.UTF_8))
