@@ -1,6 +1,7 @@
 package com.smflix.android.addons
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NuvioProviderContractTest {
@@ -10,6 +11,24 @@ class NuvioProviderContractTest {
         assertEquals("tv", NuvioProviderContract.mediaType("SHOW"))
         assertEquals("tv", NuvioProviderContract.mediaType("tv"))
         assertEquals("movie", NuvioProviderContract.mediaType("movie"))
+    }
+
+    @Test
+    fun buildsNuvioMetadataWithTmdbIdentityAndExpectedMediaType() {
+        val metadata = NuvioProviderContract.metadata(
+            title = "Example Series",
+            year = "2026",
+            smflixType = "series",
+            externalId = "12345"
+        )
+        assertEquals("Example Series", metadata.getString("title"))
+        assertEquals("2026", metadata.getString("year"))
+        assertEquals("tv", metadata.getString("type"))
+        assertEquals("nuvio", metadata.getString("contract"))
+        assertEquals("12345", metadata.getString("tmdbId"))
+        assertEquals(1, metadata.getInt("season"))
+        assertEquals(1, metadata.getInt("episode"))
+        assertTrue(metadata.getJSONObject("userConfig").length() == 0)
     }
 
     @Test
