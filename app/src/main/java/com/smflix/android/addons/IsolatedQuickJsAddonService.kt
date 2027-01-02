@@ -42,6 +42,18 @@ internal interface QuickJsSleepBridge {
 internal interface QuickJsRandomBridge {
     fun randomBytes(length: Int): String
 }
+
+internal interface QuickJsCheerioBridge {
+    fun load(html: String): String
+    fun select(documentId: String, selector: String): String
+    fun find(documentId: String, elementId: String, selector: String): String
+    fun text(documentId: String, elementIds: String): String
+    fun html(documentId: String, elementId: String): String
+    fun innerHtml(documentId: String, elementId: String): String
+    fun attr(documentId: String, elementId: String, name: String): String
+    fun next(documentId: String, elementId: String): String
+    fun prev(documentId: String, elementId: String): String
+}
 private data class QuickJsHttpResponse(val statusCode: Int, val headersJson: String, val body: String)
 
 /**
@@ -180,6 +192,7 @@ class IsolatedQuickJsAddonService : Service() {
                         return org.json.JSONArray().apply { bytes.forEach { put(it.toInt() and 0xff) } }.toString()
                     }
                 })
+                engine.set("__cheerio", QuickJsCheerioBridge::class.java, AddonCheerioBridge())
                 engine.evaluate(COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap.js")
                 engine.evaluate(script, "provider.js")
                 val initialOutput = engine.evaluate(buildInvocation(method, argumentsJson), "smflix-addon-call.js") as? String
@@ -984,6 +997,62 @@ class IsolatedQuickJsAddonService : Service() {
                   }
                 };
               }
+
+              // A bounded cheerio subset backed by the local Jsoup parser.
+              globalThis.__cheerio_load = function (html) { return __cheerio.load(String(html || "")); };
+              globalThis.__cheerio_select = function (docId, selector) { return __cheerio.select(docId, String(selector || "")); };
+              globalThis.__cheerio_find = function (docId, elementId, selector) { return __cheerio.find(docId, elementId, String(selector || "")); };
+              globalThis.__cheerio_text = function (docId, ids) { return __cheerio.text(docId, String(ids || "")); };
+              globalThis.__cheerio_html = function (docId, elementId) { return __cheerio.html(docId, String(elementId || "")); };
+              globalThis.__cheerio_inner_html = function (docId, elementId) { return __cheerio.innerHtml(docId, elementId); };
+              globalThis.__cheerio_attr = function (docId, elementId, name) { return __cheerio.attr(docId, elementId, name); };
+              globalThis.__cheerio_next = function (docId, elementId) { return __cheerio.next(docId, elementId); };
+              globalThis.__cheerio_prev = function (docId, elementId) { return __cheerio.prev(docId, elementId); };
+              var cheerio = {
+                load: function (html) {
+                  var docId = __cheerio_load(html);
+                  function wrap(ids) {
+                    var result = {
+                      _docId: docId, _elementIds: ids, length: ids.length,
+                      each: function (callback) {
+                        ids.forEach(function (id, index) { var item = wrap([id]); callback.call(item, index, item); });
+                        return result;
+                      },
+                      find: function (selector) {
+                        var found = [];
+                        ids.forEach(function (id) { found = found.concat(JSON.parse(__cheerio_find(docId, id, selector))); });
+                        return wrap(found);
+                      },
+                      text: function () { return __cheerio_text(docId, ids.join(",")); },
+                      html: function () { return ids.length ? __cheerio_inner_html(docId, ids[0]) : ""; },
+                      attr: function (name) { return ids.length ? __cheerio_attr(docId, ids[0], name) : undefined; },
+                      first: function () { return wrap(ids.length ? [ids[0]] : []); },
+                      last: function () { return wrap(ids.length ? [ids[ids.length - 1]] : []); },
+                      eq: function (index) { var i = Number(index); if (i < 0) i = ids.length + i; return wrap(i >= 0 && i < ids.length ? [ids[i]] : []); },
+                      get: function (index) { return index == null ? ids.map(function (id) { return wrap([id]); }) : (ids[index] ? wrap([ids[index]]) : undefined); },
+                      toArray: function () { return ids.map(function (id) { return wrap([id]); }); },
+                      next: function () { return ids.length ? wrap([__cheerio_next(docId, ids[0])].filter(function (id) { return id !== "__NONE__"; })) : wrap([]); },
+                      prev: function () { return ids.length ? wrap([__cheerio_prev(docId, ids[0])].filter(function (id) { return id !== "__NONE__"; })) : wrap([]); }
+                    };
+                    return result;
+                  }
+                  var $ = function (selector, context) {
+                    if (selector && selector._elementIds) return selector;
+                    if (context && context._elementIds) return context.find(selector);
+                    return wrap(JSON.parse(__cheerio_select(docId, String(selector || ""))));
+                  };
+                  $.html = function (element) {
+                    if (element && element._elementIds && element._elementIds.length) return element.html();
+                    return __cheerio_html(docId, "");
+                  };
+                  return $;
+                }
+              };
+              globalThis.cheerio = cheerio;
+              globalThis.require = function (name) {
+                if (name === "cheerio" || name === "cheerio-without-node-native" || name === "react-native-cheerio") return cheerio;
+                throw new Error("Addon module is not available: " + String(name));
+              };
 
               function smflixAbsUrl(path, base) {
                 var value = String(path == null ? "" : path).trim();
