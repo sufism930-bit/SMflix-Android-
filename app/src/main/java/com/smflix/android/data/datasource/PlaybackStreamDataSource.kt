@@ -147,17 +147,12 @@ object PlaybackStreamDataSource {
                         ) {
                             "Provider script URL returned a document instead of JavaScript"
                         }
-                        val providerType = NuvioProviderContract.mediaType(type)
-                        val metadata = JSONObject()
-                            .put("title", film.title)
-                            .put("year", film.year)
-                            .put("type", providerType)
-                            .put("contract", "nuvio")
-                            .put("season", NuvioProviderContract.season(null))
-                            .put("episode", NuvioProviderContract.episode(null))
-                            .put("userConfig", JSONObject())
-                            .put("externalId", nuvioLookupId)
-                            .put("tmdbId", nuvioLookupId)
+                        val metadata = NuvioProviderContract.metadata(
+                            title = film.title,
+                            year = film.year,
+                            smflixType = type,
+                            externalId = nuvioLookupId
+                        )
                         val arguments = JSONArray()
                             .put(nuvioLookupId)
                             .put(type)
