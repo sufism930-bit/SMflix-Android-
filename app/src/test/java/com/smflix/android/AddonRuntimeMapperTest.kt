@@ -20,7 +20,7 @@ class AddonRuntimeMapperTest {
             quality = "1080p",
             type = "HLS",
             headers = mapOf("Referer" to "https://media.example/"),
-            subtitles = listOf(ExtensionEngine.Subtitle("en", "https://media.example/en.vtt", "en", "English"))
+            subtitles = listOf(ExtensionEngine.Subtitle("en", "https://media.example/en.srt?token=signed", "en", "English", "application/x-subrip"))
         )
 
         val contract = AddonRuntimeMappers.run { original.toContract() }
@@ -29,7 +29,7 @@ class AddonRuntimeMapperTest {
         assertEquals("Episode 1", contract.title)
         assertEquals(original.url, contract.url)
         assertEquals(original.headers, contract.headers)
-        assertEquals(AddonSubtitle("en", "https://media.example/en.vtt", "en", "English"), contract.subtitles.single())
+        assertEquals(AddonSubtitle("en", "https://media.example/en.srt?token=signed", "en", "English", "application/x-subrip"), contract.subtitles.single())
         assertEquals(original, AddonRuntimeMappers.run { contract.toExtensionModel() })
     }
 
