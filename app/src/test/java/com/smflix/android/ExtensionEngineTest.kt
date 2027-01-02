@@ -141,6 +141,31 @@ class ExtensionEngineTest {
     }
 
     @Test
+    fun nuvioStyleProviderManifestPreservesFilenameAndMapsProvidersToStreams() {
+        val repository = JSONObject(
+            """{
+                "manifestVersion":1,
+                "name":"Example Provider Repository",
+                "providers":[{
+                    "id":"example-provider",
+                    "name":"Example Provider",
+                    "supportedTypes":["movie","tv"],
+                    "filename":"providers/example-provider.js",
+                    "enabled":true
+                }]
+            }"""
+        )
+        val entries = ExtensionEngine.repositoryEntries(repository)
+        assertEquals(1, entries.length())
+        val entry = entries.getJSONObject(0)
+        assertEquals("providers/example-provider.js", ExtensionEngine.repositoryEntryReference(entry))
+        assertEquals(
+            setOf(ExtensionEngine.Category.STREAMS),
+            ExtensionEngine.repositoryEntryCategories(entry)
+        )
+    }
+
+    @Test
     fun repositoryEntryReferenceSupportsRelativeFilenameFields() {
         val entry = JSONObject(
             """{"id":"provider.example","filename":"providers/example.js","supportedTypes":["movie","tv"]}"""
