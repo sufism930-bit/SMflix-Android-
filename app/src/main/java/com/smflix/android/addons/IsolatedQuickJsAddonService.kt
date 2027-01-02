@@ -754,7 +754,7 @@ class IsolatedQuickJsAddonService : Service() {
     }
 
     companion object {
-        private const val COMMON_JS_BOOTSTRAP = """
+        internal const val COMMON_JS_BOOTSTRAP = """
             (function () {
               if (typeof globalThis.module === "undefined") globalThis.module = { exports: {} };
               if (typeof globalThis.exports === "undefined") globalThis.exports = globalThis.module.exports;
