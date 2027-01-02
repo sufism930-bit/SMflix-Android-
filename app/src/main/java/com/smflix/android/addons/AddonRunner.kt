@@ -41,6 +41,9 @@ class AddonRunner(context: Context) {
         }
         PluginExecutionPolicy.requireExecutionAllowed(pluginEnabled, safeMode)
         PluginExecutionPolicy.requireScriptWithinLimit(script)
+        require(script.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_SCRIPT_BYTES) {
+            "provider.js exceeds the Messenger payload limit"
+        }
         require(method in ALLOWED_METHODS) { "Unsupported addon operation" }
         require(argumentsJson.toByteArray(Charsets.UTF_8).size <= MAX_ARGUMENT_BYTES) {
             "Addon operation arguments are too large"
