@@ -43,7 +43,10 @@ if "public void setExecutionTimeout(long timeoutMs)" not in j:
     j = j.replace(timeout_anchor, timeout_addition, 1)
 
 native_declarations = "  private native byte[] compile(long context, String sourceCode, String fileName);"
-if "setExecutionTimeoutNative" not in j:
+if "private native boolean executePendingJobNative(long context);" not in j:
+    if native_declarations not in j: raise SystemExit("QuickJs.java native declaration anchor not found")
+    j = j.replace(native_declarations, "  private native boolean executePendingJobNative(long context);\n" + native_declarations, 1)
+if "private native void setExecutionTimeoutNative(long context, long timeoutMs);" not in j:
     if native_declarations not in j: raise SystemExit("QuickJs.java native declaration anchor not found")
     j = j.replace(native_declarations, native_declarations + "\n  private native void setExecutionTimeoutNative(long context, long timeoutMs);", 1)
 java.write_text(j)
