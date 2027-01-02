@@ -591,7 +591,19 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
             addons.filter { it.optBoolean("enabled", true) }.map { it.optString("url") },
             safeMode,
         )
-        engineProviders = snapshot.providers
+        val savedProviderChoices = runCatching {
+            JSONObject(prefs.getString("smflix_provider_enabled", "{}"))
+        }.getOrDefault(JSONObject())
+        snapshot.providers.forEach { provider ->
+            val sourceEnabled = addons.any { addon ->
+                addon.optBoolean("enabled", true) &&
+                    (addon.optString("url") == provider.url || addon.optString("url") == provider.repositoryUrl)
+            }
+            if (sourceEnabled && savedProviderChoices.has(provider.id)) {
+                ExtensionEngine.setProviderEnabled(provider.id, savedProviderChoices.optBoolean(provider.id, provider.enabled))
+            }
+        }
+        engineProviders = ExtensionEngine.state().providers
         repositories = snapshot.repositories
     }
     Column(Modifier.fillMaxSize()) {
@@ -679,6 +691,11 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                         }
                         Switch(provider.enabled, onCheckedChange = { enabled ->
                             ExtensionEngine.setProviderEnabled(provider.id, enabled)
+                            val savedChoices = runCatching {
+                                JSONObject(prefs.getString("smflix_provider_enabled", "{}"))
+                            }.getOrDefault(JSONObject())
+                            savedChoices.put(provider.id, enabled)
+                            prefs.edit().putString("smflix_provider_enabled", savedChoices.toString()).apply()
                             engineProviders = ExtensionEngine.state().providers
                         })
                     }
