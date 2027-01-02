@@ -200,7 +200,7 @@ class AddonRunner(context: Context) {
         if (messenger == null) return
         val response = result.getOrNull()
         val body = response?.body.orEmpty()
-        val chunks = body.chunked(AddonRunnerIpc.HTTP_IPC_CHUNK_CHARS).ifEmpty { listOf("") }
+        val chunks = chunkUtf16Safe(body).ifEmpty { listOf("") }
         chunks.forEachIndexed { index, chunk ->
             val message = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
                 data = Bundle().apply {
@@ -221,6 +221,21 @@ class AddonRunner(context: Context) {
                 return
             }
         }
+    }
+
+    private fun chunkUtf16Safe(value: String): List<String> {
+        if (value.isEmpty()) return emptyList()
+        val chunks = mutableListOf<String>()
+        var start = 0
+        while (start < value.length) {
+            var end = minOf(start + AddonRunnerIpc.HTTP_IPC_CHUNK_CHARS, value.length)
+            if (end < value.length && end > start &&
+                value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()
+            ) end--
+            chunks += value.substring(start, end)
+            start = end
+        }
+        return chunks
     }
 
     private data class BrokerResponse(val statusCode: Int, val body: String, val headersJson: String)
