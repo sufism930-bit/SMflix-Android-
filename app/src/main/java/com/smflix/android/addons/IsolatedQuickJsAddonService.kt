@@ -693,6 +693,16 @@ class IsolatedQuickJsAddonService : Service() {
             (function () {
               if (typeof globalThis.module === "undefined") globalThis.module = { exports: {} };
               if (typeof globalThis.exports === "undefined") globalThis.exports = globalThis.module.exports;
+              if (typeof globalThis.global === "undefined") globalThis.global = globalThis;
+              if (typeof globalThis.window === "undefined") globalThis.window = globalThis;
+              if (typeof globalThis.self === "undefined") globalThis.self = globalThis;
+              if (typeof globalThis.console === "undefined") {
+                var __smflixConsole = function () {};
+                globalThis.console = {
+                  log: __smflixConsole, info: __smflixConsole, warn: __smflixConsole,
+                  error: __smflixConsole, debug: __smflixConsole
+                };
+              }
 
               // Nuvio-compatible URL primitives backed by java.net.URI in the host.
               if (typeof globalThis.URLSearchParams === "undefined") {
@@ -824,6 +834,13 @@ class IsolatedQuickJsAddonService : Service() {
                     signal.dispatchEvent({ type: "abort" });
                   }, delay);
                   return signal;
+                };
+                globalThis.AbortController = function () { this.signal = new AbortSignal(); };
+                AbortController.prototype.abort = function (reason) {
+                  if (this.signal.aborted) return;
+                  this.signal.aborted = true;
+                  this.signal.reason = reason || new Error("The operation was aborted");
+                  this.signal.dispatchEvent({ type: "abort" });
                 };
               }
 
