@@ -6,6 +6,9 @@ import com.smflix.android.ExtensionEngine
 import com.smflix.android.ExtensionRestRuntime
 import com.smflix.android.UniversalProviderEngine
 import com.smflix.android.core.network.HttpJsonClient
+import com.smflix.android.core.network.RemoteHttpPolicy
+import com.smflix.android.addons.AddonRunner
+import com.smflix.android.addons.AddonRunnerIpc
 import com.smflix.android.core.storage.ApiCredentialVault
 import com.smflix.android.data.addons.AddonRuntimeMappers
 import com.smflix.android.data.addons.AddonRuntimeMappers.toExtensionModel
@@ -85,6 +88,59 @@ object PlaybackStreamDataSource {
                 .forEach { provider ->
                     runCatching { ExtensionEngine.streams(provider.id, type, lookupId) }
                         .getOrDefault(emptyList()).forEach { candidates += it }
+                }
+
+            // Execute only JS providers the user explicitly enabled; Safe Mode exits above.
+            ExtensionEngine.state().providers
+                .filter {
+                    it.enabled && it.format == ExtensionEngine.Format.JS_QUARANTINED &&
+                        ExtensionEngine.Category.STREAMS in it.categories
+                }
+                .sortedBy { it.priority }
+                .forEach { provider ->
+                    runCatching {
+                        val scriptResponse = RemoteHttpPolicy.getText(
+                            provider.url,
+                            RemoteHttpPolicy.RequestOptions(
+                                connectTimeoutMs = 5_000,
+                                readTimeoutMs = 8_000,
+                                maxBytes = AddonRunnerIpc.MAX_SCRIPT_BYTES,
+                                maxRedirects = 3,
+                                headers = mapOf("Accept" to "application/javascript, text/javascript, */*"),
+                                responseTooLargeMessage = "Provider script exceeds the 512 KiB execution limit"
+                            )
+                        )
+                        require(scriptResponse.statusCode in 200..299) {
+                            "Provider script request returned HTTP ${scriptResponse.statusCode}"
+                        }
+                        val contentType = scriptResponse.responseHeaders.entries
+                            .firstOrNull { it.key.equals("content-type", true) }
+                            ?.value?.firstOrNull().orEmpty().substringBefore(';').trim().lowercase()
+                        require(contentType !in setOf("text/html", "application/xhtml+xml", "application/json")) {
+                            "Provider script URL returned a document instead of JavaScript"
+                        }
+                        val metadata = JSONObject()
+                            .put("title", film.title)
+                            .put("year", film.year)
+                            .put("type", type)
+                            .put("externalId", lookupId)
+                        val arguments = JSONArray()
+                            .put(lookupId)
+                            .put(type)
+                            .put(metadata)
+                        val execution = AddonRunner(context).execute(
+                            script = scriptResponse.body,
+                            method = "getStreams",
+                            argumentsJson = arguments.toString(),
+                            pluginEnabled = provider.enabled,
+                            safeMode = safeMode
+                        )
+                        require(execution.ok) { execution.error ?: "Provider execution failed" }
+                        ExtensionEngine.externalStreams(provider.id, execution.json.orEmpty())
+                    }.onFailure {
+                        // Keep the provider installed and enabled; report failure only for this lookup.
+                        ExtensionEngine.recordExternalProviderFailure(provider.id, it.message ?: "Provider execution failed")
+                    }.getOrDefault(emptyList()).forEach { candidates += it }
                 }
             ExtensionRestRuntime.configs(context, activeProfile).filter { it.enabled }.forEach { config ->
                 runCatching { ExtensionRestRuntime.getStreams(context, config, lookupId, activeProfile) }
