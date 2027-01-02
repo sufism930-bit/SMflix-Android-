@@ -306,13 +306,8 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
                 }
                 val externalSubtitles = selected.subtitles.mapNotNull { subtitle ->
                     val uri = runCatching { Uri.parse(subtitle.url) }.getOrNull() ?: return@mapNotNull null
-                    if (uri.scheme !in listOf("http", "https")) return@mapNotNull null
-                    val path = uri.path.orEmpty().lowercase()
-                    val mime = when {
-                        path.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
-                        path.endsWith(".ttml") || path.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
-                        else -> MimeTypes.TEXT_VTT
-                    }
+                    if (!ExternalSubtitlePolicy.isSupportedRemoteUrl(subtitle.url)) return@mapNotNull null
+                    val mime = ExternalSubtitlePolicy.mimeTypeFor(subtitle.url, subtitle.mimeType)
                     MediaItem.SubtitleConfiguration.Builder(uri)
                         .setMimeType(mime)
                         .setLanguage(subtitle.lang ?: "und")
