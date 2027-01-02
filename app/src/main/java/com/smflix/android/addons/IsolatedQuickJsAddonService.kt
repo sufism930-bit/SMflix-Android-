@@ -119,6 +119,7 @@ class IsolatedQuickJsAddonService : Service() {
 
             val startedAt = SystemClock.elapsedRealtime()
             val engine = QuickJs.create()
+            engine.setExecutionTimeout(AddonRunnerIpc.EXECUTION_TIMEOUT_MS)
             try {
                 engine.set("httpGet", QuickJsHttpBridge::class.java, object : QuickJsHttpBridge {
                     override fun httpGet(url: String, headersJson: String): String {
