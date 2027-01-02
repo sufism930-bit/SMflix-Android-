@@ -194,6 +194,7 @@ class IsolatedQuickJsAddonService : Service() {
                 })
                 engine.set("__cheerio", QuickJsCheerioBridge::class.java, AddonCheerioBridge())
                 engine.evaluate(COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap.js")
+                engine.evaluate(buildProviderContext(argumentsJson), "smflix-provider-context.js")
                 engine.evaluate(script, "provider.js")
                 val initialOutput = engine.evaluate(buildInvocation(method, argumentsJson), "smflix-addon-call.js") as? String
                     ?: throw IllegalStateException("Addon operation did not return JSON text")
@@ -314,6 +315,29 @@ class IsolatedQuickJsAddonService : Service() {
             jobs++
             if (jobs >= MAX_PENDING_JOBS) throw IllegalStateException("Addon Promise exceeded the pending-job limit")
         }
+    }
+
+    private fun buildProviderContext(argumentsJson: String): String {
+        val argumentsLiteral = JSONObject.quote(argumentsJson)
+        return """
+            (function () {
+              var args = JSON.parse($argumentsLiteral);
+              var metadata = args[2] && typeof args[2] === "object" ? args[2] : {};
+              var mediaType = String(metadata.type || args[1] || "movie").toLowerCase();
+              if (mediaType === "series" || mediaType === "show") mediaType = "tv";
+              globalThis.NIAKVIO_PROVIDER_MODEL = globalThis.NIAKVIO_PROVIDER_MODEL || {};
+              globalThis.__nuvioMediaContext = {
+                tmdbNamespace: mediaType === "movie" ? "movie" : "tv",
+                mediaType: mediaType,
+                tmdbId: String(args[0] || ""),
+                season: metadata.season == null ? 1 : Number(metadata.season),
+                episode: metadata.episode == null ? 1 : Number(metadata.episode)
+              };
+              globalThis.__nuvioProviderDeadlineMs = Date.now() + ${AddonRunnerIpc.EXECUTION_TIMEOUT_MS};
+              globalThis.SCRAPER_ID = String(metadata.providerId || "smflix-provider");
+              globalThis.SCRAPER_SETTINGS = metadata.userConfig && typeof metadata.userConfig === "object" ? metadata.userConfig : {};
+            })();
+        """.trimIndent()
     }
 
     private fun buildInvocation(method: String, argumentsJson: String): String {
