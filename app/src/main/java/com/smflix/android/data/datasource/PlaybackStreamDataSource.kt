@@ -78,6 +78,22 @@ object PlaybackStreamDataSource {
                 if (url.isBlank()) continue
                 runCatching { ExtensionEngine.install(url); ExtensionEngine.setProvidersEnabledByUrl(url, true) }
             }
+            val savedProviderChoices = runCatching {
+                JSONObject(sourcePrefs.getString("smflix_provider_enabled", "{}"))
+            }.getOrDefault(JSONObject())
+            ExtensionEngine.state().providers.forEach { provider ->
+                val sourceEnabled = (0 until savedSources.length()).any { index ->
+                    val source = savedSources.optJSONObject(index) ?: return@any false
+                    source.optBoolean("enabled", true) &&
+                        (source.optString("url") == provider.url || source.optString("url") == provider.repositoryUrl)
+                }
+                if (sourceEnabled && savedProviderChoices.has(provider.id)) {
+                    ExtensionEngine.setProviderEnabled(
+                        provider.id,
+                        savedProviderChoices.optBoolean(provider.id, provider.enabled)
+                    )
+                }
+            }
             if (safeMode) return@withContext emptyList()
             val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
             val lookupId = resolveExternalStreamLookupId(context, film)
