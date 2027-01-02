@@ -660,6 +660,29 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                         }
                     }
                 }
+                item { SettingsGroup("Individual providers (${engineProviders.size})") }
+                items(engineProviders, key = { it.id }) { provider ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                            .background(Panel, RoundedCornerShape(12.dp)).padding(11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(provider.name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${provider.format.name} • ${provider.categories.joinToString { it.name }} • ${provider.health.name}",
+                                color = Muted, fontSize = 9.sp
+                            )
+                            if (provider.format == ExtensionEngine.Format.JS_QUARANTINED) {
+                                Text("Isolated JavaScript • manual enable required", color = Muted, fontSize = 9.sp)
+                            }
+                        }
+                        Switch(provider.enabled, onCheckedChange = { enabled ->
+                            ExtensionEngine.setProviderEnabled(provider.id, enabled)
+                            engineProviders = ExtensionEngine.state().providers
+                        })
+                    }
+                }
                 item {
                     SettingsGroup("Provider engine")
                     Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(13.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -680,7 +703,7 @@ private fun ExtensionsAndApisScreen(fg: androidx.compose.ui.graphics.Color, pref
                         clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("SMflix add-on backup", json))
                         Toast.makeText(context, if (clipboard != null) "Add-on backup copied. API credentials are not included." else "Clipboard unavailable.", Toast.LENGTH_SHORT).show()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Copy add-on backup JSON") }
-                    InfoPanel("Provider health and request logs are local diagnostics. JS / ZIP / CS3 execution is intentionally disabled for safety.")
+                    InfoPanel("JavaScript providers run only after you enable each provider here, with Safe Mode OFF. They execute in an isolated process through the bounded network broker. ZIP / CS3 packages remain quarantined.")
                 }
             }
         }
