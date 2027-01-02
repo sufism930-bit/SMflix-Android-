@@ -229,22 +229,45 @@ fun SMflixPlaybackScreen(film: Film, onClose: () -> Unit) {
         player.stop()
         player.clearMediaItems()
         var resolutionFailure: String? = null
-        val resolved = try {
-            PlaybackStreamDataSource.resolve(context, film)
+        val candidates = try {
+            PlaybackStreamDataSource.resolveCandidates(context, film)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             resolutionFailure = failure.message?.takeIf { it.isNotBlank() }
                 ?: "Stream lookup failed. Check the provider and try again."
-            null
+            emptyList()
         }
-        stream = resolved
-        val selected = resolved
+        var selected: ExtensionEngine.StreamSource? = null
+        val rejectedCandidates = mutableListOf<String>()
+        for (candidate in candidates) {
+            try {
+                val candidateUrl = validatePlayableStreamUrl(candidate.url,
+                    "provider='${candidate.name}', title='${candidate.title}', film='${film.title}'")
+                val candidateInspection = withContext(Dispatchers.IO) {
+                    StreamInspector.inspect(candidateUrl, candidate.headers, "${candidate.type} $candidateUrl")
+                }
+                val htmlResponse = candidateInspection.contentType.equals("text/html", true) ||
+                    candidateInspection.contentType.equals("application/xhtml+xml", true)
+                if (candidateInspection.httpStatus !in 200..299 || htmlResponse) {
+                    rejectedCandidates += "${candidate.name}: HTTP ${candidateInspection.httpStatus}, ${candidateInspection.contentType}"
+                    continue
+                }
+                selected = candidate
+                break
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                rejectedCandidates += "${candidate.name}: ${failure.message ?: "stream validation failed"}"
+            }
+        }
+        stream = selected
         if (selected == null) {
             loading = false
             error = resolutionFailure
                 ?: if (ExtensionEngine.state().safeMode) "Safe Mode is enabled. External streams are paused."
-                else "No playable stream was returned by an enabled provider for this title."
+                else if (candidates.isEmpty()) "No stream candidates were returned by enabled providers."
+                else "All ${candidates.size} stream candidate(s) were rejected. First failure: ${rejectedCandidates.firstOrNull() ?: "unknown stream response"}"
         } else {
             try {
                 player.stop()
