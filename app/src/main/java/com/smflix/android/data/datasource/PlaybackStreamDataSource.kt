@@ -141,10 +141,14 @@ object PlaybackStreamDataSource {
                         ) {
                             "Provider script URL returned a document instead of JavaScript"
                         }
+                        val providerType = if (type == "series") "tv" else "movie"
                         val metadata = JSONObject()
                             .put("title", film.title)
                             .put("year", film.year)
-                            .put("type", type)
+                            .put("type", providerType)
+                            .put("season", 1)
+                            .put("episode", 1)
+                            .put("userConfig", JSONObject())
                             .put("externalId", lookupId)
                         val arguments = JSONArray()
                             .put(lookupId)
