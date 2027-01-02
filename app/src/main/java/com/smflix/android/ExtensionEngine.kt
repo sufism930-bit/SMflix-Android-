@@ -32,7 +32,7 @@ object ExtensionEngine {
 
     data class CatalogItem(val id:String, val title:String, val poster:String?=null, val type:String?=null,
         val year:Int?=null, val rating:Double?=null, val genre:List<String> = emptyList())
-    data class Subtitle(val id:String?=null, val url:String, val lang:String?=null, val label:String?=null)
+    data class Subtitle(val id:String?=null, val url:String, val lang:String?=null, val label:String?=null, val mimeType:String?=null)
     data class StreamSource(val name:String, val title:String, val url:String, val quality:String?=null,
         val type:String, val headers:Map<String,String> = emptyMap(), val subtitles:List<Subtitle> = emptyList())
     data class Provider(val id:String, val name:String, val version:String, val url:String, val format:Format,
