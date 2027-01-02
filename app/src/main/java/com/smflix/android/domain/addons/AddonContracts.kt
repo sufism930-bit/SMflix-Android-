@@ -18,7 +18,8 @@ data class AddonSubtitle(
     val url: String,
     val language: String? = null,
     val label: String? = null,
-    val mimeType: String? = null
+    val mimeType: String? = null,
+    val headers: Map<String, String> = emptyMap()
 )
 
 /** Normalized stream descriptor; headers and subtitle metadata remain data, never executable code. */
