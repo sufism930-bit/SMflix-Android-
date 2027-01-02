@@ -122,6 +122,39 @@ class ExtensionEngineTest {
     }
 
     @Test
+    fun repositoryEntriesIncludesProvidersAndScrapersWithoutDroppingEitherSection() {
+        val repository = JSONObject(
+            """{
+                "providers":[{"id":"provider.one","url":"https://cdn.example.org/provider.js"}],
+                "scrapers":[{"id":"scraper.one","file":"https://cdn.example.org/scraper.js"}],
+                "data":{"scrapers":[{"id":"scraper.two","script":"https://cdn.example.org/two.js"}]}
+            }"""
+        )
+
+        val entries = ExtensionEngine.repositoryEntries(repository)
+        val ids = (0 until entries.length()).map { entries.getJSONObject(it).getString("id") }
+
+        assertEquals(listOf("provider.one", "scraper.one", "scraper.two"), ids)
+        assertEquals("providers", entries.getJSONObject(0).getString("_smflixRepositorySection"))
+        assertEquals("scrapers", entries.getJSONObject(1).getString("_smflixRepositorySection"))
+        assertEquals("scrapers", entries.getJSONObject(2).getString("_smflixRepositorySection"))
+    }
+
+    @Test
+    fun repositoryEntriesAcceptsTopLevelStringEntries() {
+        val entries = ExtensionEngine.repositoryEntries(
+            JSONObject("""{"scrapers":["https://cdn.example.org/scraper.js"]}""")
+        )
+
+        assertEquals(1, entries.length())
+        assertEquals(
+            "https://cdn.example.org/scraper.js",
+            entries.getJSONObject(0).getString("url")
+        )
+        assertEquals("scrapers", entries.getJSONObject(0).getString("_smflixRepositorySection"))
+    }
+
+    @Test
     fun apertureAdapterRejectsNonApertureMetadata() {
         val entry = JSONObject("""{"id":"other","type":"stremio","providerUrl":"https://example.org/provider.js"}""")
         val manifest = JSONObject("""{"id":"other","resources":["catalog"]}""")
