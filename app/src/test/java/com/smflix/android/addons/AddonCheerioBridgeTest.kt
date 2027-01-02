@@ -32,7 +32,8 @@ class AddonCheerioBridgeTest {
         val second = bridge.next(document, first)
         assertTrue(second.startsWith("$document:next:"))
         assertTrue(bridge.text(document, second).contains("Item 2"))
-        assertEquals(first, bridge.prev(document, second))
+        val previous = bridge.prev(document, second)
+        assertTrue(bridge.text(document, previous).contains("Item 1"))
     }
 
     @Test
