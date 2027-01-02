@@ -66,6 +66,14 @@ jobs:
         run: gradle :app:testDebugUnitTest
       - name: Build debug APK (validation only)
         run: gradle :app:assembleDebug
+      - name: Run QuickJS fetch instrumentation on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: gradle :app:connectedDebugAndroidTest
 
   release-gate:
     runs-on: ubuntu-latest
