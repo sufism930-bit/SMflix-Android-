@@ -94,11 +94,8 @@ class IsolatedQuickJsAddonService : Service() {
                             pending.statusCode = data.getInt(AddonRunnerIpc.KEY_STATUS_CODE, 200)
                             pending.headersJson = data.getString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON) ?: "{}"
                             data.getByteArray(AddonRunnerIpc.KEY_BODY_BYTES)?.let { chunk ->
-                                if (pending.bodyBuilder.size().toLong() + chunk.size <= AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
-                                    pending.bodyBuilder.write(chunk)
-                                } else {
-                                    pending.error = "Addon HTTP response exceeds the 2 MiB limit"
-                                }
+                                runCatching { AddonHttpByteChunks.append(pending.bodyBuilder, chunk) }
+                                    .onFailure { pending.error = it.message ?: "Addon HTTP response exceeds the 2 MiB limit" }
                             }
                             if (data.getBoolean(AddonRunnerIpc.KEY_FINAL, true)) {
                                 pending.body = pending.bodyBuilder.toByteArray().takeIf { pending.error == null }
