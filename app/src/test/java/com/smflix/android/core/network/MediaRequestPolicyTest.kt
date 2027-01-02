@@ -29,4 +29,14 @@ class MediaRequestPolicyTest {
             MediaRequestPolicy.headersForRequest(defaults, null, mapOf("Range" to "bytes=0-99"))
         )
     }
+
+    @Test
+    fun explicitlyConfiguredButRejectedSubtitleHeadersDoNotFallBackToStreamCredentials() {
+        val result = MediaRequestPolicy.headersForRequest(
+            defaultHeaders = mapOf("Authorization" to "Bearer stream-token"),
+            resourceHeaders = emptyMap(),
+            dataSpecHeaders = emptyMap()
+        )
+        assertEquals(emptyMap<String,String>(), result)
+    }
 }
