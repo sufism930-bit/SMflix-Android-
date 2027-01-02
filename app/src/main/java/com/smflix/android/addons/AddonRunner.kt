@@ -170,14 +170,14 @@ class AddonRunner(context: Context) {
                 BrokerResponse(binary.statusCode, binary.body, AddonHttpHeaders.encode(binary.responseHeaders))
             }
             else -> {
-                val text = RemoteHttpPolicy.postText(
+                val binary = RemoteHttpPolicy.postBytes(
                     url,
-                    body,
+                    body.toByteArray(Charsets.UTF_8),
                     options,
                     contentType = headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
                         ?: "application/json"
                 )
-                BrokerResponse(text.statusCode, text.body.toByteArray(Charsets.UTF_8), AddonHttpHeaders.encode(text.responseHeaders))
+                BrokerResponse(binary.statusCode, binary.body, AddonHttpHeaders.encode(binary.responseHeaders))
             }
         }
         return response

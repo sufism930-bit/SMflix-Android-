@@ -347,16 +347,16 @@ object RemoteHttpPolicy {
         throw IllegalStateException(options.redirectLimitMessage)
     }
 
-    /** Bounded JSON POST; only 307/308 redirects preserve and replay its method/body. */
-    fun postText(
+    /** Bounded POST returning exact response bytes; only 307/308 preserve method/body. */
+    fun postBytes(
         address: String,
-        body: String,
+        body: ByteArray,
         options: RequestOptions,
         contentType: String = "application/json",
         validationMessages: ValidationMessages = ValidationMessages()
-    ): TextResponse {
+    ): ByteResponse {
         var current = address
-        val payload = encodePostBody(body)
+        val payload = body.copyOf()
         val client = newClient(options)
         for (hop in 0..options.maxRedirects) {
             validatePublicHttpUrl(current, validationMessages)
@@ -383,22 +383,40 @@ object RemoteHttpPolicy {
             }
             try {
                 val responseBody = response.body
-                val responseText = if (responseBody != null && (status in 200..299 || options.readErrorBody)) {
+                val responseBytes = if (responseBody != null && (status in 200..299 || options.readErrorBody)) {
                     responseBody.byteStream().use {
-                        readLimited(it, options.maxBytes, options.responseTooLargeMessage)
+                        readLimitedBytes(it, options.maxBytes, options.responseTooLargeMessage)
                     }
                 } else {
-                    ""
+                    byteArrayOf()
                 }
                 if (status in 200..299 && responseBody == null) {
                     throw IllegalStateException(options.emptyBodyMessage)
                 }
-                return TextResponse(status, responseText, response.headers.toMultimap())
+                return ByteResponse(status, responseBytes, response.headers.toMultimap())
             } finally {
                 response.close()
             }
         }
         throw IllegalStateException(options.redirectLimitMessage)
+    }
+
+    /** UTF-8 text convenience wrapper over the byte-preserving POST implementation. */
+    fun postText(
+        address: String,
+        body: String,
+        options: RequestOptions,
+        contentType: String = "application/json",
+        validationMessages: ValidationMessages = ValidationMessages()
+    ): TextResponse {
+        val response = postBytes(
+            address, encodePostBody(body), options, contentType, validationMessages
+        )
+        return TextResponse(
+            response.statusCode,
+            response.body.toString(Charsets.UTF_8),
+            response.responseHeaders
+        )
     }
 
     internal fun sameOriginRedirectAllowed(current: URL, redirect: URL): Boolean =

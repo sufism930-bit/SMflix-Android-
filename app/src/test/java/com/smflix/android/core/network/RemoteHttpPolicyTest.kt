@@ -140,6 +140,12 @@ class RemoteHttpPolicyTest {
         assertEquals(body, RemoteHttpPolicy.encodePostBody(body).toString(Charsets.UTF_8))
     }
 
+    @Test fun binaryPostResponseCanPreserveArbitraryBytes() {
+        val payload = byteArrayOf(0, 0xff.toByte(), 0xc3.toByte(), 0x28, 0x80.toByte(), 0x7f)
+        val response = RemoteHttpPolicy.ByteResponse(200, payload)
+        assertEquals(payload.toList(), response.body.toList())
+    }
+
     @Test fun getFollowsOnlyStandardRedirectStatusesAndNotNotModified() {
         listOf(301, 302, 303, 307, 308).forEach { status ->
             assertEquals("HTTP $status should redirect", true,
