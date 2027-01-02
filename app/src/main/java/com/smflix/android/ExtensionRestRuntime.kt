@@ -170,7 +170,8 @@ object ExtensionRestRuntime {
                 val subUrl=sub.optString("url")
                 if(subUrl.isBlank()||runCatching{UniversalProviderEngine.validateRemoteUrl(subUrl)}.isFailure) null
                 else com.smflix.android.domain.addons.AddonSubtitle(sub.optString("id").ifBlank{null},subUrl,
-                    sub.optString("lang").ifBlank{null},sub.optString("label").ifBlank{null})
+                    sub.optString("lang").ifBlank{null},sub.optString("label").ifBlank{null},
+                    sub.optString("mimeType").ifBlank{sub.optString("mime_type")}.ifBlank{null})
             }
             UniversalProviderEngine.NormalizedStream(
                 textAt(obj, config.streamNameField).ifBlank { config.name },
