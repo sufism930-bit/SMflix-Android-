@@ -27,6 +27,19 @@ internal object MediaRequestPolicy {
         return "bytes=$position-$end"
     }
 
+    /**
+     * Resource-specific credentials replace stream credentials for that exact external resource.
+     * Media3's request headers are applied last, matching normal per-request override semantics.
+     */
+    fun headersForRequest(
+        defaultHeaders: Map<String,String>,
+        resourceHeaders: Map<String,String>?,
+        dataSpecHeaders: Map<String,String>
+    ): Map<String,String> = LinkedHashMap<String,String>().apply {
+        putAll(resourceHeaders ?: defaultHeaders)
+        putAll(dataSpecHeaders)
+    }
+
     fun remainingBytes(
         responseContentLength: Long,
         requestedLength: Long,
