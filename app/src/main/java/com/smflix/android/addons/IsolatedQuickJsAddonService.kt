@@ -54,7 +54,7 @@ internal interface QuickJsCheerioBridge {
     fun next(documentId: String, elementId: String): String
     fun prev(documentId: String, elementId: String): String
 }
-private data class QuickJsHttpResponse(val statusCode: Int, val headersJson: String, val body: String)
+private data class QuickJsHttpResponse(val statusCode: Int, val headersJson: String, val body: ByteArray)
 
 /**
  * Runs QuickJS in a dedicated Android isolated process. No Android Context, file path,
@@ -93,11 +93,15 @@ class IsolatedQuickJsAddonService : Service() {
                             if (error != null) pending.error = error
                             pending.statusCode = data.getInt(AddonRunnerIpc.KEY_STATUS_CODE, 200)
                             pending.headersJson = data.getString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON) ?: "{}"
-                            data.getString(AddonRunnerIpc.KEY_BODY)?.let { chunk ->
-                                pending.bodyBuilder.append(chunk)
+                            data.getByteArray(AddonRunnerIpc.KEY_BODY_BYTES)?.let { chunk ->
+                                if (pending.bodyBuilder.size().toLong() + chunk.size <= AddonRunnerIpc.MAX_HTTP_BODY_BYTES) {
+                                    pending.bodyBuilder.write(chunk)
+                                } else {
+                                    pending.error = "Addon HTTP response exceeds the 2 MiB limit"
+                                }
                             }
                             if (data.getBoolean(AddonRunnerIpc.KEY_FINAL, true)) {
-                                pending.body = pending.bodyBuilder.toString().takeIf { pending.error == null }
+                                pending.body = pending.bodyBuilder.toByteArray().takeIf { pending.error == null }
                                 pendingHttp.remove(id)
                                 pending.latch.countDown()
                             }
@@ -154,14 +158,14 @@ class IsolatedQuickJsAddonService : Service() {
                     override fun httpGet(url: String, headersJson: String): String {
                         val response = requestHttpFromHost(client, url, "GET", null, headersJson, method)
                         if (response.statusCode !in 200..299) throw IllegalStateException("Addon HTTP request failed with status " + response.statusCode)
-                        return response.body
+                        return String(response.body, Charsets.UTF_8)
                     }
                 })
                 engine.set("httpPost", QuickJsHttpPostBridge::class.java, object : QuickJsHttpPostBridge {
                     override fun httpPost(url: String, body: String, headersJson: String): String {
                         val response = requestHttpFromHost(client, url, "POST", body, headersJson, method)
                         if (response.statusCode !in 200..299) throw IllegalStateException("Addon HTTP request failed with status " + response.statusCode)
-                        return response.body
+                        return String(response.body, Charsets.UTF_8)
                     }
                 })
                 engine.set("httpRequest", QuickJsHttpRequestBridge::class.java, object : QuickJsHttpRequestBridge {
@@ -169,7 +173,7 @@ class IsolatedQuickJsAddonService : Service() {
                         val response = requestHttpFromHost(client, url, requestMethod, body, headersJson, method)
                         return JSONObject().put("status", response.statusCode)
                             .put("headers", org.json.JSONTokener(response.headersJson).nextValue())
-                            .put("body", response.body).toString()
+                            .put("bodyBase64", android.util.Base64.encodeToString(response.body, android.util.Base64.NO_WRAP)).toString()
                     }
                 })
                 engine.set("__parse_url", QuickJsUrlBridge::class.java, object : QuickJsUrlBridge {
@@ -268,7 +272,7 @@ class IsolatedQuickJsAddonService : Service() {
                 throw IllegalStateException("Host HTTP broker timed out")
             }
             pending.error?.let { throw IllegalStateException(it) }
-            val responseBody = pending.body ?: ""
+            val responseBody = pending.body ?: byteArrayOf()
             val contentType = runCatching {
                 val headers = JSONObject(pending.headersJson)
                 val keys = headers.keys()
@@ -287,7 +291,7 @@ class IsolatedQuickJsAddonService : Service() {
                 "operation=" + addonOperation + " method=" + method +
                     " status=" + pending.statusCode + " contentType=" +
                     (contentType.ifBlank { "unknown" }) + " bodyBytes=" +
-                    responseBody.toByteArray(Charsets.UTF_8).size
+                    responseBody.size
             )
             return QuickJsHttpResponse(pending.statusCode, pending.headersJson, responseBody)
         } finally {
@@ -743,8 +747,8 @@ class IsolatedQuickJsAddonService : Service() {
 
     private class PendingHttp {
         val latch = CountDownLatch(1)
-        val bodyBuilder = StringBuilder()
-        @Volatile var body: String? = null
+        val bodyBuilder = java.io.ByteArrayOutputStream()
+        @Volatile var body: ByteArray? = null
         @Volatile var error: String? = null
         @Volatile var statusCode: Int = 200
         @Volatile var headersJson: String = "{}"
