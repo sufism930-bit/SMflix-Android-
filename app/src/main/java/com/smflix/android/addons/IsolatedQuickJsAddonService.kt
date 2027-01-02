@@ -359,7 +359,7 @@ class IsolatedQuickJsAddonService : Service() {
                 var videoFn = found;
                 var loadFn = findFunction(["load"]);
                 var hasPlaybackIdentity = typeof metadata.title === "string" && metadata.title.trim().length > 0;
-                if (searchFn && videoFn && hasPlaybackIdentity && (detailFn || episodesFn)) {
+                if (metadata.contract !== "nuvio" && searchFn && videoFn && hasPlaybackIdentity && (detailFn || episodesFn)) {
                   value = (async function () {
                     var wrapperKeys = ["results", "items", "data", "list", "movies", "shows", "entries", "content"];
                     function asList(result, depth) {
