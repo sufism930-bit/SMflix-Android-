@@ -523,7 +523,7 @@ class IsolatedQuickJsAddonService : Service() {
                       if (detail == null) detail = selected;
                     }
                     var resolved = detail;
-                    var isSeries = String(metadata.type || args[1] || "").toLowerCase() === "series";
+                    var isSeries = ["series", "tv", "show"].indexOf(String(metadata.type || args[1] || "").toLowerCase()) >= 0;
                     if (isSeries && episodesFn) {
                       var episodeResult;
                       var episodes = [];
