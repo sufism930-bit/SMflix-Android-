@@ -165,7 +165,7 @@ class AddonRunner(context: Context) {
             "GET" -> RemoteHttpPolicy.getText(url, options)
             else -> RemoteHttpPolicy.postText(url, body, options)
         }
-        return BrokerResponse(response.statusCode, response.body)
+        return BrokerResponse(response.statusCode, response.body, AddonHttpHeaders.encode(response.responseHeaders))
     }
 
     private fun parseHeaders(source: String): Map<String, String> {
@@ -197,7 +197,7 @@ class AddonRunner(context: Context) {
                 data = Bundle().apply {
                     putLong(AddonRunnerIpc.KEY_REQUEST_ID, requestId)
                     putInt(AddonRunnerIpc.KEY_STATUS_CODE, response?.statusCode ?: 502)
-                    putString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON, "{}")
+                    putString(AddonRunnerIpc.KEY_RESPONSE_HEADERS_JSON, response?.headersJson ?: "{}")
                     if (result.isFailure) {
                         putString(AddonRunnerIpc.KEY_ERROR, result.exceptionOrNull()?.message ?: "Host HTTP request failed")
                     } else {
@@ -214,7 +214,7 @@ class AddonRunner(context: Context) {
         }
     }
 
-    private data class BrokerResponse(val statusCode: Int, val body: String)
+    private data class BrokerResponse(val statusCode: Int, val body: String, val headersJson: String)
 
     companion object {
         private val REQUEST_IDS = java.util.concurrent.atomic.AtomicLong(1L)
