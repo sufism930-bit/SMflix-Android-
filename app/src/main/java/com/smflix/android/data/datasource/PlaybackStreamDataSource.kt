@@ -152,6 +152,7 @@ object PlaybackStreamDataSource {
                             .put("title", film.title)
                             .put("year", film.year)
                             .put("type", providerType)
+                            .put("contract", "nuvio")
                             .put("season", NuvioProviderContract.season(null))
                             .put("episode", NuvioProviderContract.episode(null))
                             .put("userConfig", JSONObject())
