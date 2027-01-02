@@ -59,8 +59,8 @@ class ExternalSubtitlePolicyTest {
                 "Referer" to "https://subtitle.example/",
                 "Host" to "attacker.example",
                 "Content-Length" to "100",
-                "Bad\\nHeader" to "value",
-                "X-Injected" to "value\\r\\nAuthorization: Bearer stolen"
+                "Bad\nHeader" to "value",
+                "X-Injected" to "value\r\nAuthorization: Bearer stolen"
             )
         )
         assertEquals(
