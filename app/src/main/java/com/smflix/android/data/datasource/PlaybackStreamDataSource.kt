@@ -153,6 +153,8 @@ object PlaybackStreamDataSource {
                             smflixType = type,
                             externalId = nuvioLookupId
                         )
+                        metadata.put("providerId", provider.id)
+                        metadata.put("providerVersion", provider.version)
                         val arguments = JSONArray()
                             .put(nuvioLookupId)
                             .put(type)
