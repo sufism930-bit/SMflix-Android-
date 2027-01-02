@@ -38,6 +38,10 @@ internal interface QuickJsUrlBridge {
 internal interface QuickJsSleepBridge {
     fun sleep(milliseconds: Long): String
 }
+
+internal interface QuickJsRandomBridge {
+    fun randomBytes(length: Int): String
+}
 private data class QuickJsHttpResponse(val statusCode: Int, val headersJson: String, val body: String)
 
 /**
@@ -165,6 +169,15 @@ class IsolatedQuickJsAddonService : Service() {
                         val bounded = milliseconds.coerceIn(0L, MAX_TIMER_DELAY_MS)
                         if (bounded > 0L) Thread.sleep(bounded)
                         return "true"
+                    }
+                })
+                engine.set("__random_bytes", QuickJsRandomBridge::class.java, object : QuickJsRandomBridge {
+                    private val secureRandom = java.security.SecureRandom()
+                    override fun randomBytes(length: Int): String {
+                        val size = length.coerceIn(0, 65_536)
+                        val bytes = ByteArray(size)
+                        secureRandom.nextBytes(bytes)
+                        return org.json.JSONArray().apply { bytes.forEach { put(it.toInt() and 0xff) } }.toString()
                     }
                 })
                 engine.evaluate(COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap.js")
@@ -841,6 +854,134 @@ class IsolatedQuickJsAddonService : Service() {
                   this.signal.aborted = true;
                   this.signal.reason = reason || new Error("The operation was aborted");
                   this.signal.dispatchEvent({ type: "abort" });
+                };
+              }
+
+              // Text and byte primitives used by Nuvio-compatible bundled providers.
+              if (typeof globalThis.TextEncoder === "undefined") {
+                globalThis.TextEncoder = function () {};
+                TextEncoder.prototype.encode = function (value) {
+                  var encoded = encodeURIComponent(String(value));
+                  var bytes = [];
+                  for (var i = 0; i < encoded.length; i++) {
+                    if (encoded.charAt(i) === "%") { bytes.push(parseInt(encoded.substr(i + 1, 2), 16)); i += 2; }
+                    else bytes.push(encoded.charCodeAt(i));
+                  }
+                  return new Uint8Array(bytes);
+                };
+              }
+              if (typeof globalThis.TextDecoder === "undefined") {
+                globalThis.TextDecoder = function () {};
+                TextDecoder.prototype.decode = function (input) {
+                  var bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : input;
+                  var encoded = "";
+                  for (var i = 0; i < (bytes ? bytes.length : 0); i++) {
+                    var hex = (bytes[i] & 255).toString(16);
+                    encoded += "%" + (hex.length < 2 ? "0" + hex : hex);
+                  }
+                  try { return decodeURIComponent(encoded); }
+                  catch (_) {
+                    var binary = "";
+                    for (var j = 0; j < (bytes ? bytes.length : 0); j++) binary += String.fromCharCode(bytes[j] & 255);
+                    return binary;
+                  }
+                };
+              }
+              if (typeof globalThis.atob === "undefined") {
+                var __b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                globalThis.atob = function (value) {
+                  var input = String(value).replace(/[^A-Za-z0-9+/=]/g, "");
+                  var output = "", buffer = 0, bits = 0;
+                  for (var i = 0; i < input.length; i++) {
+                    if (input.charAt(i) === "=") break;
+                    var index = __b64chars.indexOf(input.charAt(i));
+                    if (index < 0) continue;
+                    buffer = (buffer << 6) | index; bits += 6;
+                    if (bits >= 8) { bits -= 8; output += String.fromCharCode((buffer >> bits) & 255); }
+                  }
+                  return output;
+                };
+              }
+              if (typeof globalThis.btoa === "undefined") {
+                globalThis.btoa = function (value) {
+                  var input = String(value), output = "", chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                  for (var i = 0; i < input.length; i += 3) {
+                    var a = input.charCodeAt(i) & 255, hasB = i + 1 < input.length, hasC = i + 2 < input.length;
+                    var b = hasB ? input.charCodeAt(i + 1) & 255 : 0, d = hasC ? input.charCodeAt(i + 2) & 255 : 0;
+                    output += chars.charAt(a >> 2) + chars.charAt(((a & 3) << 4) | (b >> 4));
+                    output += hasB ? chars.charAt(((b & 15) << 2) | (d >> 6)) : "=";
+                    output += hasC ? chars.charAt(d & 63) : "=";
+                  }
+                  return output;
+                };
+              }
+              if (typeof globalThis.Buffer === "undefined") {
+                function __smflixBuffer(bytes) {
+                  var out = new Uint8Array(bytes || 0);
+                  Object.defineProperty(out, "__smflixBuffer", { value: true });
+                  out.toString = function (encoding) {
+                    var mode = String(encoding || "utf8").toLowerCase();
+                    if (mode === "base64") {
+                      var binary = ""; for (var i = 0; i < out.length; i++) binary += String.fromCharCode(out[i]);
+                      return btoa(binary);
+                    }
+                    if (mode === "hex") {
+                      var hex = ""; for (var j = 0; j < out.length; j++) hex += (out[j] < 16 ? "0" : "") + out[j].toString(16);
+                      return hex;
+                    }
+                    if (mode === "binary" || mode === "latin1" || mode === "ascii") {
+                      var text = ""; for (var k = 0; k < out.length; k++) text += String.fromCharCode(out[k]);
+                      return text;
+                    }
+                    return new TextDecoder("utf-8").decode(out);
+                  };
+                  return out;
+                }
+                globalThis.Buffer = {
+                  from: function (value, encoding) {
+                    var mode = String(encoding || "utf8").toLowerCase(), bytes;
+                    if (typeof value === "string" && mode === "base64") {
+                      var binary = atob(value), data = []; for (var i = 0; i < binary.length; i++) data.push(binary.charCodeAt(i));
+                      bytes = data;
+                    } else if (typeof value === "string" && mode === "hex") {
+                      bytes = []; for (var j = 0; j + 1 < value.length; j += 2) bytes.push(parseInt(value.substr(j, 2), 16) || 0);
+                    } else if (typeof value === "string") bytes = new TextEncoder().encode(value);
+                    else if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
+                    else if (ArrayBuffer.isView(value)) bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+                    else bytes = Array.isArray(value) ? value : [];
+                    return __smflixBuffer(bytes);
+                  },
+                  alloc: function (size, fill) {
+                    var out = __smflixBuffer(Math.max(0, Math.min(2 * 1024 * 1024, Number(size) || 0)));
+                    if (fill != null) out.fill(Number(fill) & 255);
+                    return out;
+                  },
+                  allocUnsafe: function (size) { return this.alloc(size); },
+                  concat: function (list, totalLength) {
+                    var length = totalLength == null ? list.reduce(function (n, item) { return n + item.length; }, 0) : totalLength;
+                    var out = __smflixBuffer(length), offset = 0;
+                    list.forEach(function (item) { var part = Buffer.from(item); var take = Math.min(part.length, out.length - offset); out.set(part.subarray(0, take), offset); offset += take; });
+                    return out;
+                  },
+                  isBuffer: function (value) { return !!(value && value.__smflixBuffer); },
+                  byteLength: function (value) { return new TextEncoder().encode(String(value)).length; }
+                };
+              }
+              if (typeof globalThis.crypto === "undefined") {
+                globalThis.crypto = {
+                  getRandomValues: function (view) {
+                    if (!view || typeof view.length !== "number") throw new TypeError("Expected an integer typed array");
+                    var values = JSON.parse(__random_bytes(view.length));
+                    for (var i = 0; i < view.length; i++) view[i] = values[i];
+                    return view;
+                  },
+                  randomUUID: function () {
+                    var bytes = new Uint8Array(16);
+                    this.getRandomValues(bytes);
+                    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+                    var hex = Array.prototype.map.call(bytes, function (v) { return (v < 16 ? "0" : "") + v.toString(16); }).join("");
+                    return hex.substr(0, 8) + "-" + hex.substr(8, 4) + "-" + hex.substr(12, 4) + "-" + hex.substr(16, 4) + "-" + hex.substr(20);
+                  }
                 };
               }
 
