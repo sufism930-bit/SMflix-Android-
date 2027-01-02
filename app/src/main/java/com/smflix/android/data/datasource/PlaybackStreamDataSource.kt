@@ -97,6 +97,11 @@ object PlaybackStreamDataSource {
             if (safeMode) return@withContext emptyList()
             val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
             val lookupId = resolveExternalStreamLookupId(context, film)
+            // Nuvio-style providers explicitly consume TMDB IDs; keep the original TMDB ID
+            // instead of replacing it with the IMDb ID used by Stremio manifest routing.
+            val nuvioLookupId = if (film.source.equals("TMDB", true) && film.externalId.isNotBlank()) {
+                film.externalId.trim()
+            } else lookupId
             val candidates = mutableListOf<ExtensionEngine.StreamSource>()
             ExtensionEngine.state().providers
                 .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST && ExtensionEngine.Category.STREAMS in it.categories }
@@ -149,9 +154,10 @@ object PlaybackStreamDataSource {
                             .put("season", 1)
                             .put("episode", 1)
                             .put("userConfig", JSONObject())
-                            .put("externalId", lookupId)
+                            .put("externalId", nuvioLookupId)
+                            .put("tmdbId", nuvioLookupId)
                         val arguments = JSONArray()
-                            .put(lookupId)
+                            .put(nuvioLookupId)
                             .put(type)
                             .put(metadata)
                         val execution = AddonRunner(context).execute(
