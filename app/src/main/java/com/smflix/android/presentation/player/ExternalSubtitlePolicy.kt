@@ -15,6 +15,26 @@ internal object ExternalSubtitlePolicy {
             parsed.host.isNotBlank() && parsed.userInfo == null
     }
 
+    /**
+     * Keep provider-supplied authentication headers scoped to the subtitle URL.
+     * Reject hop-by-hop/framing headers and values that could inject extra headers.
+     */
+    fun sanitizeHeaders(headers: Map<String,String>): Map<String,String> {
+        val forbidden = setOf(
+            "host", "content-length", "connection", "transfer-encoding", "proxy-connection",
+            "keep-alive", "upgrade", "trailer", "te", "proxy-authenticate", "proxy-authorization"
+        )
+        return headers.entries.asSequence()
+            .take(32)
+            .filter { (name, value) ->
+                name.isNotBlank() && name.length <= 128 &&
+                    name.all { it.isLetterOrDigit() || "!#$%&'*+-.^_`|~".contains(it) } &&
+                    name.lowercase(Locale.ROOT) !in forbidden &&
+                    value.length <= 4096 && '\\r' !in value && '\\n' !in value
+            }
+            .associate { it.key to it.value }
+    }
+
     fun mimeTypeFor(address: String, declaredMimeType: String? = null): String {
         val declared = normalizeDeclaredMimeType(declaredMimeType)
         if (declared != null) return declared
