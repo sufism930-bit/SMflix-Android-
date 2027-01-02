@@ -119,6 +119,32 @@ object ExtensionEngine {
         sorted.forEachIndexed{index,item->providers.add(item.copy(priority=index))}
     }
 
+    /**
+     * Flattens supported repository sections without allowing one section to hide another.
+     * Scraper entries are indexed as metadata only; executable files remain quarantined.
+     */
+    internal fun repositoryEntries(json: JSONObject): JSONArray {
+        val result = JSONArray()
+        val sections = listOf("plugins", "providers", "scrapers", "addons", "extensions", "items", "sources", "packages")
+        val containers = listOfNotNull(json, json.optJSONObject("data"))
+        containers.forEach { container ->
+            sections.forEach { section ->
+                val entries = container.optJSONArray(section) ?: return@forEach
+                for (index in 0 until entries.length()) {
+                    val raw = entries.opt(index)
+                    val entry = when (raw) {
+                        is JSONObject -> JSONObject(raw.toString())
+                        is String -> JSONObject().put("url", raw.trim())
+                        else -> null
+                    } ?: continue
+                    entry.put("_smflixRepositorySection", section)
+                    result.put(entry)
+                }
+            }
+        }
+        return result
+    }
+
     /** Detects Stremio manifest, repository JSON, direct JS, ZIP or CS3 by URL and content. */
     fun install(source:String):List<Provider>{
         val url=source.trim()
@@ -171,13 +197,9 @@ object ExtensionEngine {
     }
 
     private fun installRepository(url:String,json:JSONObject):List<Provider>{
-        val data=json.optJSONObject("data")
-        val list=json.optJSONArray("plugins")?:json.optJSONArray("providers")?:json.optJSONArray("addons")?:
-            json.optJSONArray("extensions")?:json.optJSONArray("items")?:json.optJSONArray("sources")?:json.optJSONArray("packages")?:
-            data?.optJSONArray("plugins")?:data?.optJSONArray("providers")?:data?.optJSONArray("addons")?:
-            data?.optJSONArray("extensions")?:data?.optJSONArray("items")?:data?.optJSONArray("packages")?:JSONArray()
+        val list = repositoryEntries(json)
         require(list.length()>0) {
-            "Repository JSON has no provider entries. Expected plugins, providers, addons, extensions, items, sources or packages array."
+            "Repository JSON has no entries. Expected plugins, providers, scrapers, addons, extensions, items, sources or packages array."
         }
         val added=mutableListOf<Provider>()
         val seenIds=mutableSetOf<String>()
@@ -201,6 +223,8 @@ object ExtensionEngine {
                 }
             }
             val child=entry.optString("url").ifBlank{entry.optString("manifestUrl")}
+                .ifBlank{entry.optString("providerUrl")}.ifBlank{entry.optString("scraperUrl")}
+                .ifBlank{entry.optString("script")}
                 .ifBlank{entry.optJSONObject("manifest")?.optString("url").orEmpty()}
                 .ifBlank{entry.optString("manifest")}
                 .ifBlank{entry.optString("file")}.ifBlank{entry.optString("download")}
@@ -290,10 +314,12 @@ object ExtensionEngine {
                 }
                 added.add(candidate)
                 val isAperture=candidate.repoEntry?.optString("ecosystem").equals("aperture",true)
+                val section=candidate.repoEntry?.optString("_smflixRepositorySection").orEmpty()
                 log(if(candidate.format==Format.MANIFEST)"INFO" else "WARN",id,
                     when {
                         candidate.format==Format.MANIFEST -> "Repository provider installed: ${candidate.name} v${candidate.version}"
                         isAperture -> "Aperture metadata indexed; provider JavaScript remains quarantined: ${candidate.name}"
+                        section=="scrapers" -> "Scraper metadata indexed; executable scraper remains quarantined: ${candidate.name}"
                         else -> "Repository package quarantined (unsupported executable/package format): ${candidate.name}"
                     })
             } catch(e:Exception) {
@@ -310,8 +336,9 @@ object ExtensionEngine {
         synchronized(lock){repositories.removeAll{it.url==url};repositories.add(repository)}
         val manifestCount=added.count{it.format==Format.MANIFEST}
         val apertureCount=added.count{it.format==Format.JS_QUARANTINED&&it.repoEntry?.optString("ecosystem").equals("aperture",true)}
+        val scraperCount=added.count{it.repoEntry?.optString("_smflixRepositorySection")=="scrapers"}
         log(if(failed>0)"WARN" else "INFO",url,
-            "Repository indexed: ${list.length()} entries, $manifestCount declarative providers, $apertureCount Aperture metadata entries, $failed failed; executable packages remain quarantined")
+            "Repository indexed: ${list.length()} entries, $manifestCount declarative providers, $apertureCount Aperture metadata entries, $scraperCount scraper entries, $failed failed; executable packages remain quarantined")
         return added
     }
 
