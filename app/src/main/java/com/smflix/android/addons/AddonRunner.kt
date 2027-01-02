@@ -205,7 +205,7 @@ class AddonRunner(context: Context) {
     private fun sendHttpResponse(messenger: Messenger?, requestId: Long, result: Result<BrokerResponse>) {
         if (messenger == null) return
         val response = result.getOrNull()
-        val chunks = response?.body?.let(AddonHttpByteChunks::split).orEmpty().ifEmpty { listOf(byteArrayOf()) }
+        val chunks = response?.body?.let { AddonHttpByteChunks.split(it) }.orEmpty().ifEmpty { listOf(byteArrayOf()) }
         chunks.forEachIndexed { index, chunk ->
             val message = Message.obtain(null, AddonRunnerIpc.MSG_HTTP_RESULT).apply {
                 data = Bundle().apply {
