@@ -1219,8 +1219,9 @@ class IsolatedQuickJsAddonService : Service() {
                       Object.keys(rawHeaders).forEach(function (key) { if (key.toLowerCase() === wanted) delete rawHeaders[key]; });
                     }
                   };
-                  function makeResponse(bodyText, status, headers, responseUrl) {
-                    var used = false;
+                  function makeResponse(bodyBytes, status, headers, responseUrl) {
+                    var responseBytes = bodyBytes instanceof Uint8Array ? bodyBytes.slice() : new TextEncoder().encode(String(bodyBytes == null ? "" : bodyBytes));
+                    function decodedText() { return new TextDecoder("utf-8").decode(responseBytes); }
                     var response = {
                       ok: status >= 200 && status < 300,
                       status: status,
@@ -1234,26 +1235,34 @@ class IsolatedQuickJsAddonService : Service() {
                       type: "basic",
                       bodyUsed: false,
                       body: null,
-                      text: function () { used = true; response.bodyUsed = true; return Promise.resolve(String(bodyText)); },
+                      text: function () { response.bodyUsed = true; return Promise.resolve(decodedText()); },
                       json: function () {
-                        used = true; response.bodyUsed = true;
-                        try { return Promise.resolve(JSON.parse(String(bodyText))); } catch (error) { return Promise.reject(error); }
+                        response.bodyUsed = true;
+                        try { return Promise.resolve(JSON.parse(decodedText())); } catch (error) { return Promise.reject(error); }
                       },
-                      arrayBuffer: function () { used = true; response.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(String(bodyText)).buffer); },
+                      arrayBuffer: function () { response.bodyUsed = true; return Promise.resolve(responseBytes.slice().buffer); },
                       blob: function () {
-                        used = true; response.bodyUsed = true;
-                        var bytes = new TextEncoder().encode(String(bodyText));
+                        response.bodyUsed = true;
+                        var bytes = responseBytes.slice();
                         return Promise.resolve({ size: bytes.length, type: headers.get("content-type") || "",
-                          text: function () { return Promise.resolve(String(bodyText)); },
-                          arrayBuffer: function () { return Promise.resolve(bytes.buffer); } });
+                          text: function () { return Promise.resolve(new TextDecoder("utf-8").decode(bytes)); },
+                          arrayBuffer: function () { return Promise.resolve(bytes.slice().buffer); } });
                       },
-                      bytes: function () { used = true; response.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(String(bodyText))); },
-                      formData: function () { used = true; response.bodyUsed = true; return Promise.reject(new Error("fetch Response.formData is not supported in this runtime")); },
-                      clone: function () { return makeResponse(bodyText, status, headers, responseUrl); }
+                      bytes: function () { response.bodyUsed = true; return Promise.resolve(responseBytes.slice()); },
+                      formData: function () { response.bodyUsed = true; return Promise.reject(new Error("fetch Response.formData is not supported in this runtime")); },
+                      clone: function () { return makeResponse(responseBytes, status, headers, responseUrl); }
                     };
                     return response;
                   }
-                  var response = makeResponse(wire.body, wire.status, headerBag, String(url));
+                  var responseBodyBytes;
+                  if (typeof wire.bodyBase64 === "string") {
+                    var binaryBody = atob(wire.bodyBase64);
+                    responseBodyBytes = new Uint8Array(binaryBody.length);
+                    for (var byteIndex = 0; byteIndex < binaryBody.length; byteIndex++) responseBodyBytes[byteIndex] = binaryBody.charCodeAt(byteIndex) & 255;
+                  } else {
+                    responseBodyBytes = new TextEncoder().encode(String(wire.body == null ? "" : wire.body));
+                  }
+                  var response = makeResponse(responseBodyBytes, wire.status, headerBag, String(url));
                   return Promise.resolve(response);
                 } catch (error) { return Promise.reject(error); }
               };
