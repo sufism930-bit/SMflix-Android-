@@ -20,7 +20,7 @@ class AddonRuntimeMapperTest {
             quality = "1080p",
             type = "HLS",
             headers = mapOf("Referer" to "https://media.example/"),
-            subtitles = listOf(ExtensionEngine.Subtitle("en", "https://media.example/en.srt?token=signed", "en", "English", "application/x-subrip"))
+            subtitles = listOf(ExtensionEngine.Subtitle("en", "https://media.example/en.srt?token=signed", "en", "English", "application/x-subrip", mapOf("Authorization" to "Bearer subtitle-token", "Referer" to "https://media.example/")))
         )
 
         val contract = AddonRuntimeMappers.run { original.toContract() }
@@ -29,7 +29,7 @@ class AddonRuntimeMapperTest {
         assertEquals("Episode 1", contract.title)
         assertEquals(original.url, contract.url)
         assertEquals(original.headers, contract.headers)
-        assertEquals(AddonSubtitle("en", "https://media.example/en.srt?token=signed", "en", "English", "application/x-subrip"), contract.subtitles.single())
+        assertEquals(AddonSubtitle("en", "https://media.example/en.srt?token=signed", "en", "English", "application/x-subrip", mapOf("Authorization" to "Bearer subtitle-token", "Referer" to "https://media.example/")), contract.subtitles.single())
         assertEquals(original, AddonRuntimeMappers.run { contract.toExtensionModel() })
     }
 
@@ -42,7 +42,7 @@ class AddonRuntimeMapperTest {
             quality = "720p",
             type = "MP4",
             headers = mapOf("User-Agent" to "SMflix"),
-            subtitles = listOf(AddonSubtitle(url = "https://media.example/sub.vtt", language = "fr"))
+            subtitles = listOf(AddonSubtitle(url = "https://media.example/sub.vtt", language = "fr", headers = mapOf("Cookie" to "subtitle-session=abc")))
         )
 
         val contract = AddonRuntimeMappers.run { original.toContract() }
