@@ -132,7 +132,13 @@ object PlaybackStreamDataSource {
                         val contentType = scriptResponse.responseHeaders.entries
                             .firstOrNull { it.key.equals("content-type", true) }
                             ?.value?.firstOrNull().orEmpty().substringBefore(';').trim().lowercase()
-                        require(contentType !in setOf("text/html", "application/xhtml+xml", "application/json")) {
+                        val scriptPrefix = scriptResponse.body.trimStart().take(256).lowercase()
+                        require(
+                            contentType !in setOf("text/html", "application/xhtml+xml", "application/json") &&
+                                !scriptPrefix.startsWith("<!doctype html") &&
+                                !scriptPrefix.startsWith("<html") &&
+                                !scriptPrefix.startsWith("<?xml")
+                        ) {
                             "Provider script URL returned a document instead of JavaScript"
                         }
                         val metadata = JSONObject()
