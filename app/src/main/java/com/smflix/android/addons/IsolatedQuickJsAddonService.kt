@@ -323,6 +323,18 @@ class IsolatedQuickJsAddonService : Service() {
             (function () {
               var args = JSON.parse($argumentsLiteral);
               var metadata = args[2] && typeof args[2] === "object" ? args[2] : {};
+              var mediaTypeContext = String(metadata.type || args[1] || "movie").toLowerCase();
+              if (mediaTypeContext === "series" || mediaTypeContext === "show") mediaTypeContext = "tv";
+              globalThis.NIAKVIO_PROVIDER_MODEL = globalThis.NIAKVIO_PROVIDER_MODEL || {};
+              globalThis.__nuvioMediaContext = {
+                tmdbNamespace: mediaTypeContext === "movie" ? "movie" : "tv",
+                mediaType: mediaTypeContext,
+                tmdbId: String(args[0] || ""),
+                season: metadata.season == null ? 1 : Number(metadata.season),
+                episode: metadata.episode == null ? 1 : Number(metadata.episode)
+              };
+              globalThis.SCRAPER_ID = String(metadata.providerId || "smflix-provider");
+              globalThis.SCRAPER_SETTINGS = metadata.userConfig && typeof metadata.userConfig === "object" ? metadata.userConfig : {};
               var roots = [];
               function addRoot(label, value) {
                 if (value !== null && (typeof value === "object" || typeof value === "function")) {
