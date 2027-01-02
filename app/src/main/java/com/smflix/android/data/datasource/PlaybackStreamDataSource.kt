@@ -15,20 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-/**
- * Resolves a playable stream without coupling provider lookup to the Compose player UI.
- *
- * Existing profile preference keys, provider activation rules, safe-mode behavior,
- * direct-playlist handling and manifest/REST fallback order are intentionally preserved.
- */
+/** Resolves ordered playback candidates while preserving existing provider preferences and safety policy. */
 object PlaybackStreamDataSource {
-    /** Resolve TMDB numeric IDs to IMDb IDs before querying stream add-ons. */
     private suspend fun resolveExternalStreamLookupId(context: Context, film: Film): String =
         withContext(Dispatchers.IO) {
             val fallback = film.externalId.trim()
-            if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) {
-                return@withContext fallback
-            }
+            if (!film.source.equals("TMDB", true) || fallback.toLongOrNull() == null) return@withContext fallback
             val token = ApiCredentialVault.read(context, "tmdb").orEmpty()
                 .ifBlank { ApiCredentialVault.read(context, "tmdb_v4").orEmpty() }
                 .ifBlank { ApiCredentialVault.read(context, "tmdb_v3").orEmpty() }
@@ -45,76 +37,62 @@ object PlaybackStreamDataSource {
             }.getOrDefault(fallback)
         }
 
+    /** Backward-compatible first-candidate API for existing callers. */
     suspend fun resolve(context: Context, film: Film): ExtensionEngine.StreamSource? =
+        resolveCandidates(context, film).firstOrNull()
+
+    /** Returns candidates in provider priority order; playback validates each before selecting it. */
+    suspend fun resolveCandidates(context: Context, film: Film): List<ExtensionEngine.StreamSource> =
         withContext(Dispatchers.IO) {
             val sourcePrefs = context.getSharedPreferences("smflix_settings", Context.MODE_PRIVATE)
             val safeMode = sourcePrefs.getBoolean("addons_safe_mode", true)
             ExtensionEngine.setSafeMode(safeMode)
             val activeProfile = sourcePrefs.getString("active_profile", "Main Profile") ?: "Main Profile"
-            val profileSourcesKey = if (activeProfile == "Main Profile") {
-                "smflix_addons"
-            } else {
-                "smflix_addons_profile_" + activeProfile.lowercase().replace(Regex("[^a-z0-9]+"), "_")
-            }
+            val profileSourcesKey = if (activeProfile == "Main Profile") "smflix_addons"
+                else "smflix_addons_profile_" + activeProfile.lowercase().replace(Regex("[^a-z0-9]+"), "_")
             ExtensionEngine.deactivateAllProviders()
-            val savedSources = runCatching {
-                JSONArray(sourcePrefs.getString(profileSourcesKey, "[]"))
-            }.getOrDefault(JSONArray())
-
+            val savedSources = runCatching { JSONArray(sourcePrefs.getString(profileSourcesKey, "[]")) }.getOrDefault(JSONArray())
             val directUrl = film.externalId.takeIf {
-                (it.startsWith("https://", true) || it.startsWith("http://", true)) &&
-                    UniversalProviderEngine.isDirectMedia(it)
+                (it.startsWith("https://", true) || it.startsWith("http://", true)) && UniversalProviderEngine.isDirectMedia(it)
             }
             if (directUrl != null) {
-                runCatching {
+                return@withContext runCatching {
                     UniversalProviderEngine.validateRemoteUrl(directUrl)
                     if (directUrl.substringBefore('?').endsWith(".m3u", true)) {
                         val playlist = UniversalProviderEngine.testUrl(directUrl)
-                        UniversalProviderEngine.parsePlaylist(playlist.raw, directUrl).firstOrNull()?.let { entry ->
-                            ExtensionEngine.StreamSource(
-                                entry.name, entry.title, entry.url, entry.quality,
-                                entry.type, entry.headers, AddonRuntimeMappers.run { entry.subtitles.map { it.toExtensionModel() } }
-                            )
+                        UniversalProviderEngine.parsePlaylist(playlist.raw, directUrl).map { entry ->
+                            ExtensionEngine.StreamSource(entry.name, entry.title, entry.url, entry.quality,
+                                entry.type, entry.headers, AddonRuntimeMappers.run { entry.subtitles.map { it.toExtensionModel() } })
                         }
-                    } else {
-                        ExtensionEngine.StreamSource(
-                            "Direct link", film.title, directUrl, null,
-                            if (directUrl.substringBefore('?').endsWith(".m3u8", true)) "HLS" else "HTTP"
-                        )
-                    }
-                }.getOrNull()
-            } else {
-                for (i in 0 until savedSources.length()) {
-                    val entry = savedSources.optJSONObject(i) ?: continue
-                    if (!entry.optBoolean("enabled", true)) continue
-                    val url = entry.optString("url").trim()
-                    if (url.isBlank()) continue
-                    runCatching {
-                        ExtensionEngine.install(url)
-                        ExtensionEngine.setProvidersEnabledByUrl(url, true)
-                    }
-                }
-                val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
-                val lookupId = resolveExternalStreamLookupId(context, film)
-                val manifestStream = ExtensionEngine.withFallback(ExtensionEngine.Category.STREAMS) { provider ->
-                    ExtensionEngine.streams(provider.id, type, lookupId).firstOrNull()
-                }
-                manifestStream ?: ExtensionRestRuntime.configs(context, activeProfile)
-                    .asSequence()
-                    .filter { it.enabled }
-                    .mapNotNull { config ->
-                        runCatching {
-                            ExtensionRestRuntime.getStreams(context, config, lookupId, activeProfile)
-                                .firstOrNull()
-                                ?.let { value ->
-                                    ExtensionEngine.StreamSource(
-                                        value.name, value.title, value.url, value.quality,
-                                        value.type, value.headers, AddonRuntimeMappers.run { value.subtitles.map { it.toExtensionModel() } }
-                                    )
-                                }
-                        }.getOrNull()
-                    }
-                    .firstOrNull()
+                    } else listOf(ExtensionEngine.StreamSource("Direct link", film.title, directUrl, null,
+                        if (directUrl.substringBefore('?').endsWith(".m3u8", true)) "HLS" else "HTTP"))
+                }.getOrDefault(emptyList())
             }
+            for (i in 0 until savedSources.length()) {
+                val entry = savedSources.optJSONObject(i) ?: continue
+                if (!entry.optBoolean("enabled", true)) continue
+                val url = entry.optString("url").trim()
+                if (url.isBlank()) continue
+                runCatching { ExtensionEngine.install(url); ExtensionEngine.setProvidersEnabledByUrl(url, true) }
+            }
+            if (safeMode) return@withContext emptyList()
+            val type = if (film.type.startsWith("SERIES", true)) "series" else "movie"
+            val lookupId = resolveExternalStreamLookupId(context, film)
+            val candidates = mutableListOf<ExtensionEngine.StreamSource>()
+            ExtensionEngine.state().providers
+                .filter { it.enabled && it.format == ExtensionEngine.Format.MANIFEST && ExtensionEngine.Category.STREAMS in it.categories }
+                .sortedBy { it.priority }
+                .forEach { provider ->
+                    runCatching { ExtensionEngine.streams(provider.id, type, lookupId) }
+                        .getOrDefault(emptyList()).forEach { candidates += it }
+                }
+            ExtensionRestRuntime.configs(context, activeProfile).filter { it.enabled }.forEach { config ->
+                runCatching { ExtensionRestRuntime.getStreams(context, config, lookupId, activeProfile) }
+                    .getOrDefault(emptyList()).forEach { value ->
+                        candidates += ExtensionEngine.StreamSource(value.name, value.title, value.url, value.quality,
+                            value.type, value.headers, AddonRuntimeMappers.run { value.subtitles.map { it.toExtensionModel() } })
+                    }
+            }
+            candidates.distinctBy { it.url to it.name }
         }
 }
