@@ -30,6 +30,14 @@ internal interface QuickJsHttpPostBridge {
 internal interface QuickJsHttpRequestBridge {
     fun httpRequest(url: String, method: String, body: String, headersJson: String): String
 }
+
+internal interface QuickJsUrlBridge {
+    fun parseUrl(url: String, base: String): String
+}
+
+internal interface QuickJsSleepBridge {
+    fun sleep(milliseconds: Long): String
+}
 private data class QuickJsHttpResponse(val statusCode: Int, val headersJson: String, val body: String)
 
 /**
@@ -146,6 +154,17 @@ class IsolatedQuickJsAddonService : Service() {
                         return JSONObject().put("status", response.statusCode)
                             .put("headers", org.json.JSONTokener(response.headersJson).nextValue())
                             .put("body", response.body).toString()
+                    }
+                })
+                engine.set("__parse_url", QuickJsUrlBridge::class.java, object : QuickJsUrlBridge {
+                    override fun parseUrl(url: String, base: String): String =
+                        AddonUrlParser.parse(url, base).toString()
+                })
+                engine.set("__plugin_sleep", QuickJsSleepBridge::class.java, object : QuickJsSleepBridge {
+                    override fun sleep(milliseconds: Long): String {
+                        val bounded = milliseconds.coerceIn(0L, MAX_TIMER_DELAY_MS)
+                        if (bounded > 0L) Thread.sleep(bounded)
+                        return "true"
                     }
                 })
                 engine.evaluate(COMMON_JS_BOOTSTRAP, "smflix-addon-bootstrap.js")
@@ -674,6 +693,130 @@ class IsolatedQuickJsAddonService : Service() {
             (function () {
               if (typeof globalThis.module === "undefined") globalThis.module = { exports: {} };
               if (typeof globalThis.exports === "undefined") globalThis.exports = globalThis.module.exports;
+
+              // Nuvio-compatible URL primitives backed by java.net.URI in the host.
+              if (typeof globalThis.URLSearchParams === "undefined") {
+                globalThis.URLSearchParams = function (initial) {
+                  this._values = [];
+                  var self = this;
+                  if (typeof initial === "string") {
+                    initial.replace(/^\\?/, "").split("&").forEach(function (part) {
+                      if (!part) return;
+                      var pieces = part.split("=");
+                      self.append(decodeURIComponent(pieces[0].replace(/\\+/g, " ")),
+                        decodeURIComponent((pieces.slice(1).join("=") || "").replace(/\\+/g, " ")));
+                    });
+                  } else if (initial && typeof initial === "object") {
+                    Object.keys(initial).forEach(function (key) { self.append(key, initial[key]); });
+                  }
+                };
+                URLSearchParams.prototype.append = function (key, value) { this._values.push([String(key), String(value)]); };
+                URLSearchParams.prototype.set = function (key, value) {
+                  this.delete(key); this.append(key, value);
+                };
+                URLSearchParams.prototype.get = function (key) {
+                  var item = this._values.find(function (pair) { return pair[0] === String(key); });
+                  return item ? item[1] : null;
+                };
+                URLSearchParams.prototype.getAll = function (key) {
+                  return this._values.filter(function (pair) { return pair[0] === String(key); }).map(function (pair) { return pair[1]; });
+                };
+                URLSearchParams.prototype.has = function (key) { return this._values.some(function (pair) { return pair[0] === String(key); }); };
+                URLSearchParams.prototype.delete = function (key) {
+                  this._values = this._values.filter(function (pair) { return pair[0] !== String(key); });
+                };
+                URLSearchParams.prototype.forEach = function (callback, self) {
+                  this._values.slice().forEach(function (pair) { callback.call(self, pair[1], pair[0], this); }, this);
+                };
+                URLSearchParams.prototype.entries = function () { return this._values.slice(); };
+                URLSearchParams.prototype.keys = function () { return this._values.map(function (pair) { return pair[0]; }); };
+                URLSearchParams.prototype.values = function () { return this._values.map(function (pair) { return pair[1]; }); };
+                URLSearchParams.prototype.toString = function () {
+                  return this._values.map(function (pair) {
+                    return encodeURIComponent(pair[0]) + "=" + encodeURIComponent(pair[1]);
+                  }).join("&");
+                };
+              }
+
+              if (typeof globalThis.URL === "undefined") {
+                globalThis.URL = function (input, base) {
+                  var parsed = JSON.parse(__parse_url(String(input), base == null ? "" : String(base.href || base)));
+                  this.href = parsed.href;
+                  this.protocol = parsed.protocol;
+                  this.host = parsed.host;
+                  this.hostname = parsed.hostname;
+                  this.port = parsed.port;
+                  this.pathname = parsed.pathname;
+                  this.search = parsed.search;
+                  this.hash = parsed.hash;
+                  this.origin = parsed.origin;
+                  this.searchParams = new URLSearchParams(parsed.search || "");
+                };
+                URL.prototype.toString = function () { return this.href; };
+                URL.prototype.toJSON = function () { return this.href; };
+              }
+
+              if (typeof globalThis.setTimeout === "undefined") {
+                var __smflixTimerId = 0;
+                var __smflixTimers = Object.create(null);
+                globalThis.setTimeout = function (callback, delay) {
+                  if (typeof callback !== "function") throw new TypeError("Timer callback must be a function");
+                  var id = ++__smflixTimerId;
+                  var args = Array.prototype.slice.call(arguments, 2);
+                  __smflixTimers[id] = true;
+                  Promise.resolve().then(function () {
+                    __plugin_sleep(Math.min(5000, Math.max(0, Number(delay) || 0)));
+                    if (!__smflixTimers[id]) return;
+                    delete __smflixTimers[id];
+                    callback.apply(globalThis, args);
+                  });
+                  return id;
+                };
+                globalThis.clearTimeout = function (id) { delete __smflixTimers[id]; };
+                globalThis.setInterval = function (callback, delay) {
+                  if (typeof callback !== "function") throw new TypeError("Timer callback must be a function");
+                  var id = ++__smflixTimerId;
+                  var args = Array.prototype.slice.call(arguments, 2);
+                  var duration = Math.max(1, Math.min(5000, Number(delay) || 0));
+                  __smflixTimers[id] = true;
+                  function tick() {
+                    Promise.resolve().then(function () {
+                      __plugin_sleep(duration);
+                      if (!__smflixTimers[id]) return;
+                      callback.apply(globalThis, args);
+                      if (__smflixTimers[id]) tick();
+                    });
+                  }
+                  tick();
+                  return id;
+                };
+                globalThis.clearInterval = globalThis.clearTimeout;
+              }
+
+              if (typeof globalThis.AbortSignal === "undefined") {
+                globalThis.AbortSignal = function () { this.aborted = false; this.reason = undefined; this._listeners = []; };
+                AbortSignal.prototype.addEventListener = function (type, listener) {
+                  if (type === "abort" && typeof listener === "function") this._listeners.push(listener);
+                };
+                AbortSignal.prototype.removeEventListener = function (type, listener) {
+                  if (type === "abort") this._listeners = this._listeners.filter(function (item) { return item !== listener; });
+                };
+                AbortSignal.prototype.dispatchEvent = function (event) {
+                  if (!event || event.type !== "abort") return true;
+                  this._listeners.slice().forEach(function (listener) { try { listener.call(this, event); } catch (_) {} }, this);
+                  return true;
+                };
+                AbortSignal.timeout = function (delay) {
+                  var signal = new AbortSignal();
+                  setTimeout(function () {
+                    signal.aborted = true;
+                    signal.reason = new Error("The operation timed out");
+                    signal.dispatchEvent({ type: "abort" });
+                  }, delay);
+                  return signal;
+                };
+              }
+
               function smflixAbsUrl(path, base) {
                 var value = String(path == null ? "" : path).trim();
                 if (!value) return value;
@@ -826,6 +969,7 @@ class IsolatedQuickJsAddonService : Service() {
         private val ALLOWED_METHODS = setOf("getCatalog", "search", "getStreams")
         private const val MAX_ARGUMENT_BYTES = 32 * 1024
         private const val MAX_ERROR_LENGTH = 4096
+        private const val MAX_TIMER_DELAY_MS = 5_000L
         private const val HTTP_LOG_TAG = "SMflixAddonHTTP"
         private const val MAX_PENDING_JOBS = 1024
         private const val ASYNC_PENDING_MARKER = "__SMFLIX_ASYNC_PENDING__"
