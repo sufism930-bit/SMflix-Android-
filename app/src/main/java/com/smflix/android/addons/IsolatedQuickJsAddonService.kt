@@ -696,8 +696,9 @@ class IsolatedQuickJsAddonService : Service() {
 
               // Nuvio-compatible URL primitives backed by java.net.URI in the host.
               if (typeof globalThis.URLSearchParams === "undefined") {
-                globalThis.URLSearchParams = function (initial) {
+                globalThis.URLSearchParams = function (initial, onChange) {
                   this._values = [];
+                  this._onChange = typeof onChange === "function" ? onChange : null;
                   var self = this;
                   if (typeof initial === "string") {
                     initial.replace(/^\\?/, "").split("&").forEach(function (part) {
@@ -710,9 +711,13 @@ class IsolatedQuickJsAddonService : Service() {
                     Object.keys(initial).forEach(function (key) { self.append(key, initial[key]); });
                   }
                 };
-                URLSearchParams.prototype.append = function (key, value) { this._values.push([String(key), String(value)]); };
+                URLSearchParams.prototype._changed = function () { if (this._onChange) this._onChange(this.toString()); };
+                URLSearchParams.prototype.append = function (key, value) {
+                  this._values.push([String(key), String(value)]); this._changed();
+                };
                 URLSearchParams.prototype.set = function (key, value) {
-                  this.delete(key); this.append(key, value);
+                  this._values = this._values.filter(function (pair) { return pair[0] !== String(key); });
+                  this._values.push([String(key), String(value)]); this._changed();
                 };
                 URLSearchParams.prototype.get = function (key) {
                   var item = this._values.find(function (pair) { return pair[0] === String(key); });
@@ -724,6 +729,7 @@ class IsolatedQuickJsAddonService : Service() {
                 URLSearchParams.prototype.has = function (key) { return this._values.some(function (pair) { return pair[0] === String(key); }); };
                 URLSearchParams.prototype.delete = function (key) {
                   this._values = this._values.filter(function (pair) { return pair[0] !== String(key); });
+                  this._changed();
                 };
                 URLSearchParams.prototype.forEach = function (callback, self) {
                   this._values.slice().forEach(function (pair) { callback.call(self, pair[1], pair[0], this); }, this);
@@ -750,7 +756,11 @@ class IsolatedQuickJsAddonService : Service() {
                   this.search = parsed.search;
                   this.hash = parsed.hash;
                   this.origin = parsed.origin;
-                  this.searchParams = new URLSearchParams(parsed.search || "");
+                  var self = this;
+                  this.searchParams = new URLSearchParams(parsed.search || "", function (query) {
+                    self.search = query ? "?" + query : "";
+                    self.href = self.origin + self.pathname + self.search + self.hash;
+                  });
                 };
                 URL.prototype.toString = function () { return this.href; };
                 URL.prototype.toJSON = function () { return this.href; };
