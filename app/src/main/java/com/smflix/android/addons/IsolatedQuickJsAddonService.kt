@@ -12,6 +12,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import app.cash.quickjs.QuickJs
+import com.smflix.android.plugins.runtime.PluginExecutionPolicy
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -108,6 +109,10 @@ class IsolatedQuickJsAddonService : Service() {
 
         val result = runCatching {
             require(requestId > 0L) { "Invalid addon execution request" }
+            PluginExecutionPolicy.requireExecutionAllowed(
+                enabled = data.getBoolean(AddonRunnerIpc.KEY_PLUGIN_ENABLED, false),
+                safeMode = data.getBoolean(AddonRunnerIpc.KEY_SAFE_MODE, true)
+            )
             require(script.isNotBlank()) { "Cached provider.js is empty" }
             require(script.toByteArray(Charsets.UTF_8).size <= AddonRunnerIpc.MAX_SCRIPT_BYTES) {
                 "provider.js exceeds the isolated execution size limit"
