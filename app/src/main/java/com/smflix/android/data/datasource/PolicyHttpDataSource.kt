@@ -22,7 +22,8 @@ class PolicyHttpDataSource(
     private val defaultRequestProperties: Map<String, String> = emptyMap(),
     private val credentialOrigin: String? = null,
     private val connectTimeoutMs: Int = 15_000,
-    private val readTimeoutMs: Int = 30_000
+    private val readTimeoutMs: Int = 30_000,
+    private val requestHeadersByUri: Map<String, Map<String, String>> = emptyMap()
 ) : BaseDataSource(true) {
 
     private var response: RemoteHttpPolicy.StreamingResponse? = null
@@ -53,11 +54,16 @@ class PolicyHttpDataSource(
 
         val address = dataSpec.uri.toString()
         val range = MediaRequestPolicy.buildRangeHeader(dataSpec.position, dataSpec.length)
-        val combinedHeaders = LinkedHashMap<String, String>().apply {
-            putAll(defaultRequestProperties)
-            putAll(dataSpec.httpRequestHeaders)
-        }
-        val headers = credentialOrigin?.let { origin ->
+        val resourceHeaders = requestHeadersByUri[address]
+        val combinedHeaders = MediaRequestPolicy.headersForRequest(
+            defaultHeaders = defaultRequestProperties,
+            resourceHeaders = resourceHeaders,
+            dataSpecHeaders = dataSpec.httpRequestHeaders
+        )
+        // A subtitle's own headers are scoped to its URL and never inherit stream credentials.
+        // Same-origin redirects retain those subtitle headers; cross-origin redirects are sanitized.
+        val requestOrigin = if (resourceHeaders != null) address else credentialOrigin
+        val headers = requestOrigin?.let { origin ->
             RemoteHttpPolicy.headersAfterMediaRedirect(combinedHeaders, URL(origin), URL(address))
         } ?: combinedHeaders
         try {
@@ -173,13 +179,15 @@ class PolicyHttpDataSource(
         private val defaultRequestProperties: Map<String, String> = emptyMap(),
         private val credentialOrigin: String? = null,
         private val connectTimeoutMs: Int = 15_000,
-        private val readTimeoutMs: Int = 30_000
+        private val readTimeoutMs: Int = 30_000,
+        private val requestHeadersByUri: Map<String, Map<String, String>> = emptyMap()
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource = PolicyHttpDataSource(
             defaultRequestProperties,
             credentialOrigin,
             connectTimeoutMs,
-            readTimeoutMs
+            readTimeoutMs,
+            requestHeadersByUri
         )
     }
 }
