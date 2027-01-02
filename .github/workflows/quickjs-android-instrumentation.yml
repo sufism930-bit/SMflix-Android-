@@ -2,6 +2,15 @@ name: SMflix QuickJS Android Instrumentation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - architecture/clean-rebuild
+    paths:
+      - '.github/workflows/quickjs-android-instrumentation.yml'
+      - 'app/src/androidTest/**'
+      - 'app/src/main/java/com/smflix/android/addons/**'
+      - 'app/build.gradle.kts'
+      - 'scripts/build-quickjs-aar.sh'
 
 permissions:
   contents: read
@@ -46,9 +55,6 @@ jobs:
           path: app/libs
       - name: Set up JDK 17
         uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
       - name: Run QuickJS fetch instrumentation on Android emulator
