@@ -100,6 +100,8 @@ object ExtensionEngine {
     fun setApiKey(id:String,key:String)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(key=key.trim()) }
     fun setApiEnabled(id:String,value:Boolean)=synchronized(lock){ val i=apis.indexOfFirst{it.id==id}; if(i>=0) apis[i]=apis[i].copy(enabled=value) }
     fun setProviderEnabled(id:String,value:Boolean)=synchronized(lock){ val i=providers.indexOfFirst{it.id==id}; if(i>=0) providers[i]=providers[i].copy(enabled=value,health=if(value)Health.UNKNOWN else Health.PAUSED) }
+    /** Records a per-lookup failure without silently disabling or removing the user's provider. */
+    fun recordExternalProviderFailure(id:String,reason:String){ log("WARN",id,"Provider lookup failed: "+reason.take(400)) }
     fun setProvidersEnabledByUrl(url:String,value:Boolean):Int=synchronized(lock){
         val matching=providers.indices.filter{providers[it].url==url || providers[it].repositoryUrl==url}
         val affected=matching.filter{i->!value || providers[i].format==Format.MANIFEST}
