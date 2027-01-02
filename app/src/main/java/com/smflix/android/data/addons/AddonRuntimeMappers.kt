@@ -38,7 +38,8 @@ internal object AddonRuntimeMappers {
         url = url,
         language = lang,
         label = label,
-        mimeType = mimeType
+        mimeType = mimeType,
+        headers = headers.toMap()
     )
 
     fun ExtensionEngine.StreamSource.toContract() = AddonStream(
@@ -101,7 +102,8 @@ internal object AddonRuntimeMappers {
         url = url,
         lang = language,
         label = label,
-        mimeType = mimeType
+        mimeType = mimeType,
+        headers = headers.toMap()
     )
 
     fun AddonStream.toExtensionModel() = ExtensionEngine.StreamSource(
