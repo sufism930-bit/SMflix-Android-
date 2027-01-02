@@ -42,7 +42,11 @@ object RemoteHttpPolicy {
         val crossHostRedirectMessage: String = "Cross-host redirects are not allowed"
     )
 
-    data class TextResponse(val statusCode: Int, val body: String)
+    data class TextResponse(
+        val statusCode: Int,
+        val body: String,
+        val responseHeaders: Map<String, List<String>> = emptyMap()
+    )
 
     /**
      * Streaming response for media bytes. The response stays open until close() is called;
@@ -284,7 +288,7 @@ object RemoteHttpPolicy {
                 if (options.readErrorBody && status !in 200..299 && responseBody == null) {
                     throw IllegalStateException(options.emptyBodyMessage)
                 }
-                return TextResponse(status, body)
+                return TextResponse(status, body, response.headers.toMultimap())
             } finally {
                 response.close()
             }
@@ -338,7 +342,7 @@ object RemoteHttpPolicy {
                 if (status in 200..299 && responseBody == null) {
                     throw IllegalStateException(options.emptyBodyMessage)
                 }
-                return TextResponse(status, responseText)
+                return TextResponse(status, responseText, response.headers.toMultimap())
             } finally {
                 response.close()
             }
