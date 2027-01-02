@@ -51,6 +51,8 @@ dependencies {
     implementation(files("libs/quickjs-android-patched.aar"))
     // Custom DNS resolution pins validated answers to OkHttp's actual socket route.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Local HTML parsing for the isolated Nuvio-compatible cheerio bridge.
+    implementation("org.jsoup:jsoup:1.18.3")
     val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
